@@ -3634,7 +3634,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v636";
+const APP_VERSION = "v637";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -3763,7 +3763,7 @@ const LZ = {
     const skip = o => hide.length && hide.indexOf(window.__cty.ctyOfItem(o)) >= 0;
     let sk = 0;
     const L = pk.live, M = pk.movie, S = pk.series;
-    const skC = new Map(); LZ.skipCty = skC; const skAdd = o => { const k = window.__cty.ctyOfItem(o); skC.set(k, (skC.get(k) || 0) + 1); };
+    const skC = new Map(); LZ.skipCty = skC; if(!keepHidden) for(const k of Object.keys(pk.hidCnt || {})){ skC.set(k, pk.hidCnt[k]); sk += pk.hidCnt[k]; } const skAdd = o => { const k = window.__cty.ctyOfItem(o); skC.set(k, (skC.get(k) || 0) + 1); };
     for(const r of L.rows){ const o = {ctry:r[3] || "", name:r[0], logo:r[1] || "", group:L.g[r[2]] || "Sem categoria", id:r[4] || "", url:`${b}/live/${u}/${p}/${r[5]}.${pk.ext}`, kind:"live"}; if(skip(o)){ sk++; skAdd(o); continue; } out.push(o); }
     for(const r of M.rows){ const o = {ctry:r[3] || "", name:r[0], logo:r[1] || "", group:M.g[r[2]] || "Sem categoria", id:"", url:`${b}/movie/${u}/${p}/${r[4]}.${r[5] || "mp4"}`, kind:"movie"}; if(skip(o)){ sk++; skAdd(o); continue; } out.push(o); }
     for(const r of S.rows){ const o = {ctry:r[3] || "", name:r[0], logo:r[1] || "", group:S.g[r[2]] || "Sem categoria", id:"", url:`series:${r[4]}`, sid:r[4], kind:"series"}; if(skip(o)){ sk++; skAdd(o); continue; } out.push(o); }
@@ -3793,12 +3793,28 @@ const LZ = {
     if(!rec.z) return JSON.parse(rec.d);
     return JSON.parse(await new Response(rec.d.stream().pipeThrough(new DecompressionStream("gzip"))).text());
   },
-  async save(pk){
+  /* v637: no browser ficam só os países visíveis; dos escondidos fica só a contagem (para aparecerem em «Países»). Mostrar um país escondido volta a descarregar a lista. */
+  hideNow(){ try{ return window.__cty ? (window.__cty.state().hide || []).slice().sort() : null; }catch(e){ return null; } },
+  trim(pk){
+    const hide = this.hideNow(); if(!hide) return pk;
+    const cnt = Object.assign({}, pk.hidCnt || {}), out = Object.assign({}, pk, {hid:hide, hidCnt:cnt});
+    if(hide.length){
+      for(const k of ["live", "movie", "series"]){
+        const T = pk[k], rows = [];
+        for(const r of T.rows){ const c = window.__cty.ctyOfItem({ctry:r[3] || "", name:r[0], group:T.g[r[2]] || "Sem categoria"}); if(hide.indexOf(c) >= 0){ cnt[c] = (cnt[c] || 0) + 1; continue; } rows.push(r); }
+        out[k] = Object.assign({}, T, {rows});
+      }
+    }
+    for(const c of Object.keys(cnt)) if(hide.indexOf(c) < 0) delete cnt[c];
+    return out;
+  },
+  async save(pk0){
+    const pk = this.trim(pk0); this.pack = pk;
     const t0 = Date.now(), s = JSON.stringify(pk), rec = await this.gz(s);
     rec.t = Date.now(); rec.host = (()=>{ try{ return new URL(xBase()).host + "|" + cfg.xu; }catch(e){ return ""; } })();
     await IDB.set(this.KEY, rec);
     await IDB.set("channels", null);   /* a lista antiga (objetos inteiros) deixa de ser guardada */
-    this.log("lista: cópia compacta guardada", {kb_texto:Math.round(s.length / 1024), kb_guardado:Math.round((rec.z ? rec.d.size : s.length) / 1024), comprimida:!!rec.z, ms:Date.now() - t0});
+    this.log("lista: cópia compacta guardada", {so_paises_visiveis:!!pk.hid, escondidos_fora:Object.values(pk.hidCnt || {}).reduce((a, n) => a + n, 0), kb_texto:Math.round(s.length / 1024), kb_guardado:Math.round((rec.z ? rec.d.size : s.length) / 1024), comprimida:!!rec.z, ms:Date.now() - t0});
   },
   async load(){
     try{ const rec = await IDB.get(this.KEY); if(!rec) return null; const t0 = Date.now(); const pk = await this.ungz(rec); if(!pk || pk.v !== 1) return null; this.log("lista: lida da cópia compacta", {ms:Date.now() - t0}); return pk; }
@@ -3810,7 +3826,15 @@ const LZ = {
     if(!(cfg.xs && cfg.xu && cfg.xp)) return;
     const pk = this.pack || await this.load(); if(!pk) return;
     this.pack = pk;
+    const hide = this.hideNow() || [], back = (pk.hid || []).filter(c => hide.indexOf(c) < 0);
+    if(back.length){
+      this.log("lista: país voltou a ser mostrado, a descarregar outra vez", {paises:back});
+      try{ afterIptv("A descarregar a lista para mostrar " + back.map(c => { try{ return window.__cty.name ? window.__cty.name(c) : c; }catch(e){ return c; } }).join(", ") + "…"); }catch(e){}
+      try{ await loadIptv(true); }catch(e){}
+      return;
+    }
     channels = this.unpack(pk);
+    if(JSON.stringify(pk.hid || null) !== JSON.stringify(hide)) setTimeout(() => { this.save(pk).catch(() => {}); }, 3000);
     this.log("lista: refeita com os países escolhidos", {entradas:channels.length, de_fora:LZ.skipped});
     try{ loadEpg(); }catch(e){}
     try{ afterIptv("Lista: " + channels.length + " entradas" + (LZ.skipped ? " (" + LZ.skipped + " de países escondidos ficam fora da memória)" : "") + "."); }catch(e){}
@@ -3877,6 +3901,7 @@ async function loadIptv(force){
     const pk = await LZ.load();
     if(pk){
       LZ.pack = pk; channels = LZ.unpack(pk);
+      if(!pk.hid) setTimeout(() => { if(LZ.pack === pk && LZ.hideNow()) LZ.save(pk).catch(() => {}); }, 8000);   /* v637: cópia antiga (com os países escondidos) passa a ter só os visíveis */
       const mv = pk.movie.rows; let semCat = 0; for(const r of mv) if(pk.movie.g[r[2]] === "Sem categoria") semCat++;
       if(mv.length > 50 && semCat > mv.length * 0.5 && !window.__badCatTried){ window.__badCatTried = true; return loadIptv(true); }
       afterIptv("Lista em cache: "+channels.length+" entradas" + (LZ.skipped ? " (" + LZ.skipped + " de países escondidos ficam fora da memória)" : "") + "."); loadEpg();
