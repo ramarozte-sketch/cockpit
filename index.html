@@ -3626,7 +3626,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v628";
+const APP_VERSION = "v629";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -3700,7 +3700,21 @@ async function xApi(action, extra=""){
 const LZ = {
   KEY: "chz1",
   pack: null,          /* cópia compacta em memória enquanto a lista não muda (para refazer ao mudar os países) */
-  log(m, o){ try{ window.__dbgEv && window.__dbgEv(0, m, o || {}); }catch(e){} },
+  log(m, o){
+    try{ window.__dbgEv && window.__dbgEv(0, m, o || {}); }catch(e){}
+    /* v629: também num resumo próprio, que vai no «ambiente» do registo (as tentativas só guardam o que acontece ao abrir um canal) */
+    try{ const d = new Date(); window.__lzInfo = (window.__lzInfo || []).slice(-15).concat([Object.assign({quando:d.toTimeString().slice(0, 8), e:m}, o || {})]); }catch(e){}
+  },
+  /* quanto ocupa: entradas em memória por tipo, espaço do site no browser e memória do JavaScript */
+  stats(){
+    const n = {canais:0, filmes:0, series:0};
+    try{ for(const c of channels){ if(c.kind === "live") n.canais++; else if(c.kind === "movie") n.filmes++; else if(c.kind === "series") n.series++; } }catch(e){}
+    const st = Object.assign(n, {fora_da_memoria:LZ.skipped || 0, copia_compacta:!!LZ.pack});
+    try{ if(performance.memory) st.memoria_js_mb = Math.round(performance.memory.usedJSHeapSize / 1048576); }catch(e){}
+    try{ if(navigator.storage && navigator.storage.estimate) navigator.storage.estimate().then(e => { LZ.est = {usado_mb:Math.round((e.usage || 0) / 1048576), limite_mb:Math.round((e.quota || 0) / 1048576)}; }); }catch(e){}
+    if(LZ.est) st.armazenamento_browser = LZ.est;
+    return st;
+  },
   /* lê um array JSON em fluxo; chama onObj(objeto) por cada entrada */
   async streamArr(action, label, onObj){
     const r = await fetchPx(`${xBase()}/player_api.php?${xQ()}&action=${action}`);
@@ -3855,7 +3869,8 @@ async function loadIptv(force){
       LZ.pack = pk; channels = LZ.unpack(pk);
       const mv = pk.movie.rows; let semCat = 0; for(const r of mv) if(pk.movie.g[r[2]] === "Sem categoria") semCat++;
       if(mv.length > 50 && semCat > mv.length * 0.5 && !window.__badCatTried){ window.__badCatTried = true; return loadIptv(true); }
-      afterIptv("Lista em cache: "+channels.length+" entradas" + (LZ.skipped ? " (" + LZ.skipped + " de países escondidos ficam fora da memória)" : "") + "."); loadEpg(); return;
+      afterIptv("Lista em cache: "+channels.length+" entradas" + (LZ.skipped ? " (" + LZ.skipped + " de países escondidos ficam fora da memória)" : "") + "."); loadEpg();
+      LZ.log("lista: em memória (da cópia compacta)", LZ.stats()); setTimeout(() => LZ.stats(), 50); return;
     }
   }
   if(!force){ const cached = await IDB.get("channels"); if(cached && cached.length && !window.__badCatTried && cfg.xs && cfg.xu && cfg.xp){
@@ -17563,7 +17578,7 @@ body.ahStuck #v-tvinicio .ahFsHint{display:none}
   const report = async () => {
     /* v315: o tipo vem da estimativa do browser (não é o meio: Wi-Fi ou dados); o débito medido pelos pedidos de vídeo é o que conta */
     let nc = {}; try{ const n = navigator.connection; if(n) nc = {meio:(n.type ? "o browser indica: " + n.type + " (nem sempre correto)" : "o browser não indica"), classeVelocidade:n.effectiveType, nota:"classeVelocidade é a estimativa de velocidade do browser (4g = rápida); o tipo de rede do browser pode não corresponder ao Wi-Fi real", mbps:n.downlink, rtt:n.rtt, medido_mbps: +((+LS.get("bwEst", 0) || 0) / 1e6).toFixed(2)}; }catch(e){}
-    const env = {hevcCaps:window.__hevcCaps || "por medir", lista:window.__listErr || null, versao:APP_VERSION, quando:now(), browser:navigator.userAgent, tesla:!!window.__TESLA, toque:navigator.maxTouchPoints || 0, pagina:location.protocol + "//" + location.host,
+    const env = {hevcCaps:window.__hevcCaps || "por medir", lista:window.__listErr || null, listas:(() => { try{ return {agora:LZ.stats(), eventos:window.__lzInfo || []}; }catch(e){ return null; } })(), versao:APP_VERSION, quando:now(), browser:navigator.userAgent, tesla:!!window.__TESLA, toque:navigator.maxTouchPoints || 0, pagina:location.protocol + "//" + location.host,
       ecra:innerWidth + "x" + innerHeight + " @" + (window.devicePixelRatio || 1), comandos:(() => { try{ return {api:!!navigator.getGamepads, seguro:!!window.isSecureContext, ligados:[...(navigator.getGamepads ? navigator.getGamepads() : [])].filter(Boolean).map(g => g.id + " [" + g.mapping + "] b" + g.buttons.length + " e" + g.axes.length), hid:!!navigator.hid, usb:!!navigator.usb, bluetooth:!!navigator.bluetooth, visto:window.__gpSeen || null}; }catch(e){ return String(e); } })(), codecs:window.__codecs ? window.__codecs() : "", rede:nc,
       andamento:(DRIVE.state === "moving" ? "sim " + (DRIVE.why || "") : "não"), xtream:host(cfg.xs), m3u:host(cfg.m3u), guia:host(cfg.epg), proxy1:host(cfg.proxy), proxy2:host(cfg.proxy2),
       opcoes:{mp4UmSoLeitor:cfg.mseFilm !== false, qualidadeMax:cfg.maxRes || "1080", ligacaoDireta:!!cfg.directMode, modoAndamento:!!(typeof mirrorOn !== "undefined" && mirrorOn), passageiro:!!cfg.passenger, motorDescodificacao:window.__motorUsado === "h264soft" ? "software" : window.__motorUsado === "webcodecs" ? "webcodecs" : ((window.__useSoft && window.__useSoft()) ? "software (escolhido)" : "webcodecs (escolhido)"), motorEscolhido:(window.__useSoft && window.__useSoft()) ? "software" : "webcodecs", motorUsado:window.__motorUsado || "nenhum ainda"},
