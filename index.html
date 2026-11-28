@@ -2166,6 +2166,13 @@ body.layout-atv .rail{display:none}
       </div>
       <h3 class="setgrp">Dados e cópias</h3>
       <div class="setcards">
+      <div class="panel setcard" id="stoCard">
+          <h2>Armazenamento</h2>
+          <p class="small muted setsub" style="margin:0">O que a app guarda neste browser (lista, guia, logótipos…) e quanto ocupa. Podes apagar cada parte: as que vêm do servidor voltam a ser descarregadas.</p>
+          <div id="stoTotal" class="small" style="margin:6px 0"></div>
+          <div id="stoList" style="display:flex;flex-direction:column;gap:6px"></div>
+          <div class="row" style="margin-top:8px"><button class="btn" id="stoRefresh" type="button">⟳ Medir outra vez</button></div>
+        </div>
       <div class="panel setcard">
           <h2>Cópia de segurança</h2>
           <p class="small muted setsub" style="margin:0">Exporta ou importa as definições e as notas.</p>
@@ -3627,7 +3634,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v634";
+const APP_VERSION = "v635";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -14998,6 +15005,57 @@ async function engPackAuto(){
     await engPackLoad({files}); e.target.value = "";
   };
   $("engPackDel").onclick = engPackRemove;
+})();
+/* v635: Definições › Dados e cópias › Armazenamento */
+(function(){
+  const card = $("stoCard"); if(!card) return;
+  const sx = t => String(t == null ? "" : t).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"})[c]);
+  const mb = n => n >= 1048576 ? (n / 1048576).toFixed(1) + " MB" : n >= 1024 ? Math.round(n / 1024) + " KB" : n + " B";
+  const sz = v => { if(v == null) return 0; if(typeof Blob !== "undefined" && v instanceof Blob) return v.size; if(v instanceof ArrayBuffer) return v.byteLength; if(ArrayBuffer.isView(v)) return v.byteLength; if(typeof v === "string") return v.length; if(typeof v !== "object") return 8; let n = 0; if(Array.isArray(v)){ for(const x of v) n += sz(x) + 1; } else for(const k in v) n += k.length + sz(v[k]) + 2; return n; };
+  const del = async k => { if(!IDB.db && !(await IDB.open())) return; await new Promise(res => { try{ const t = IDB.db.transaction("kv", "readwrite"); t.objectStore("kv").delete(k); t.oncomplete = () => res(); t.onerror = () => res(); }catch(e){ res(); } }); };
+  const all = async () => { if(!IDB.db && !(await IDB.open())) return []; return new Promise(res => { const out = []; try{ const q = IDB.db.transaction("kv").objectStore("kv").openCursor(); q.onsuccess = () => { const c = q.result; if(!c){ res(out); return; } out.push([String(c.key), c.value]); c.continue(); }; q.onerror = () => res(out); }catch(e){ res(out); } }); };
+  /* grupos: nome, explicação, como apagar */
+  const G = [
+    {id:"list", re:/^chz1$/, nm:"Lista IPTV", sub:"cópia compacta e comprimida dos canais, filmes e séries", btn:"Apagar e descarregar outra vez", run: async keys => { try{ await LZ.clear(); }catch(e){} for(const k of keys) await del(k); try{ loadIptv(true); }catch(e){} }},
+    {id:"epg", re:/^epgZ$/, nm:"Guia (EPG)", sub:"programação dos canais visíveis, até 3 dias", btn:"Apagar e descarregar outra vez", run: async keys => { for(const k of keys) await del(k); epg = {}; try{ EPGZ.manual = true; loadEpg(true); }catch(e){} }},
+    {id:"old", re:/^(channels|epgC)$/, nm:"Dados de versões anteriores", sub:"lista e guia no formato antigo, já não são usados", btn:"Apagar", run: async keys => { for(const k of keys) await del(k); }},
+    {id:"pic", re:/^picons(_miss)?$/, nm:"Logótipos dos canais", sub:"endereços dos logótipos encontrados para os canais portugueses", btn:"Apagar", run: async keys => { for(const k of keys) await del(k); }},
+    {id:"eng", re:/^(engPackFiles|engImg_.*)$/, nm:"Sons e fotos do motor", sub:"ficheiros que escolheste; gere-os em «Sons do motor»", btn:""},
+    {id:"etc", re:/./, nm:"Outros dados da app", sub:"", btn:""}
+  ];
+  let busy = false;
+  async function render(){
+    if(busy) return; busy = true;
+    const list = $("stoList"), tot = $("stoTotal");
+    try{
+      tot.textContent = "A medir…";
+      const rows = await all(), grp = new Map();
+      for(const [k, v] of rows){ const n = sz(v); if(!n) continue; const g = G.find(x => x.re.test(k)); const e = grp.get(g.id) || {g, n:0, keys:[]}; e.n += n; e.keys.push(k); grp.set(g.id, e); }
+      let ls = 0, lsN = 0; try{ for(let i = 0; i < localStorage.length; i++){ const k = localStorage.key(i); ls += k.length + (localStorage.getItem(k) || "").length; lsN++; } }catch(e){}
+      let html = "";
+      for(const g of G){
+        const e = grp.get(g.id); if(!e) continue;
+        html += '<div class="orgrow" style="flex-wrap:wrap"><span class="nm" style="flex:1;min-width:180px"><b>' + sx(g.nm) + '</b> · ' + mb(e.n) + (g.sub ? '<br><small class="muted">' + sx(g.sub) + '</small>' : '') + '</span>' + (g.btn ? '<button class="btn" type="button" data-sto="' + g.id + '">' + sx(g.btn) + '</button>' : '') + '</div>';
+      }
+      html += '<div class="orgrow"><span class="nm" style="flex:1"><b>Definições, favoritos e notas</b> · ' + mb(ls) + '<br><small class="muted">' + lsN + ' registos; não se apagam aqui (usa «Cópia de segurança»)</small></span></div>';
+      list.innerHTML = html;
+      list.querySelectorAll("[data-sto]").forEach(b => b.onclick = async () => {
+        const g = G.find(x => x.id === b.dataset.sto), e = grp.get(g.id); if(!g || !e) return;
+        if(!b.dataset.ok){ b.dataset.ok = "1"; const t = b.textContent; b.textContent = "Toca outra vez para confirmar"; setTimeout(() => { if(b.isConnected){ delete b.dataset.ok; b.textContent = t; } }, 4000); return; }
+        b.disabled = true; b.textContent = "A apagar…";
+        try{ await g.run(e.keys); }catch(x){}
+        try{ LZ.log("armazenamento: apagado", {parte:g.nm, mb:+(e.n / 1048576).toFixed(1)}); }catch(x){}
+        busy = false; render();
+      });
+      let est = ""; try{ if(navigator.storage && navigator.storage.estimate){ const q = await navigator.storage.estimate(); est = "Ocupado pelo browser: " + mb(q.usage || 0) + (q.quota ? " de " + mb(q.quota) + " disponíveis" : ""); } }catch(e){}
+      let mem = ""; try{ if(performance.memory) mem = " · memória da app: " + mb(performance.memory.usedJSHeapSize); }catch(e){}
+      const sum = [...grp.values()].reduce((a, e) => a + e.n, 0) + ls;
+      tot.innerHTML = "<b>Total da app: " + mb(sum) + "</b>" + (est || mem ? '<br><span class="muted">' + est + mem + "</span>" : "");
+    }catch(e){ tot.textContent = "Não consegui medir (" + (e && e.message || e) + ")."; }
+    busy = false;
+  }
+  $("stoRefresh").onclick = () => render();
+  try{ new IntersectionObserver(es => { if(es.some(x => x.isIntersecting)) render(); }).observe(card); }catch(e){ setTimeout(render, 3000); }
 })();
 /* v632: botão «Atualizar guia agora» (Definições) */
 (function(){
