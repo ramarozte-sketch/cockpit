@@ -2046,7 +2046,8 @@ body.layout-atv .rail{display:none}
           <p class="small muted" style="margin:0">ou Xtream Codes:</p>
           <label class="f">Servidor<input type="url" id="setXs" placeholder="https://servidor:porta"></label>
           <div class="row" style="flex-wrap:nowrap"><label class="f" style="flex:1">Utilizador<input type="text" id="setXu" autocomplete="off"></label><label class="f" style="flex:1">Palavra-passe<input type="password" id="setXp" autocomplete="off"></label></div>
-          <label class="f">Guia EPG XMLTV (opcional, não comprimido)<input type="url" id="setEpg" placeholder="https://…/epg.xml"></label>
+          <label class="f">Guia EPG XMLTV (opcional: vazio usa o guia do fornecedor Xtream)<input type="url" id="setEpg" placeholder="https://…/epg.xml"></label>
+          <div class="row" style="gap:8px;align-items:center;margin:-2px 0 8px"><button class="btn" id="btnEpgNow" type="button">⟳ Atualizar guia agora</button><span class="small muted" id="epgNowInfo"></span></div>
           <label class="f">Endereço do proxy<input type="url" id="setProxy" placeholder="https://cockpit-proxy.<conta>.workers.dev"></label>
           <label class="f">Chave do proxy<input type="password" id="setPkey" autocomplete="off"></label>
           <p class="small muted" style="margin:6px 0 0">Proxy Deno (recomendado para canais que recusam a Cloudflare): se estiver configurado, o vídeo passa sempre por ele.</p>
@@ -3626,7 +3627,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v631";
+const APP_VERSION = "v632";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -14979,6 +14980,23 @@ async function engPackAuto(){
     await engPackLoad({files}); e.target.value = "";
   };
   $("engPackDel").onclick = engPackRemove;
+})();
+/* v632: botão «Atualizar guia agora» (Definições) */
+(function(){
+  const info = () => { const el = $("epgNowInfo"); if(!el) return; IDB.get(EPGZ.KEY).then(r => { el.textContent = r && r.t ? "Última atualização: " + new Date(r.t).toLocaleString("pt-PT", {day:"2-digit", month:"2-digit", hour:"2-digit", minute:"2-digit"}) + " · " + Object.keys(epg || {}).length + " canais com guia" : "Ainda sem guia guardado."; }).catch(() => {}); };
+  const b = $("btnEpgNow"); if(!b) return;
+  info();
+  b.onclick = async () => {
+    const el = $("epgNowInfo");
+    const v = ($("setEpg") && $("setEpg").value.trim()) || ""; if(v !== (cfg.epg || "")){ cfg.epg = v; try{ saveCfg(); }catch(e){} }
+    if(!EPGZ.url()){ if(el) el.textContent = "Configura primeiro o fornecedor Xtream ou um link XMLTV."; return; }
+    if(EPGZ.busy){ if(el) el.textContent = "O guia já está a ser atualizado…"; return; }
+    let drv = false; try{ drv = drivingEff(); }catch(e){}
+    if(el) el.textContent = drv ? "Em andamento: o guia atualiza quando o carro parar." : "A atualizar o guia…";
+    b.disabled = true;
+    try{ await loadEpg(true); }catch(e){}
+    b.disabled = false; info();
+  };
 })();
 /* ---------- arranque ---------- */
 function clearSettingsFields(){ ["setToken","setVin","setM3u","setXs","setXu","setXp","setEpg","setProxy","setPkey","setProxy2","setPkey2","setYtKey","setGClient","setMsClient","setGwToken","setGwPlant","setOcmKey","setHomeLat","setHomeLon","syncIn","syncProxy","syncKey"].forEach(id=>$(id).value=""); $("backupBox").value=""; $("backupBox").hidden=true; }
