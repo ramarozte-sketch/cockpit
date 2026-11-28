@@ -3627,7 +3627,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v632";
+const APP_VERSION = "v633";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -3979,13 +3979,20 @@ async function loadEpg(force){
   }
   EPGZ.busy = true;
   const t0 = Date.now();
+  /* v633: se a ligação cair a meio, tenta outra vez por outro caminho (direto → proxy 1 → proxy 2), até 3 vezes */
+  const tries = EPGZ.tries || 0, routes = ["normal"];
+  try{ if(cfg.proxy) routes.push("proxy1"); if(cfg.proxy2) routes.push("proxy2"); }catch(e){}
+  const route = routes[tries % routes.length];
+  const ui = t => { try{ const el = $("epgNowInfo"); if(el) el.textContent = t; }catch(e){} };
+  let got = 0;
   try{
-    const r = await fetchPx(url); if(!r.ok) throw new Error("HTTP " + r.status);
+    const r = route === "proxy1" ? await fetch(px(url)) : route === "proxy2" ? await fetch(px2(url)) : await fetchPx(url); if(!r.ok) throw new Error("HTTP " + r.status);
+    LZ.log("guia: a descarregar", {caminho:route, tentativa:tries + 1});
     const idSet = new Set(live.filter(c => c.id && !/^nm:/.test(c.id)).map(c => c.id.toLowerCase()));
     const nameSet = new Set(live.map(c => EPGZ.nameKey(c.name)).filter(Boolean));
     const keep = new Set(), cands = new Map(), map = new Map(), allNames = new Map();
     const now = Date.now(), from = new Date().setHours(0, 0, 0, 0), to = now + 48 * 3600e3;
-    let nCh = 0, nPr = 0, nKeep = 0, got = 0, lastUi = 0, buf = "";
+    let nCh = 0, nPr = 0, nKeep = 0, lastUi = 0, buf = "";
     const total = +(r.headers.get("content-length") || 0);
     const chan = seg => {
       nCh++;
@@ -4021,7 +4028,7 @@ async function loadEpg(force){
       for(;;){
         const {done, value} = await reader.read(); if(done) break;
         got += value.length; buf += dec.decode(value, {stream:true}); eat(false);
-        const t = Date.now(); if(t - lastUi > 300){ lastUi = t; updSet(total ? got * 100 / total : null, "Guia (EPG) · " + Math.round(got / 1024) + (total ? " / " + Math.round(total / 1024) : "") + " KB"); }
+        const t = Date.now(); if(t - lastUi > 300){ lastUi = t; const txt = "Guia (EPG) · " + (got / 1048576).toFixed(1) + (total ? " / " + (total / 1048576).toFixed(1) : "") + " MB"; updSet(total ? got * 100 / total : null, txt); ui(txt + " · " + Math.round((t - t0) / 1000) + " s"); }
       }
     } else { buf = await r.text(); got = buf.length; }
     eat(true);
@@ -4050,8 +4057,16 @@ async function loadEpg(force){
       LZ.log("guia: canais sem guia", {total:nMiss, com_parecidos:ex.filter(x => x.parecidos.length).length + " de " + ex.length, exemplos:ex.slice(0, 40)});
     }catch(e){}
     updSet(100, "Guia atualizado: " + linked + " de " + live.length + " canais."); setTimeout(() => updShow(false), 2500);
+    EPGZ.tries = 0;
   }catch(e){
-    LZ.log("guia: falhou", {erro:String(e && e.message || e).slice(0, 120)});
+    const err = String(e && e.message || e).slice(0, 120);
+    /* enquanto não há guia novo fica o que estava guardado */
+    try{ if(rec && rec.u === url && !Object.keys(epg || {}).length) EPGZ.apply(await LZ.ungz(rec), live); }catch(x){}
+    EPGZ.tries = tries + 1;
+    const again = EPGZ.tries < 3;
+    LZ.log("guia: falhou", {erro:err, caminho:route, tentativa:tries + 1, mb_recebidos:+(got / 1048576).toFixed(1), s:Math.round((Date.now() - t0) / 1000), volta_a_tentar:again});
+    if(again){ ui("A ligação caiu (" + err + "). Nova tentativa daqui a 20 s…"); setTimeout(() => loadEpg(true), 20000); }
+    else { EPGZ.tries = 0; ui("Não foi possível descarregar o guia (" + err + "). Fica o guia guardado."); try{ updShow(false); }catch(x){} }
   } finally { EPGZ.busy = false; }
 }
 function pickNow(a){ if(!a || !a.length) return null; const now=Date.now(); const i=a.findIndex(p=>p.start<=now && p.stop>now); return i<0?null:{now:a[i], next:a[i+1]}; }
@@ -14995,7 +15010,7 @@ async function engPackAuto(){
     if(el) el.textContent = drv ? "Em andamento: o guia atualiza quando o carro parar." : "A atualizar o guia…";
     b.disabled = true;
     try{ await loadEpg(true); }catch(e){}
-    b.disabled = false; info();
+    b.disabled = false; if(!EPGZ.tries && !EPGZ.busy) info();
   };
 })();
 /* ---------- arranque ---------- */
