@@ -3627,7 +3627,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v633";
+const APP_VERSION = "v634";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -3954,16 +3954,16 @@ const EPGZ = {
     epg = e;
     for(const c of live){ if(!c.id){ const k = "nm:" + EPGZ.nameKey(c.name); if(e[k]) c.id = k; } }
   },
-  busy: false
+  busy: false, manual: false
 };
 async function loadEpg(force){
   const url = EPGZ.url(); if(!url || EPGZ.busy) return;
   const live = (channels || []).filter(c => c && c.kind === "live"); if(!live.length) return;
-  const sig = live.length + "|" + live.slice(0, 50).map(c => c.url).join("").length;
+  let sig = ""; try{ sig = JSON.stringify((window.__cty.state().hide || []).slice().sort()); }catch(e){}
   let rec = null;
   try{ rec = await IDB.get(EPGZ.KEY); }catch(e){}
   try{
-    if(!force && rec && rec.u === url && rec.sig === sig && Date.now() - rec.t < 6 * 3600e3 && (rec.until || 0) - Date.now() > 6 * 3600e3){
+    if(!force && rec && rec.u === url && rec.sig === sig && Date.now() - rec.t < 24 * 3600e3 && (rec.until || 0) - Date.now() > 12 * 3600e3){
       EPGZ.apply(await LZ.ungz(rec), live);
       LZ.log("guia: lido do browser", {canais:Object.keys(epg).length, idade_min:Math.round((Date.now() - rec.t) / 60000)});
       return;
@@ -3991,8 +3991,8 @@ async function loadEpg(force){
     const idSet = new Set(live.filter(c => c.id && !/^nm:/.test(c.id)).map(c => c.id.toLowerCase()));
     const nameSet = new Set(live.map(c => EPGZ.nameKey(c.name)).filter(Boolean));
     const keep = new Set(), cands = new Map(), map = new Map(), allNames = new Map();
-    const now = Date.now(), from = new Date().setHours(0, 0, 0, 0), to = now + 48 * 3600e3;
-    let nCh = 0, nPr = 0, nKeep = 0, lastUi = 0, buf = "";
+    const now = Date.now(), from = new Date().setHours(0, 0, 0, 0), to = now + 72 * 3600e3;
+    let nCh = 0, nPr = 0, nKeep = 0, lastUi = 0, buf = "", tParse = 0;
     const total = +(r.headers.get("content-length") || 0);
     const chan = seg => {
       nCh++;
@@ -4014,9 +4014,11 @@ async function loadEpg(force){
       const l = map.get(id) || []; l.push([st, sp, EPGZ.ent(ti).trim(), EPGZ.ent(de).trim().slice(0, 300)]); map.set(id, l); nKeep++;
     };
     const eat = final => {
-      let p = 0;
+      /* v634: cada marca só é procurada outra vez depois de a ultrapassar (antes cada programa voltava a percorrer o bloco inteiro à procura de «<channel») */
+      let p = 0, a = -2, b = -2;
       for(;;){
-        const a = buf.indexOf("<programme", p), b = buf.indexOf("<channel", p);
+        if(a !== -1 && a < p) a = buf.indexOf("<programme", p);
+        if(b !== -1 && b < p) b = buf.indexOf("<channel", p);
         if(a < 0 && b < 0){ p = Math.max(p, buf.length - 16); break; }
         if(b >= 0 && (a < 0 || b < a)){ const e = buf.indexOf("</channel>", b); if(e < 0){ p = b; break; } chan(buf.slice(b, e)); p = e + 10; }
         else { const e = buf.indexOf("</programme>", a); if(e < 0){ p = a; break; } prog(buf.slice(a, e)); p = e + 12; }
@@ -4027,8 +4029,8 @@ async function loadEpg(force){
       const reader = r.body.getReader(), dec = new TextDecoder();
       for(;;){
         const {done, value} = await reader.read(); if(done) break;
-        got += value.length; buf += dec.decode(value, {stream:true}); eat(false);
-        const t = Date.now(); if(t - lastUi > 300){ lastUi = t; const txt = "Guia (EPG) · " + (got / 1048576).toFixed(1) + (total ? " / " + (total / 1048576).toFixed(1) : "") + " MB"; updSet(total ? got * 100 / total : null, txt); ui(txt + " · " + Math.round((t - t0) / 1000) + " s"); }
+        got += value.length; const tp = performance.now(); buf += dec.decode(value, {stream:true}); eat(false); tParse += performance.now() - tp;
+        const t = Date.now(); if(t - lastUi > 300){ lastUi = t; const txt = "Guia (EPG) · " + (got / 1048576).toFixed(1) + (total ? " / " + (total / 1048576).toFixed(1) : "") + " MB"; if(EPGZ.manual) updSet(total ? got * 100 / total : null, txt); ui(txt + " · " + Math.round((t - t0) / 1000) + " s"); }
       }
     } else { buf = await r.text(); got = buf.length; }
     eat(true);
@@ -4048,7 +4050,7 @@ async function loadEpg(force){
     await IDB.set(EPGZ.KEY, rec);
     try{ IDB.set("epgC", null); }catch(e){}   /* guia antigo (inteiro) deixa de ser guardado */
     EPGZ.apply(out, live);
-    LZ.log("guia: XMLTV lido em fluxo", {kb:Math.round(got / 1024), canais_xmltv:nCh, programas_xmltv:nPr, programas_guardados:nKeep, canais_visiveis:live.length, com_guia:linked, pelo_nome:byName, ms:Date.now() - t0});
+    LZ.log("guia: XMLTV lido em fluxo", {kb:Math.round(got / 1024), canais_xmltv:nCh, programas_xmltv:nPr, programas_guardados:nKeep, canais_visiveis:live.length, com_guia:linked, pelo_nome:byName, ms:Date.now() - t0, ms_leitura:Math.round(tParse), caminho:route, horas_de_guia:Math.round((until - Date.now()) / 3600e3)});
     /* canais visíveis sem guia: os nomes mais parecidos do XMLTV (para ver se há ligações a ganhar) */
     try{
       const keys = [...allNames.keys()];
@@ -4056,7 +4058,8 @@ async function loadEpg(force){
       const ex = miss.map(m => ({canal:m.n, parecidos:sim(m.k)}));
       LZ.log("guia: canais sem guia", {total:nMiss, com_parecidos:ex.filter(x => x.parecidos.length).length + " de " + ex.length, exemplos:ex.slice(0, 40)});
     }catch(e){}
-    updSet(100, "Guia atualizado: " + linked + " de " + live.length + " canais."); setTimeout(() => updShow(false), 2500);
+    if(EPGZ.manual){ updSet(100, "Guia atualizado: " + linked + " de " + live.length + " canais."); setTimeout(() => updShow(false), 2500); }
+    EPGZ.manual = false; ui("Guia atualizado: " + linked + " de " + live.length + " canais · " + Math.round((Date.now() - t0) / 1000) + " s");
     EPGZ.tries = 0;
   }catch(e){
     const err = String(e && e.message || e).slice(0, 120);
@@ -4066,7 +4069,7 @@ async function loadEpg(force){
     const again = EPGZ.tries < 3;
     LZ.log("guia: falhou", {erro:err, caminho:route, tentativa:tries + 1, mb_recebidos:+(got / 1048576).toFixed(1), s:Math.round((Date.now() - t0) / 1000), volta_a_tentar:again});
     if(again){ ui("A ligação caiu (" + err + "). Nova tentativa daqui a 20 s…"); setTimeout(() => loadEpg(true), 20000); }
-    else { EPGZ.tries = 0; ui("Não foi possível descarregar o guia (" + err + "). Fica o guia guardado."); try{ updShow(false); }catch(x){} }
+    else { EPGZ.tries = 0; EPGZ.manual = false; ui("Não foi possível descarregar o guia (" + err + "). Fica o guia guardado."); try{ updShow(false); }catch(x){} }
   } finally { EPGZ.busy = false; }
 }
 function pickNow(a){ if(!a || !a.length) return null; const now=Date.now(); const i=a.findIndex(p=>p.start<=now && p.stop>now); return i<0?null:{now:a[i], next:a[i+1]}; }
@@ -15009,6 +15012,7 @@ async function engPackAuto(){
     let drv = false; try{ drv = drivingEff(); }catch(e){}
     if(el) el.textContent = drv ? "Em andamento: o guia atualiza quando o carro parar." : "A atualizar o guia…";
     b.disabled = true;
+    EPGZ.manual = true;
     try{ await loadEpg(true); }catch(e){}
     b.disabled = false; if(!EPGZ.tries && !EPGZ.busy) info();
   };
