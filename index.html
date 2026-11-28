@@ -3626,7 +3626,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v627";
+const APP_VERSION = "v628";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -3693,37 +3693,145 @@ async function xApi(action, extra=""){
   if(!r.ok) throw new Error("HTTP "+r.status);
   return r.json();
 }
+/* ---------- v628: listas leves ----------
+   1) o servidor é lido aos poucos (cada entrada é convertida logo; os ~160 MB de JSON nunca ficam inteiros na memória);
+   2) no browser fica uma cópia compacta e comprimida (sem o endereço completo de cada entrada: refaz-se com o servidor e a conta);
+   3) filmes e séries dos países escondidos em «Países» não entram na memória (voltam ao mostrar o país). Os canais ficam todos. */
+const LZ = {
+  KEY: "chz1",
+  pack: null,          /* cópia compacta em memória enquanto a lista não muda (para refazer ao mudar os países) */
+  log(m, o){ try{ window.__dbgEv && window.__dbgEv(0, m, o || {}); }catch(e){} },
+  /* lê um array JSON em fluxo; chama onObj(objeto) por cada entrada */
+  async streamArr(action, label, onObj){
+    const r = await fetchPx(`${xBase()}/player_api.php?${xQ()}&action=${action}`);
+    if(!r.ok) throw new Error("HTTP " + r.status);
+    if(!r.body || !window.ReadableStream || !window.TextDecoder){ const j = await r.json(); if(Array.isArray(j)) j.forEach(onObj); return Array.isArray(j) ? j.length : 0; }
+    const total = +(r.headers.get("content-length") || 0), reader = r.body.getReader(), dec = new TextDecoder();
+    let buf = "", pos = 0, depth = 0, inS = false, esc = false, st = -1, got = 0, n = 0, isArr = null, lastUi = 0;
+    for(;;){
+      const {done, value} = await reader.read();
+      if(done) break;
+      got += value.length; buf += dec.decode(value, {stream:true});
+      if(isArr === null){ const t = buf.trimStart(); if(t.length){ isArr = t[0] === "["; } }
+      if(isArr === false) continue;   /* não é uma lista (erro do servidor): lê tudo e trata no fim */
+      const L = buf.length;
+      for(let i = pos; i < L; i++){
+        const ch = buf.charCodeAt(i);
+        if(inS){ if(esc) esc = false; else if(ch === 92) esc = true; else if(ch === 34) inS = false; continue; }
+        if(ch === 34){ inS = true; continue; }
+        if(ch === 123 || ch === 91){ if(depth === 1 && ch === 123) st = i; depth++; continue; }
+        if(ch === 125 || ch === 93){ depth--; if(depth === 1 && ch === 125 && st >= 0){ try{ onObj(JSON.parse(buf.substring(st, i + 1))); n++; }catch(e){} st = -1; } }
+      }
+      if(st >= 0){ buf = buf.slice(st); pos = buf.length; st = 0; } else { buf = ""; pos = 0; }
+      /* «pos» aponta para o fim do que já foi visto; o resto do objeto começado volta a ser percorrido do início dele */
+      if(st === 0){ pos = 0; depth = 1; inS = false; esc = false; }
+      const now = Date.now(); if(now - lastUi > 250){ lastUi = now; const kb = Math.round(got / 1024), tk = Math.round(total / 1024); updSet(total ? got * 100 / total : null, label + (total ? " · " + kb + " / " + tk + " KB" : " · " + kb + " KB")); }
+    }
+    if(isArr === false){ let j = null; try{ j = JSON.parse(buf); }catch(e){} if(Array.isArray(j)){ j.forEach(onObj); return j.length; } if(j && j.user_info && String(j.user_info.auth) === "0") throw new Error("utilizador ou palavra-passe errados"); return 0; }
+    return n;
+  },
+  /* entradas → cópia compacta (grupos por índice, sem endereço) */
+  newPack(ext){ return {v:1, ext, live:{g:[], rows:[]}, movie:{g:[], rows:[]}, series:{g:[], rows:[]}}; },
+  gi(k, name, idx){ const m = idx[k]; let i = m.get(name); if(i === undefined){ i = this.pack0[k].g.length; this.pack0[k].g.push(name); m.set(name, i); } return i; },
+  /* cópia compacta → objetos iguais aos de sempre (os países escondidos ficam de fora nos filmes e séries) */
+  unpack(pk, keepHidden){
+    const b = xBase(), u = encodeURIComponent(cfg.xu), p = encodeURIComponent(cfg.xp), out = [];
+    let hide = [];
+    try{ if(!keepHidden && window.__cty){ hide = (window.__cty.state().hide || []).slice(); LZ.hide0 = JSON.stringify(hide.slice().sort()); } }catch(e){}
+    const skip = o => hide.length && hide.indexOf(window.__cty.ctyOfItem(o)) >= 0;
+    let sk = 0;
+    const L = pk.live, M = pk.movie, S = pk.series;
+    for(const r of L.rows) out.push({ctry:r[3] || "", name:r[0], logo:r[1] || "", group:L.g[r[2]] || "Sem categoria", id:r[4] || "", url:`${b}/live/${u}/${p}/${r[5]}.${pk.ext}`, kind:"live"});
+    for(const r of M.rows){ const o = {ctry:r[3] || "", name:r[0], logo:r[1] || "", group:M.g[r[2]] || "Sem categoria", id:"", url:`${b}/movie/${u}/${p}/${r[4]}.${r[5] || "mp4"}`, kind:"movie"}; if(skip(o)){ sk++; continue; } out.push(o); }
+    for(const r of S.rows){ const o = {ctry:r[3] || "", name:r[0], logo:r[1] || "", group:S.g[r[2]] || "Sem categoria", id:"", url:`series:${r[4]}`, sid:r[4], kind:"series"}; if(skip(o)){ sk++; continue; } out.push(o); }
+    LZ.skipped = sk;
+    return out;
+  },
+  /* objetos antigos (lista guardada pelas versões anteriores) → cópia compacta, tirando o id e a extensão do endereço */
+  fromObjects(list){
+    const pk = this.newPack("m3u8"), idx = {live:new Map(), movie:new Map(), series:new Map()}; this.pack0 = pk;
+    let ok = 0;
+    for(const c of list){
+      if(!c || !c.kind) continue;
+      if(c.kind === "live"){ const m = /\/live\/[^/]+\/[^/]+\/([^/.?]+)\.(\w+)/.exec(c.url || ""); if(!m) return null; pk.ext = m[2]; pk.live.rows.push([c.name, c.logo || "", this.gi("live", c.group, idx), c.ctry || "", c.id || "", m[1]]); ok++; }
+      else if(c.kind === "movie"){ const m = /\/movie\/[^/]+\/[^/]+\/([^/.?]+)\.(\w+)/.exec(c.url || ""); if(!m) return null; pk.movie.rows.push([c.name, c.logo || "", this.gi("movie", c.group, idx), c.ctry || "", m[1], m[2] === "mp4" ? "" : m[2]]); ok++; }
+      else if(c.kind === "series"){ const sid = c.sid || String(c.url || "").replace(/^series:/, ""); pk.series.rows.push([c.name, c.logo || "", this.gi("series", c.group, idx), c.ctry || "", sid]); ok++; }
+      else return null;   /* outros tipos (lista M3U): fica como estava */
+    }
+    return ok ? pk : null;
+  },
+  async gz(str){
+    if(!window.CompressionStream) return {z:0, d:str};
+    const blob = await new Response(new Blob([str]).stream().pipeThrough(new CompressionStream("gzip"))).blob();
+    return {z:1, d:blob};
+  },
+  async ungz(rec){
+    if(!rec) return null;
+    if(!rec.z) return JSON.parse(rec.d);
+    return JSON.parse(await new Response(rec.d.stream().pipeThrough(new DecompressionStream("gzip"))).text());
+  },
+  async save(pk){
+    const t0 = Date.now(), s = JSON.stringify(pk), rec = await this.gz(s);
+    rec.t = Date.now(); rec.host = (()=>{ try{ return new URL(xBase()).host + "|" + cfg.xu; }catch(e){ return ""; } })();
+    await IDB.set(this.KEY, rec);
+    await IDB.set("channels", null);   /* a lista antiga (objetos inteiros) deixa de ser guardada */
+    this.log("lista: cópia compacta guardada", {kb_texto:Math.round(s.length / 1024), kb_guardado:Math.round((rec.z ? rec.d.size : s.length) / 1024), comprimida:!!rec.z, ms:Date.now() - t0});
+  },
+  async load(){
+    try{ const rec = await IDB.get(this.KEY); if(!rec) return null; const t0 = Date.now(); const pk = await this.ungz(rec); if(!pk || pk.v !== 1) return null; this.log("lista: lida da cópia compacta", {ms:Date.now() - t0}); return pk; }
+    catch(e){ this.log("lista: cópia compacta ilegível", {erro:String(e && e.message || e).slice(0, 120)}); return null; }
+  },
+  async clear(){ this.pack = null; try{ await IDB.set(this.KEY, null); }catch(e){} },
+  /* filmes e séries refeitos a partir da cópia compacta (ao mudar os países escondidos) */
+  async rebuild(){
+    if(!(cfg.xs && cfg.xu && cfg.xp)) return;
+    const pk = this.pack || await this.load(); if(!pk) return;
+    this.pack = pk;
+    channels = this.unpack(pk);
+    this.log("lista: refeita com os países escolhidos", {entradas:channels.length, de_fora:LZ.skipped});
+    try{ afterIptv("Lista: " + channels.length + " entradas" + (LZ.skipped ? " (" + LZ.skipped + " de países escondidos ficam fora da memória)" : "") + "."); }catch(e){}
+  }
+};
+/* países escondidos mudaram: filmes e séries refeitos a partir da cópia compacta (2 s depois da última mudança) */
+window.__ctyChanged = (() => { let t = 0, last = null; return () => { clearTimeout(t); t = setTimeout(() => { let h = ""; try{ h = JSON.stringify((window.__cty.state().hide || []).slice().sort()); }catch(e){} if(last === null) last = LZ.hide0 || ""; if(h === last) return; last = h; LZ.rebuild(); }, 2000); }; })();
+/* lê do servidor Xtream (em fluxo) e devolve os objetos de sempre; guarda a cópia compacta */
 async function loadXtream(){
   const auth = await (await fetchPx(`${xBase()}/player_api.php?${xQ()}`)).json();
   if(auth?.user_info && String(auth.user_info.auth)==="0") throw new Error("utilizador ou palavra-passe errados");
   if(auth?.user_info?.status && auth.user_info.status!=="Active") throw new Error("conta "+auth.user_info.status);
-  /* pedidos em 3 vagas e com repetição: muitos fornecedores recusam pedidos em paralelo, e sem as categorias todos os filmes ficavam em «Sem categoria» */
-  const xApiR = async (action, tries = 4) => { let last; for(let i = 0; i < tries; i++){ try{ return await xApi(action); }catch(e){ last = e; await new Promise(r => setTimeout(r, 800 * (i + 1))); } } throw last; };
-  updSet(0, "A pedir canais ao servidor (1 de 3)…");
-  const [lc, ls] = await Promise.all([xApiR("get_live_categories"), xApiR("get_live_streams")]);
-  updSet(33, "A pedir filmes ao servidor (2 de 3)…");
-  let [vc, vs] = await Promise.all([xApiR("get_vod_categories").catch(()=>[]), xApiR("get_vod_streams").catch(()=>[])]);
-  updSet(66, "A pedir séries ao servidor (3 de 3)…");
-  let [sc, ss] = await Promise.all([xApiR("get_series_categories").catch(()=>[]), xApiR("get_series").catch(()=>[])]);
-  if(Array.isArray(vs) && vs.length && !(Array.isArray(vc) && vc.length)) vc = await xApiR("get_vod_categories", 6).catch(()=>[]);
-  if(Array.isArray(ss) && ss.length && !(Array.isArray(sc) && sc.length)) sc = await xApiR("get_series_categories", 6).catch(()=>[]);
-  const cat = list => Object.fromEntries((Array.isArray(list)?list:[]).map(c=>[String(c.category_id), c.category_name]));
-  const lcm=cat(lc), vcm=cat(vc), scm=cat(sc), b=xBase(), u=encodeURIComponent(cfg.xu), p=encodeURIComponent(cfg.xp);
+  /* pedidos um a um e com repetição: muitos fornecedores recusam pedidos em paralelo, e sem as categorias todos os filmes ficavam em «Sem categoria» */
+  const again = async (fn, tries = 4) => { let last; for(let i = 0; i < tries; i++){ try{ return await fn(); }catch(e){ last = e; if(/errados/.test(e.message)) throw e; await new Promise(r => setTimeout(r, 800 * (i + 1))); } } throw last; };
+  const xApiR = (action, tries = 4) => again(() => xApi(action), tries);
   const fmts = auth?.user_info?.allowed_output_formats || [];
   const ext = (!fmts.length || fmts.includes("m3u8")) ? "m3u8" : "ts";
   LS.set("xfmts", fmts);
-  const out = [];
-  (Array.isArray(ls)?ls:[]).forEach(s=>out.push({ctry:ctryPrefix(s.name), name:cleanTag(s.name), logo:s.stream_icon||"", group:cleanTag(lcm[s.category_id])||"Sem categoria", id:s.epg_channel_id||"", url:`${b}/live/${u}/${p}/${s.stream_id}.${ext}`, kind:"live"}));
-  (Array.isArray(vs)?vs:[]).forEach(s=>out.push({ctry:ctryPrefix(s.name), name:cleanTag(s.name), logo:s.stream_icon||"", group:cleanTag(vcm[s.category_id])||"Sem categoria", id:"", url:`${b}/movie/${u}/${p}/${s.stream_id}.${s.container_extension||"mp4"}`, kind:"movie"}));
-  (Array.isArray(ss)?ss:[]).forEach(s=>out.push({ctry:ctryPrefix(s.name), name:cleanTag(s.name), logo:s.cover||"", group:cleanTag(scm[s.category_id])||"Sem categoria", id:"", url:`series:${s.series_id}`, sid:s.series_id, kind:"series"}));
-  return out;
+  const pk = LZ.newPack(ext), idx = {live:new Map(), movie:new Map(), series:new Map()}; LZ.pack0 = pk;
+  const cat = list => Object.fromEntries((Array.isArray(list)?list:[]).map(c=>[String(c.category_id), c.category_name]));
+  const t0 = Date.now();
+  updSet(0, "A pedir canais ao servidor (1 de 3)…");
+  const lcm = cat(await xApiR("get_live_categories"));
+  await again(async () => { pk.live.rows = []; return LZ.streamArr("get_live_streams", "Canais (1 de 3)", s => pk.live.rows.push([cleanTag(s.name), s.stream_icon || "", LZ.gi("live", cleanTag(lcm[s.category_id]) || "Sem categoria", idx), ctryPrefix(s.name), s.epg_channel_id || "", s.stream_id])); });
+  updSet(33, "A pedir filmes ao servidor (2 de 3)…");
+  let vcm = cat(await xApiR("get_vod_categories").catch(()=>[]));
+  if(!Object.keys(vcm).length) vcm = cat(await xApiR("get_vod_categories", 6).catch(()=>[]));
+  await again(async () => { pk.movie.rows = []; return LZ.streamArr("get_vod_streams", "Filmes (2 de 3)", s => { const e = s.container_extension || "mp4"; pk.movie.rows.push([cleanTag(s.name), s.stream_icon || "", LZ.gi("movie", cleanTag(vcm[s.category_id]) || "Sem categoria", idx), ctryPrefix(s.name), s.stream_id, e === "mp4" ? "" : e]); }); }).catch(() => {});
+  updSet(66, "A pedir séries ao servidor (3 de 3)…");
+  let scm = cat(await xApiR("get_series_categories").catch(()=>[]));
+  if(!Object.keys(scm).length) scm = cat(await xApiR("get_series_categories", 6).catch(()=>[]));
+  await again(async () => { pk.series.rows = []; return LZ.streamArr("get_series", "Séries (3 de 3)", s => pk.series.rows.push([cleanTag(s.name), s.cover || "", LZ.gi("series", cleanTag(scm[s.category_id]) || "Sem categoria", idx), ctryPrefix(s.name), s.series_id])); }).catch(() => {});
+  LZ.log("lista: lida do servidor em fluxo", {canais:pk.live.rows.length, filmes:pk.movie.rows.length, series:pk.series.rows.length, ms:Date.now() - t0});
+  if(!pk.live.rows.length && !pk.movie.rows.length && !pk.series.rows.length) return [];
+  LZ.pack = pk; LZ.fresh = true;
+  try{ await LZ.save(pk); }catch(e){ LZ.log("lista: não consegui guardar a cópia compacta", {erro:String(e && e.message || e).slice(0, 120)}); }
+  return LZ.unpack(pk);
 }
+
 /* v275: os canais, filmes e séries do Xtream seguem sempre o servidor configurado (útil quando o fornecedor muda de endereço) */
 function rehostChannels(){
   try{ if(!(cfg.xs && cfg.xu && cfg.xp)) return 0; const nb = new URL(xBase()); let n = 0;
     for(const c of (channels || [])){ if(!c || !c.url || !/\/(live|movie|series)\//.test(c.url)) continue; let u; try{ u = new URL(c.url); }catch(e){ continue; }
       if(u.host !== nb.host || u.protocol !== nb.protocol){ c.url = nb.protocol + "//" + nb.host + u.pathname + u.search; n++; } }
-    if(n){ try{ IDB.set("channels", channels); }catch(e){} try{ window.__dbgEv && window.__dbgEv(0, "canais mudados para o servidor novo", {servidor:nb.host, canais:n}); }catch(e){} }
+    if(n && !LZ.pack){ try{ IDB.set("channels", channels); }catch(e){} try{ window.__dbgEv && window.__dbgEv(0, "canais mudados para o servidor novo", {servidor:nb.host, canais:n}); }catch(e){} }
     return n; }catch(e){ return 0; }
 }
 /* v358: barra de progresso das atualizações (só nas Definições) */
@@ -3740,9 +3848,22 @@ async function readBody(r, label){
   return new TextDecoder().decode(all);
 }
 async function loadIptv(force){
+  LZ.fresh = false;
+  if(!force && cfg.xs && cfg.xu && cfg.xp){   /* v628: cópia compacta */
+    const pk = await LZ.load();
+    if(pk){
+      LZ.pack = pk; channels = LZ.unpack(pk);
+      const mv = pk.movie.rows; let semCat = 0; for(const r of mv) if(pk.movie.g[r[2]] === "Sem categoria") semCat++;
+      if(mv.length > 50 && semCat > mv.length * 0.5 && !window.__badCatTried){ window.__badCatTried = true; return loadIptv(true); }
+      afterIptv("Lista em cache: "+channels.length+" entradas" + (LZ.skipped ? " (" + LZ.skipped + " de países escondidos ficam fora da memória)" : "") + "."); loadEpg(); return;
+    }
+  }
   if(!force){ const cached = await IDB.get("channels"); if(cached && cached.length && !window.__badCatTried && cfg.xs && cfg.xu && cfg.xp){
       const mv = cached.filter(c => c.kind === "movie"); if(mv.length > 50 && mv.filter(c => c.group === "Sem categoria").length > mv.length * 0.5){ window.__badCatTried = true; return loadIptv(true); } }
-    if(cached && cached.length){ channels=cached; rehostChannels(); afterIptv("Lista em cache: "+channels.length+" entradas."); loadEpg(); return; } }
+    if(cached && cached.length){ channels=cached; rehostChannels(); afterIptv("Lista em cache: "+channels.length+" entradas."); loadEpg();
+      /* v628: a lista guardada pelas versões anteriores passa para a cópia compacta (uma vez) */
+      if(cfg.xs && cfg.xu && cfg.xp) setTimeout(async () => { try{ const pk = LZ.fromObjects(cached); if(!pk) return; LZ.pack = pk; await LZ.save(pk); channels = LZ.unpack(pk); afterIptv("Lista: " + channels.length + " entradas (passada para a cópia compacta)."); }catch(e){} }, 4000);
+      return; } }
   const isX = cfg.xs && cfg.xu && cfg.xp;
   if(!isX && !cfg.m3u){ afterIptv(""); return; }
   $("iptvStatus").textContent = isX ? "A ligar ao servidor Xtream…" : "A descarregar lista…";
@@ -3760,7 +3881,7 @@ async function loadIptv(force){
       channels = parseM3U(await readBody(r, "A descarregar a lista"));
     }
     if(!channels.length) throw new Error("a lista veio vazia");
-    await IDB.set("channels", channels);
+    if(!(isX && LZ.fresh)){ await LZ.clear(); await IDB.set("channels", channels); }
     const n = k => channels.filter(c=>c.kind===k).length;
     afterIptv(`Lista carregada: ${n("live")} canais, ${n("movie")} filmes, ${n("series")} séries.`);
     updSet(100, "Lista carregada."); setTimeout(()=>updShow(false), 2500);
@@ -3770,7 +3891,7 @@ async function loadIptv(force){
     try{ offerHttpDirect(String(e.message || e).slice(0, 40)); }catch(x){}
     try{ window.__listErr = {quando:new Date().toISOString(), servidor:(()=>{ try{ return new URL(target).host; }catch(x){ return ""; } })(), erro:String(e.message || e).slice(0, 200)}; }catch(x){}
     /* v275: a lista nova não veio, mas os canais da lista guardada passam a usar o servidor novo (mesmo fornecedor, outro endereço) */
-    try{ if(isX && (!channels || !channels.length)){ const cached = await IDB.get("channels"); if(cached && cached.length) channels = cached; } rehostChannels(); }catch(x){}
+    try{ if(isX && (!channels || !channels.length)){ const pk = LZ.pack || await LZ.load(); if(pk){ LZ.pack = pk; channels = LZ.unpack(pk); } else { const cached = await IDB.get("channels"); if(cached && cached.length) channels = cached; } } rehostChannels(); }catch(x){}
     afterIptv("Não consegui carregar a lista. "+msg);
     updSet(null, "Erro na atualização."); setTimeout(()=>updShow(false), 4000);
     toast("IPTV: "+msg, true);
@@ -3791,7 +3912,7 @@ async function openSeries(c){
 }
 function afterIptv(msg){ $("iptvStatus").textContent = msg; try{ renderAtv(); }catch(e){} $("tvEmpty").hidden = channels.length>0 || tvKind==="free"; fillGroups(); renderTvList(); }
 function tvDefaultTab(){ if(!channels.length && tvKind==="live"){ const b = document.querySelector('[data-kind="free"]'); if(b) b.click(); } }
-$("m3uFile").onchange = async e => { const f=e.target.files[0]; if(!f) return; channels=parseM3U(await f.text()); await IDB.set("channels", channels); afterIptv("Ficheiro carregado: "+channels.length+" entradas."); };
+$("m3uFile").onchange = async e => { const f=e.target.files[0]; if(!f) return; channels=parseM3U(await f.text()); await LZ.clear(); await IDB.set("channels", channels); afterIptv("Ficheiro carregado: "+channels.length+" entradas."); };
 async function loadEpg(){
   if(!cfg.epg) return;
   try{
@@ -13514,7 +13635,7 @@ const gz = async (u, mode) => { const S = mode === "z" ? window.CompressionStrea
 const VAULT_PIECE = 600000;
 /* A lista de canais pode ser grande: vai comprimida e cifrada, partida em pedaços de ~600 KB (o servidor só vê texto cifrado). */
 async function vaultSaveChannels(id, enc, mac){
-  let list = await IDB.get("channels"); if(!(list && list.length)) list = channels;
+  let list = await IDB.get("channels"); if(!(list && list.length) && LZ.pack) list = LZ.unpack(LZ.pack, true); if(!(list && list.length)) list = channels;
   if(!(list && list.length)) return 0;
   let raw = new TextEncoder().encode(JSON.stringify(list)), z = 0;
   try{ raw = await gz(raw, "z"); z = 1; }catch(e){}
@@ -13540,7 +13661,7 @@ async function vaultLoadChannels(id, enc, mac){
   if(bad) throw new Error("a lista de canais está corrompida.");
   let raw = await VC.ctr(enc, iv, ct); if(h.z) raw = await gz(raw, "d");
   const list = JSON.parse(new TextDecoder().decode(raw)); if(!Array.isArray(list)) throw new Error("lista de canais inválida.");
-  await IDB.set("channels", list); return list.length;
+  await LZ.clear(); await IDB.set("channels", list); return list.length;
 }
 const vaultFail = (r, t) => r.status === 501 ? "o Worker não tem o KV com o nome SYNC." : r.status === 403 ? "chave do Worker errada." : r.status === 404 ? "não há cofre com esta password." : (t || "erro " + r.status);
 $("btnVaultSave").onclick = async () => {
@@ -16307,7 +16428,7 @@ body.pfull.ctlOn #fsCh{opacity:1;pointer-events:auto;transform:none}
     ctyOf, ctyOfItem, state, reload: load,
     hiddenItem: c => state().hide.indexOf(ctyOfItem(c)) >= 0 || window.__par.blocks(c),
     rankItem: c => { const k = ctyOfItem(c), i = state().order.indexOf(k); return i >= 0 ? i : (k === "PT" ? -1 : 1000); },
-    save: () => { try{ localStorage.setItem("ck_tvCty", JSON.stringify(state())); }catch(e){} },
+    save: () => { try{ localStorage.setItem("ck_tvCty", JSON.stringify(state())); }catch(e){} try{ window.__ctyChanged && window.__ctyChanged(); }catch(e){} },
     rank: g => { const c = ctyOf(g), i = state().order.indexOf(c); return i >= 0 ? i : (c === "PT" ? -1 : 1000); },
     hidden: g => state().hide.indexOf(ctyOf(g)) >= 0 || window.__par.blocksText(g),
     active: () => { const x = state(); return x.order.length > 0 || x.hide.length > 0; },
