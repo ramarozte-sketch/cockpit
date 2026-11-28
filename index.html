@@ -3626,7 +3626,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v630";
+const APP_VERSION = "v631";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -3959,23 +3959,30 @@ async function loadEpg(force){
   const url = EPGZ.url(); if(!url || EPGZ.busy) return;
   const live = (channels || []).filter(c => c && c.kind === "live"); if(!live.length) return;
   const sig = live.length + "|" + live.slice(0, 50).map(c => c.url).join("").length;
+  let rec = null;
+  try{ rec = await IDB.get(EPGZ.KEY); }catch(e){}
   try{
-    if(!force){
-      const rec = await IDB.get(EPGZ.KEY);
-      if(rec && rec.u === url && rec.sig === sig && Date.now() - rec.t < 6 * 3600e3 && (rec.until || 0) - Date.now() > 6 * 3600e3){
-        EPGZ.apply(await LZ.ungz(rec), live);
-        LZ.log("guia: lido do browser", {canais:Object.keys(epg).length, idade_min:Math.round((Date.now() - rec.t) / 60000)});
-        return;
-      }
+    if(!force && rec && rec.u === url && rec.sig === sig && Date.now() - rec.t < 6 * 3600e3 && (rec.until || 0) - Date.now() > 6 * 3600e3){
+      EPGZ.apply(await LZ.ungz(rec), live);
+      LZ.log("guia: lido do browser", {canais:Object.keys(epg).length, idade_min:Math.round((Date.now() - rec.t) / 60000)});
+      return;
     }
   }catch(e){}
+  /* v631: em andamento não descarrega o guia inteiro (competia com o vídeo pela rede): usa o que estiver guardado e tenta de minuto a minuto */
+  let drv = false; try{ drv = typeof drivingEff === "function" && drivingEff(); }catch(e){}
+  if(drv){
+    try{ if(rec && rec.u === url && !EPGZ.shown){ EPGZ.apply(await LZ.ungz(rec), live); EPGZ.shown = true; } }catch(e){}
+    if(!EPGZ.wait){ LZ.log("guia: adiado (em andamento)", {guardado:!!rec, idade_min:rec ? Math.round((Date.now() - rec.t) / 60000) : null}); }
+    clearTimeout(EPGZ.wait); EPGZ.wait = setTimeout(() => { EPGZ.wait = 0; loadEpg(force); }, 60000);
+    return;
+  }
   EPGZ.busy = true;
   const t0 = Date.now();
   try{
     const r = await fetchPx(url); if(!r.ok) throw new Error("HTTP " + r.status);
     const idSet = new Set(live.filter(c => c.id && !/^nm:/.test(c.id)).map(c => c.id.toLowerCase()));
     const nameSet = new Set(live.map(c => EPGZ.nameKey(c.name)).filter(Boolean));
-    const keep = new Set(), cands = new Map(), map = new Map();
+    const keep = new Set(), cands = new Map(), map = new Map(), allNames = new Map();
     const now = Date.now(), from = new Date().setHours(0, 0, 0, 0), to = now + 48 * 3600e3;
     let nCh = 0, nPr = 0, nKeep = 0, got = 0, lastUi = 0, buf = "";
     const total = +(r.headers.get("content-length") || 0);
@@ -3985,7 +3992,7 @@ async function loadEpg(force){
       if(idSet.has(id)) keep.add(id);
       const re = /<display-name[^>]*>([\s\S]*?)<\/display-name>/g; let d;
       const add = nk => { if(!nk || !nameSet.has(nk)) return; const l = cands.get(nk) || []; if(l.indexOf(id) < 0 && l.length < 12) l.push(id); cands.set(nk, l); keep.add(id); };
-      while((d = re.exec(seg))) add(EPGZ.nameKey(EPGZ.ent(d[1])));
+      while((d = re.exec(seg))){ const dn = EPGZ.ent(d[1]).trim(), nk = EPGZ.nameKey(dn); if(nk && !allNames.has(nk)) allNames.set(nk, dn); add(nk); }
       add(EPGZ.nameKey(id.replace(/\.[a-z]{2,3}$/, "")));   /* ids do tipo «rtp1.pt» */
     };
     const prog = seg => {
@@ -4018,12 +4025,12 @@ async function loadEpg(force){
     } else { buf = await r.text(); got = buf.length; }
     eat(true);
     /* cada canal visível: o canal do guia com mais programas entre o seu id e os que têm o mesmo nome */
-    const out = {}; let linked = 0, byName = 0, until = 0;
+    const out = {}, miss = []; let linked = 0, byName = 0, until = 0, nMiss = 0;
     for(const c of live){
       const k0 = c.id && !/^nm:/.test(c.id) ? c.id.toLowerCase() : "", nk = EPGZ.nameKey(c.name);
       let best = null, bn = 0;
       for(const id of [k0].concat(cands.get(nk) || [])){ const l = id && map.get(id); if(l && l.length > bn){ bn = l.length; best = id; } }
-      if(!best) continue;
+      if(!best){ if(nk && miss.length < 60 && !miss.some(m => m.k === nk)) miss.push({k:nk, n:c.name}); nMiss++; continue; }
       const key = k0 ? c.id : "nm:" + nk;
       if(!out[key]){ const l = map.get(best).slice().sort((x, y) => x[0] - y[0]); out[key] = l; for(const p of l) if(p[1] > until) until = p[1]; }
       linked++; if(best !== k0) byName++;
@@ -4034,6 +4041,13 @@ async function loadEpg(force){
     try{ IDB.set("epgC", null); }catch(e){}   /* guia antigo (inteiro) deixa de ser guardado */
     EPGZ.apply(out, live);
     LZ.log("guia: XMLTV lido em fluxo", {kb:Math.round(got / 1024), canais_xmltv:nCh, programas_xmltv:nPr, programas_guardados:nKeep, canais_visiveis:live.length, com_guia:linked, pelo_nome:byName, ms:Date.now() - t0});
+    /* canais visíveis sem guia: os nomes mais parecidos do XMLTV (para ver se há ligações a ganhar) */
+    try{
+      const keys = [...allNames.keys()];
+      const sim = k => { const r = []; for(const x of keys){ if(x.length >= 3 && k.length >= 3 && (x.indexOf(k) >= 0 || k.indexOf(x) >= 0)){ r.push(allNames.get(x) + (map.has(x) ? "" : "")); if(r.length >= 3) break; } } if(!r.length){ const p = k.slice(0, 5); for(const x of keys){ if(x.slice(0, 5) === p){ r.push(allNames.get(x)); if(r.length >= 3) break; } } } return r; };
+      const ex = miss.map(m => ({canal:m.n, parecidos:sim(m.k)}));
+      LZ.log("guia: canais sem guia", {total:nMiss, com_parecidos:ex.filter(x => x.parecidos.length).length + " de " + ex.length, exemplos:ex.slice(0, 40)});
+    }catch(e){}
     updSet(100, "Guia atualizado: " + linked + " de " + live.length + " canais."); setTimeout(() => updShow(false), 2500);
   }catch(e){
     LZ.log("guia: falhou", {erro:String(e && e.message || e).slice(0, 120)});
