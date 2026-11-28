@@ -3626,7 +3626,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v629";
+const APP_VERSION = "v630";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -3755,9 +3755,10 @@ const LZ = {
     const skip = o => hide.length && hide.indexOf(window.__cty.ctyOfItem(o)) >= 0;
     let sk = 0;
     const L = pk.live, M = pk.movie, S = pk.series;
-    for(const r of L.rows) out.push({ctry:r[3] || "", name:r[0], logo:r[1] || "", group:L.g[r[2]] || "Sem categoria", id:r[4] || "", url:`${b}/live/${u}/${p}/${r[5]}.${pk.ext}`, kind:"live"});
-    for(const r of M.rows){ const o = {ctry:r[3] || "", name:r[0], logo:r[1] || "", group:M.g[r[2]] || "Sem categoria", id:"", url:`${b}/movie/${u}/${p}/${r[4]}.${r[5] || "mp4"}`, kind:"movie"}; if(skip(o)){ sk++; continue; } out.push(o); }
-    for(const r of S.rows){ const o = {ctry:r[3] || "", name:r[0], logo:r[1] || "", group:S.g[r[2]] || "Sem categoria", id:"", url:`series:${r[4]}`, sid:r[4], kind:"series"}; if(skip(o)){ sk++; continue; } out.push(o); }
+    const skC = new Map(); LZ.skipCty = skC; const skAdd = o => { const k = window.__cty.ctyOfItem(o); skC.set(k, (skC.get(k) || 0) + 1); };
+    for(const r of L.rows){ const o = {ctry:r[3] || "", name:r[0], logo:r[1] || "", group:L.g[r[2]] || "Sem categoria", id:r[4] || "", url:`${b}/live/${u}/${p}/${r[5]}.${pk.ext}`, kind:"live"}; if(skip(o)){ sk++; skAdd(o); continue; } out.push(o); }
+    for(const r of M.rows){ const o = {ctry:r[3] || "", name:r[0], logo:r[1] || "", group:M.g[r[2]] || "Sem categoria", id:"", url:`${b}/movie/${u}/${p}/${r[4]}.${r[5] || "mp4"}`, kind:"movie"}; if(skip(o)){ sk++; skAdd(o); continue; } out.push(o); }
+    for(const r of S.rows){ const o = {ctry:r[3] || "", name:r[0], logo:r[1] || "", group:S.g[r[2]] || "Sem categoria", id:"", url:`series:${r[4]}`, sid:r[4], kind:"series"}; if(skip(o)){ sk++; skAdd(o); continue; } out.push(o); }
     LZ.skipped = sk;
     return out;
   },
@@ -3803,6 +3804,7 @@ const LZ = {
     this.pack = pk;
     channels = this.unpack(pk);
     this.log("lista: refeita com os países escolhidos", {entradas:channels.length, de_fora:LZ.skipped});
+    try{ loadEpg(); }catch(e){}
     try{ afterIptv("Lista: " + channels.length + " entradas" + (LZ.skipped ? " (" + LZ.skipped + " de países escondidos ficam fora da memória)" : "") + "."); }catch(e){}
   }
 };
@@ -3928,18 +3930,114 @@ async function openSeries(c){
 function afterIptv(msg){ $("iptvStatus").textContent = msg; try{ renderAtv(); }catch(e){} $("tvEmpty").hidden = channels.length>0 || tvKind==="free"; fillGroups(); renderTvList(); }
 function tvDefaultTab(){ if(!channels.length && tvKind==="live"){ const b = document.querySelector('[data-kind="free"]'); if(b) b.click(); } }
 $("m3uFile").onchange = async e => { const f=e.target.files[0]; if(!f) return; channels=parseM3U(await f.text()); await LZ.clear(); await IDB.set("channels", channels); afterIptv("Ficheiro carregado: "+channels.length+" entradas."); };
-async function loadEpg(){
-  if(!cfg.epg) return;
+/* ---------- v630: guia completo (XMLTV) só dos canais apresentados ----------
+   O XMLTV do fornecedor (~14 MB, ~3 500 canais) é lido em fluxo, sem árvore de documento; ficam só os programas dos canais
+   que estão na lista visível (países escondidos de fora). Liga pelo id do guia e pelo nome (vários canais com o mesmo nome:
+   escolhe o que tem programas). Guardado comprimido no browser; renova ao fim de 6 h ou quando faltarem menos de 6 h. */
+const EPGZ = {
+  KEY: "epgZ",
+  nameKey(n){
+    let s = String(n || "").normalize("NFKD").replace(/[̀-ͯ]/g, "").toLowerCase();
+    s = s.replace(/^\s*[|\[(]?\s*[a-z]{2,3}\s*[|\])]\s*/, "").replace(/^[a-z]{2,3}\s*[:|\-]\s+/, "");
+    s = s.replace(/\b(fhd|uhd|hd|sd|4k|8k|hevc|h265|h264|1080p|720p|576p|50fps|60fps|backup|alt|raw|vip)\b|\(.*?\)|\[.*?\]/g, " ");
+    s = s.replace(/[^a-z0-9]/g, "");
+    return s.length < 2 ? "" : s;
+  },
+  ent(t){ return String(t || "").replace(/&(amp|lt|gt|quot|apos|#\d+|#x[0-9a-f]+);/gi, (m, e) => { e = e.toLowerCase(); if(e === "amp") return "&"; if(e === "lt") return "<"; if(e === "gt") return ">"; if(e === "quot") return '"'; if(e === "apos") return "'"; try{ return String.fromCodePoint(e[1] === "x" ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10)); }catch(x){ return m; } }); },
+  time(s){ const m = /(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})?\s*([+-]\d{4})?/.exec(s || ""); if(!m) return 0; return Date.parse(`${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:${m[6] || "00"}${m[7] ? m[7].slice(0, 3) + ":" + m[7].slice(3) : "Z"}`) || 0; },
+  url(){ return cfg.epg || (cfg.xs && cfg.xu && cfg.xp ? `${xBase()}/xmltv.php?${xQ()}` : ""); },
+  /* põe o guia em «epg» (chave = id do guia do canal; canais sem id: «nm:<nome>») */
+  apply(m, live){
+    const e = {};
+    for(const k of Object.keys(m)) e[k] = m[k].map(a => ({start:a[0], stop:a[1], title:a[2], desc:a[3] || ""}));
+    epg = e;
+    for(const c of live){ if(!c.id){ const k = "nm:" + EPGZ.nameKey(c.name); if(e[k]) c.id = k; } }
+  },
+  busy: false
+};
+async function loadEpg(force){
+  const url = EPGZ.url(); if(!url || EPGZ.busy) return;
+  const live = (channels || []).filter(c => c && c.kind === "live"); if(!live.length) return;
+  const sig = live.length + "|" + live.slice(0, 50).map(c => c.url).join("").length;
   try{
-    const r = await fetchPx(cfg.epg); if(!r.ok) return;
-    updSet(0, "A descarregar o guia (EPG)…");
-    const xml = new DOMParser().parseFromString(await readBody(r, "A descarregar o guia (EPG)"), "text/xml");
-    const now = Date.now(), horizon = now + 48*3600e3, day0 = new Date().setHours(0,0,0,0); const map={};
-    const pt = s => { const m=s.match(/(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})\s*([+-]\d{4})?/); if(!m) return 0; const iso=`${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:${m[6]}${m[7]?m[7].slice(0,3)+":"+m[7].slice(3):"Z"}`; return Date.parse(iso); };
-    xml.querySelectorAll("programme").forEach(p => { const st=pt(p.getAttribute("start")), sp=pt(p.getAttribute("stop")); if(sp<day0 || st>horizon) return; const ch=p.getAttribute("channel"); (map[ch]=map[ch]||[]).push({start:st, stop:sp, title:p.querySelector("title")?.textContent||"", desc:p.querySelector("desc")?.textContent||""}); });
-    Object.values(map).forEach(a=>a.sort((x,y)=>x.start-y.start)); epg=map;
-    updSet(100, "Guia atualizado."); setTimeout(()=>updShow(false), 2500);
+    if(!force){
+      const rec = await IDB.get(EPGZ.KEY);
+      if(rec && rec.u === url && rec.sig === sig && Date.now() - rec.t < 6 * 3600e3 && (rec.until || 0) - Date.now() > 6 * 3600e3){
+        EPGZ.apply(await LZ.ungz(rec), live);
+        LZ.log("guia: lido do browser", {canais:Object.keys(epg).length, idade_min:Math.round((Date.now() - rec.t) / 60000)});
+        return;
+      }
+    }
   }catch(e){}
+  EPGZ.busy = true;
+  const t0 = Date.now();
+  try{
+    const r = await fetchPx(url); if(!r.ok) throw new Error("HTTP " + r.status);
+    const idSet = new Set(live.filter(c => c.id && !/^nm:/.test(c.id)).map(c => c.id.toLowerCase()));
+    const nameSet = new Set(live.map(c => EPGZ.nameKey(c.name)).filter(Boolean));
+    const keep = new Set(), cands = new Map(), map = new Map();
+    const now = Date.now(), from = new Date().setHours(0, 0, 0, 0), to = now + 48 * 3600e3;
+    let nCh = 0, nPr = 0, nKeep = 0, got = 0, lastUi = 0, buf = "";
+    const total = +(r.headers.get("content-length") || 0);
+    const chan = seg => {
+      nCh++;
+      const idm = /\bid="([^"]*)"/.exec(seg); if(!idm) return; const id = EPGZ.ent(idm[1]).trim().toLowerCase();
+      if(idSet.has(id)) keep.add(id);
+      const re = /<display-name[^>]*>([\s\S]*?)<\/display-name>/g; let d;
+      const add = nk => { if(!nk || !nameSet.has(nk)) return; const l = cands.get(nk) || []; if(l.indexOf(id) < 0 && l.length < 12) l.push(id); cands.set(nk, l); keep.add(id); };
+      while((d = re.exec(seg))) add(EPGZ.nameKey(EPGZ.ent(d[1])));
+      add(EPGZ.nameKey(id.replace(/\.[a-z]{2,3}$/, "")));   /* ids do tipo «rtp1.pt» */
+    };
+    const prog = seg => {
+      nPr++;
+      const cm = /\bchannel="([^"]*)"/.exec(seg); if(!cm) return; const id = EPGZ.ent(cm[1]).trim().toLowerCase();
+      if(!keep.has(id)) return;
+      const st = EPGZ.time((/\bstart="([^"]*)"/.exec(seg) || [])[1]), sp = EPGZ.time((/\bstop="([^"]*)"/.exec(seg) || [])[1]) || st + 3600e3;
+      if(!st || sp < from || st > to) return;
+      const ti = (/<title[^>]*>([\s\S]*?)<\/title>/.exec(seg) || [])[1]; if(!ti) return;
+      const de = (/<desc[^>]*>([\s\S]*?)<\/desc>/.exec(seg) || [])[1] || "";
+      const l = map.get(id) || []; l.push([st, sp, EPGZ.ent(ti).trim(), EPGZ.ent(de).trim().slice(0, 300)]); map.set(id, l); nKeep++;
+    };
+    const eat = final => {
+      let p = 0;
+      for(;;){
+        const a = buf.indexOf("<programme", p), b = buf.indexOf("<channel", p);
+        if(a < 0 && b < 0){ p = Math.max(p, buf.length - 16); break; }
+        if(b >= 0 && (a < 0 || b < a)){ const e = buf.indexOf("</channel>", b); if(e < 0){ p = b; break; } chan(buf.slice(b, e)); p = e + 10; }
+        else { const e = buf.indexOf("</programme>", a); if(e < 0){ p = a; break; } prog(buf.slice(a, e)); p = e + 12; }
+      }
+      buf = final ? "" : buf.slice(p);
+    };
+    if(r.body && window.ReadableStream && window.TextDecoder){
+      const reader = r.body.getReader(), dec = new TextDecoder();
+      for(;;){
+        const {done, value} = await reader.read(); if(done) break;
+        got += value.length; buf += dec.decode(value, {stream:true}); eat(false);
+        const t = Date.now(); if(t - lastUi > 300){ lastUi = t; updSet(total ? got * 100 / total : null, "Guia (EPG) · " + Math.round(got / 1024) + (total ? " / " + Math.round(total / 1024) : "") + " KB"); }
+      }
+    } else { buf = await r.text(); got = buf.length; }
+    eat(true);
+    /* cada canal visível: o canal do guia com mais programas entre o seu id e os que têm o mesmo nome */
+    const out = {}; let linked = 0, byName = 0, until = 0;
+    for(const c of live){
+      const k0 = c.id && !/^nm:/.test(c.id) ? c.id.toLowerCase() : "", nk = EPGZ.nameKey(c.name);
+      let best = null, bn = 0;
+      for(const id of [k0].concat(cands.get(nk) || [])){ const l = id && map.get(id); if(l && l.length > bn){ bn = l.length; best = id; } }
+      if(!best) continue;
+      const key = k0 ? c.id : "nm:" + nk;
+      if(!out[key]){ const l = map.get(best).slice().sort((x, y) => x[0] - y[0]); out[key] = l; for(const p of l) if(p[1] > until) until = p[1]; }
+      linked++; if(best !== k0) byName++;
+    }
+    const rec = await LZ.gz(JSON.stringify(out));
+    rec.t = Date.now(); rec.u = url; rec.sig = sig; rec.until = until;
+    await IDB.set(EPGZ.KEY, rec);
+    try{ IDB.set("epgC", null); }catch(e){}   /* guia antigo (inteiro) deixa de ser guardado */
+    EPGZ.apply(out, live);
+    LZ.log("guia: XMLTV lido em fluxo", {kb:Math.round(got / 1024), canais_xmltv:nCh, programas_xmltv:nPr, programas_guardados:nKeep, canais_visiveis:live.length, com_guia:linked, pelo_nome:byName, ms:Date.now() - t0});
+    updSet(100, "Guia atualizado: " + linked + " de " + live.length + " canais."); setTimeout(() => updShow(false), 2500);
+  }catch(e){
+    LZ.log("guia: falhou", {erro:String(e && e.message || e).slice(0, 120)});
+  } finally { EPGZ.busy = false; }
 }
 function pickNow(a){ if(!a || !a.length) return null; const now=Date.now(); const i=a.findIndex(p=>p.start<=now && p.stop>now); return i<0?null:{now:a[i], next:a[i+1]}; }
 /* Guia: primeiro o XMLTV (se houver link), senão o guia curto do servidor Xtream, canal a canal. */
@@ -16623,12 +16721,6 @@ body.pfull.ctlOn #fsCh{opacity:1;pointer-events:auto;transform:none}
 
   /* ---------- 8. Arranque rápido: guia (XMLTV) guardado 3 h; lista renovada em segundo plano ao fim de 12 h ---------- */
   try{
-    const _le = window.loadEpg;
-    window.loadEpg = async function(){
-      try{ if(cfg.epg){ const c = await IDB.get("epgC"); if(c && c.m && c.u === cfg.epg && Date.now() - c.t < 3 * 3600e3){ epg = c.m; return; } } }catch(e){}
-      await _le.apply(this, arguments);
-      try{ if(cfg.epg && epg && Object.keys(epg).length) IDB.set("epgC", {t:Date.now(), u:cfg.epg, m:epg}); }catch(e){}
-    };
     const _li = window.loadIptv;
     window.loadIptv = async function(force){ const r = await _li.apply(this, arguments); if(force) LS.set("chT", Date.now()); return r; };
     let rTries = 0;
@@ -16724,6 +16816,7 @@ body.pfull.ctlOn #fsCh{opacity:1;pointer-events:auto;transform:none}
       const render = () => {
         const cnt = new Map();
         channels.forEach(c => { const k = C.ctyOfItem(c); cnt.set(k, (cnt.get(k) || 0) + 1); });
+        try{ if(typeof LZ !== "undefined" && LZ.skipCty) LZ.skipCty.forEach((n, k) => cnt.set(k, (cnt.get(k) || 0) + n)); }catch(e){}
         const st = S(); const keys = [...cnt.keys()].sort((a, b) => { const ia = st.order.indexOf(a), ib = st.order.indexOf(b); return (ia < 0 ? (a === "PT" ? -1 : 1e3) : ia) - (ib < 0 ? (b === "PT" ? -1 : 1e3) : ib) || cnt.get(b) - cnt.get(a); }).slice(0, 60);
         $("ctyList").innerHTML = keys.length ? keys.map((k, i) => { const off = st.hide.indexOf(k) >= 0; return '<div class="orgrow' + (off ? " off" : "") + '"><span class="nm">' + C.flag(k) + " " + sx(C.name(k)) + ' <small class="muted">' + cnt.get(k) + '</small></span><button class="btn" data-cu="' + i + '">▲</button><button class="btn" data-cd="' + i + '">▼</button><button class="btn" data-ch="' + i + '">' + (off ? "Mostrar" : "Esconder") + '</button><button class="btn" data-cg="' + i + '">Gerir</button></div>'; }).join("") : '<p class="small muted">Carrega primeiro a tua lista IPTV.</p>';
         const apply = () => { C.save(); render(); try{ if(typeof fillGroups === "function") fillGroups(); if(currentView === "tv") renderTvList(); }catch(e){} try{ AH.rr = null; }catch(e){} };
