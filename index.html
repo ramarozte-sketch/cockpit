@@ -3634,7 +3634,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v637";
+const APP_VERSION = "v638";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -20342,7 +20342,65 @@ select option,select optgroup{background:#fff;color:#111}
     const ctxTxt = () => { let c = ""; try{ c += "Hora: " + new Date().toLocaleTimeString("pt-PT", {hour:"2-digit", minute:"2-digit"}) + ". "; }catch(e){} try{ if(typeof carSummary === "function") c += "Carro: " + carSummary() + ". "; }catch(e){} try{ c += "Em andamento: " + ((typeof drivingEff === "function" && drivingEff()) ? "sim" : "não") + ". "; }catch(e){}
       try{ const W = window.__wamp; if(W && W.playing && W.playing() && W.cur) c += "A tocar: " + W.cur.artist + " — " + W.cur.title + ". "; else if(typeof radioCur !== "undefined" && radioCur) c += "Rádio: " + radioCur.name + ". "; }catch(e){} return c; };
     const sys = () => "És o " + A.name + ", o companheiro de viagem do " + DRV() + " no Tesla, dentro da app Cockpit. Personalidade: " + (PERS[A.pers] || PERS.simpatico) + ". Falas português de Portugal, de forma curta (1 a 3 frases), porque a resposta é lida em voz alta durante a condução. Nunca incentivas o condutor a olhar para o ecrã nem a mexer no telemóvel. " + (MEM().length ? "Coisas que o Rui te pediu para lembrar: " + MEM().join("; ") + ". " : "") + ctxTxt();
+    /* v638 --- IA local (portátil do Rui, via Tailscale Funnel): Open WebUI + conectores MCP, opcional --- */
+    const locBase = () => String(LS.get("locUrl", "") || "").trim().replace(/\/+$/, "");
+    let mcpId = 1;
+    const mcp = async (method, params) => {
+      const h = {"Content-Type":"application/json", Accept:"application/json, text/event-stream"}; const k = LS.get("locCk", ""); if(k) h.Authorization = "Bearer " + k;
+      const r = await fetch(locBase() + "/mcp", {method:"POST", headers:h, body:JSON.stringify({jsonrpc:"2.0", id:mcpId++, method, params:params || {}})});
+      if(!r.ok) throw new Error("Conectores " + r.status);
+      let t = await r.text(); if(/^\s*(event|data):/m.test(t)){ const d = t.split("\n").filter(l => l.startsWith("data:")).map(l => l.slice(5).trim()).filter(l => l.startsWith("{")); t = d[d.length - 1] || "{}"; }
+      const j = JSON.parse(t || "{}"); if(j.error) throw new Error(j.error.message || "erro"); return j.result || {};
+    };
+    let locTools = null, locToolsAt = 0;
+    const loadLocTools = async () => {
+      if(locTools && Date.now() - locToolsAt < 10 * 60e3) return locTools;
+      if(!LS.get("locCk", "")) return (locTools = []);
+      try{ await mcp("initialize", {protocolVersion:"2025-06-18", capabilities:{}, clientInfo:{name:"Cockpit", version:"1"}}); const r = await mcp("tools/list"); locTools = (r.tools || []).filter(t => !/^(pc_|github_escrever)/.test(t.name)); locToolsAt = Date.now(); }
+      catch(e){ locTools = []; }
+      return locTools;
+    };
+    /* Confirmação grande (Sim/Não) antes de ações que mudam coisas; sem resposta em 20 s = não */
+    const bigConfirm = q => new Promise(res => {
+      const o = document.createElement("div"); o.style.cssText = "position:fixed;inset:0;z-index:99999;background:rgba(0,0,0,.78);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:28px;font:600 30px system-ui;color:#fff;text-align:center;padding:30px";
+      o.innerHTML = '<div style="max-width:900px"></div><div style="display:flex;gap:40px"><button data-v="1" style="font:700 34px system-ui;padding:26px 70px;border-radius:22px;border:0;background:#2e7d32;color:#fff">Sim</button><button data-v="0" style="font:700 34px system-ui;padding:26px 70px;border-radius:22px;border:0;background:#c62828;color:#fff">Não</button></div>';
+      o.firstChild.textContent = q; let done = false; const fin = v => { if(done) return; done = true; clearTimeout(t); o.remove(); res(v); };
+      o.querySelectorAll("button").forEach(b => b.onclick = () => fin(b.dataset.v === "1")); const t = setTimeout(() => fin(false), 20000); document.body.appendChild(o);
+      try{ speakA("Confirmas? " + q); }catch(e){}
+    });
+    const localBrain = async (msgs) => {
+      const base = locBase(); if(!base) throw new Error("Falta o endereço da IA local nas definições do avatar.");
+      const key = LS.get("locKey", ""); const model = LS.get("locModel", "") || "qwen3.5:9b";
+      const tools = await loadLocTools();
+      const conv = msgs.map(m => ({role:m.role, content:m.content}));
+      if(conv[0] && conv[0].role === "system") conv[0].content += (tools.length ? " Podes usar as ferramentas dos conectores do Rui (carro, casa, solar) quando for útil." : "") + " /no_think";
+      const toolDefs = tools.map(t => ({type:"function", function:{name:t.name, description:(t.description || "").slice(0, 400), parameters:t.inputSchema || {type:"object", properties:{}}}}));
+      for(let round = 0; round < 4; round++){
+        const body = {model, messages:conv, max_tokens:300, temperature:0.7, stream:false}; if(toolDefs.length) body.tools = toolDefs;
+        const r = await fetch(base + "/ollama/v1/chat/completions", {method:"POST", headers:{"Content-Type":"application/json", Authorization:"Bearer " + key}, body:JSON.stringify(body)});
+        if(!r.ok) throw new Error("IA local " + r.status);
+        const j = await r.json(); const msg = (j.choices && j.choices[0] && j.choices[0].message) || {};
+        const calls = msg.tool_calls || [];
+        if(!calls.length) return String(msg.content || "").replace(/<think>[\s\S]*?<\/think>/g, "").trim();
+        conv.push({role:"assistant", content:msg.content || "", tool_calls:calls});
+        for(const c of calls){
+          const name = c.function && c.function.name; let args = {}; try{ args = JSON.parse((c.function && c.function.arguments) || "{}"); }catch(e){}
+          const t = tools.find(x => x.name === name); let out;
+          if(!t) out = "Ferramenta desconhecida.";
+          else{
+            const ro = t.annotations && t.annotations.readOnlyHint;
+            if(!ro && !(await bigConfirm((t.title || (t.annotations && t.annotations.title) || name) + (Object.keys(args).length ? " (" + Object.values(args).join(", ") + ")" : "") + "?"))) out = "O condutor recusou esta ação.";
+            else{ try{ const res = await mcp("tools/call", {name, arguments:args}); out = (res.content || []).filter(x => x.type === "text").map(x => x.text).join("\n") || JSON.stringify(res.structuredContent || {}); }catch(e){ out = "Falhou: " + e.message; } }
+          }
+          conv.push({role:"tool", tool_call_id:c.id, content:String(out).slice(0, 4000)});
+        }
+      }
+      return "Fiz o que pediste.";
+    };
     const brain = async (msgs) => {
+      if(A.ai === "local" && locBase()){
+        try{ return await localBrain(msgs); }catch(e){ if(typeof aiCall !== "function" || !cfg.proxy) throw e; }
+      }
       if(A.ai === "grok" && LS.get("xaiKey", "")){
         const body = JSON.stringify({model:LS.get("xaiModel", "grok-3-mini"), messages:msgs, max_tokens:220, temperature:0.8});
         const go = async u => { const r = await fetch(u, {method:"POST", headers:{"Content-Type":"application/json", Authorization:"Bearer " + LS.get("xaiKey", "")}, body}); if(!r.ok) throw new Error("Grok " + r.status); const j = await r.json(); return (j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content) || ""; };
@@ -20406,7 +20464,11 @@ select option,select optgroup{background:#fff;color:#111}
       '<label class="row small" style="gap:10px;margin:8px 0"><input type="checkbox" id="avWake"> Ouvir «Olá + nome» sem tocar no ecrã (usa o microfone)</label>' +
       '<button id="avForget" style="width:100%;margin-top:6px">🧹 Esquecer o que lhe pedi para lembrar</button>' +
       '<div class="row2"><button id="avHide">🙈 Esconder o avatar</button><button id="avTest">🔊 Testar a voz</button></div></div>' +
-      '<div data-p="brain" hidden><label class="f2">Inteligência<select id="avAi"><option value="cockpit">IA do Cockpit (Workers AI do teu proxy)</option><option value="grok">Grok (xAI)</option></select></label>' +
+      '<div data-p="brain" hidden><label class="f2">Inteligência<select id="avAi"><option value="cockpit">IA do Cockpit (Workers AI do teu proxy)</option><option value="grok">Grok (xAI)</option><option value="local">IA local (portátil)</option></select></label>' +
+      '<div id="avLocBox"><label class="f2">IA local: endereço (https://…ts.net)<input type="url" id="avLocUrl" placeholder="https://portatil-rui.tail1234.ts.net" autocomplete="off"></label>' +
+      '<label class="f2">IA local: chave do Open WebUI<input type="password" id="avLocKey" placeholder="sk-…" autocomplete="off"></label>' +
+      '<label class="f2">IA local: modelo<input type="text" id="avLocModel" placeholder="qwen3.5:9b"></label>' +
+      '<label class="f2">IA local: chave dos conectores (opcional, para o carro e a casa)<input type="password" id="avLocCk" autocomplete="off"></label></div>' +
       '<label class="f2">Chave da API do Grok (fica só neste aparelho)<input type="password" id="avKey" placeholder="xai-…" autocomplete="off"></label>' +
       '<label class="f2">Modelo do Grok<input type="text" id="avModel" placeholder="grok-3-mini"></label>' +
       '<p class="small" style="color:#b9c6d8">Se o Grok não responder (rede ou chave), o avatar usa a IA do Cockpit.</p></div>';
@@ -20420,7 +20482,7 @@ select option,select optgroup{background:#fff;color:#111}
       sel.value = A.ch; const c = $a("avChPrev"); if(window.__visDrawChar) window.__visDrawChar(c, A.ch, {b:0.1, m:0.2, t:0.3, spec:null}); c.style.filter = A.hue ? "hue-rotate(" + A.hue + "deg)" : ""; };
     $a("avChSel").onchange = e => { A.ch = e.target.value; saveA(); paintGrid(); };
     const fill = () => { $a("avNm").value = A.name; $a("avDrv").value = A.driver || "Rui"; $a("avHue").value = A.hue; $a("avSz").value = Math.round(A.size * 100); $a("avPers").value = A.pers; $a("avPitch").value = Math.round(A.pitch * 100); $a("avRate").value = Math.round(A.rate * 100);
-      $a("avWalk").checked = A.walk; $a("avTrip").checked = A.trip; $a("avTripMin").value = String(A.tripMin); $a("avAi").value = A.ai; $a("avTts").value = A.tts || "auto"; $a("avHat").value = A.hat || ""; $a("avGl").checked = !!A.glasses; $a("avSc").value = A.scarf || ""; $a("avReact").checked = A.react !== false; $a("avAl").checked = A.alerts !== false; $a("avBat").value = String(A.batLow || 20); $a("avWake").checked = !!A.wake; $a("avKey").value = LS.get("xaiKey", "") ? "••••••••" : ""; $a("avModel").value = LS.get("xaiModel", "");
+      $a("avWalk").checked = A.walk; $a("avTrip").checked = A.trip; $a("avTripMin").value = String(A.tripMin); $a("avAi").value = A.ai; $a("avTts").value = A.tts || "auto"; $a("avHat").value = A.hat || ""; $a("avGl").checked = !!A.glasses; $a("avSc").value = A.scarf || ""; $a("avReact").checked = A.react !== false; $a("avAl").checked = A.alerts !== false; $a("avBat").value = String(A.batLow || 20); $a("avWake").checked = !!A.wake; $a("avKey").value = LS.get("xaiKey", "") ? "••••••••" : ""; $a("avModel").value = LS.get("xaiModel", ""); $a("avLocUrl").value = LS.get("locUrl", ""); $a("avLocKey").value = LS.get("locKey", "") ? "••••••••" : ""; $a("avLocModel").value = LS.get("locModel", ""); $a("avLocCk").value = LS.get("locCk", "") ? "••••••••" : ""; $a("avLocBox").hidden = A.ai !== "local";
       try{ const sel = $a("avVoice"), vs = (speechSynthesis.getVoices() || []).filter(v => /^pt/i.test(v.lang) || v.name === A.voice); if(sel.options.length <= 1) vs.forEach(v => { const o = document.createElement("option"); o.value = v.name; o.textContent = v.name + " (" + v.lang + ")"; sel.appendChild(o); }); sel.value = A.voice || ""; }catch(e){} };
     dlg.addEventListener("click", e => { const b = e.target.closest("button"); if(!b) return;
       if(b.dataset.t) tab(b.dataset.t); else if(b.dataset.x) dlg.hidden = true;
@@ -20435,7 +20497,10 @@ select option,select optgroup{background:#fff;color:#111}
     bind("avNm", t => A.name = t.value.trim() || "Kiko"); bind("avDrv", t => A.driver = t.value.trim() || "Rui"); bind("avHue", t => { A.hue = +t.value; paintGrid(); }); bind("avSz", t => A.size = +t.value / 100); bind("avPers", t => A.pers = t.value);
     bind("avPitch", t => A.pitch = +t.value / 100); bind("avRate", t => A.rate = +t.value / 100); bind("avVoice", t => A.voice = t.value);
     $a("avWalk").onchange = e => { A.walk = e.target.checked; saveA(); }; $a("avTrip").onchange = e => { A.trip = e.target.checked; saveA(); }; $a("avTripMin").onchange = e => { A.tripMin = +e.target.value; saveA(); };
-    $a("avAi").onchange = e => { A.ai = e.target.value; saveA(); };
+    $a("avAi").onchange = e => { A.ai = e.target.value; saveA(); $a("avLocBox").hidden = A.ai !== "local"; };
+    $a("avLocUrl").addEventListener("change", e => { LS.set("locUrl", e.target.value.trim()); locTools = null; });
+    $a("avLocModel").addEventListener("change", e => LS.set("locModel", e.target.value.trim()));
+    ["avLocKey:locKey", "avLocCk:locCk"].forEach(p => { const [id, k] = p.split(":"); $a(id).addEventListener("change", e => { const v = e.target.value.trim(); if(v && !/^•+$/.test(v)){ LS.set(k, v); e.target.value = "••••••••"; locTools = null; toast("Guardado neste aparelho."); } else if(!v) LS.set(k, ""); }); });
     $a("avTts").onchange = e => { A.tts = e.target.value; saveA(); };
     $a("avHat").onchange = e => { A.hat = e.target.value; saveA(); }; $a("avGl").onchange = e => { A.glasses = e.target.checked; saveA(); }; $a("avSc").onchange = e => { A.scarf = e.target.value; saveA(); };
     $a("avReact").onchange = e => { A.react = e.target.checked; saveA(); }; $a("avAl").onchange = e => { A.alerts = e.target.checked; saveA(); }; $a("avBat").onchange = e => { A.batLow = +e.target.value; saveA(); };
