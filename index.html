@@ -3634,7 +3634,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v638";
+const APP_VERSION = "v639";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -16014,10 +16014,10 @@ function renderMaint(){
     const kb = K.map(([k, t]) => '<button class="ahBtn ahKind" data-kind="' + k + '" aria-pressed="' + (AH.kind === k) + '">' + t + '</button>').join("") + '<button class="ahBtn" data-srch="1">🔎 Pesquisar</button>';
     if(AH.kb !== kb || !$("ahKindsBar").firstChild){ const had = $("ahKindsBar").contains(document.activeElement) ? (document.activeElement.dataset.kind || "srch") : ""; $("ahKindsBar").innerHTML = kb; AH.kb = kb; if(had){ const el = $("ahKindsBar").querySelector(had === "srch" ? "[data-srch]" : '[data-kind="' + had + '"]'); if(el) el.focus({preventScroll:true}); } }
     let rows = "";
-    if(AH.kind !== "live" && window.RES){ const rl = window.RES.list(AH.kind).slice(0, 20).map(e => Object.assign({}, e, {_pct:Math.round(e.p / e.d * 100), _sub:(e.group ? e.group + " · " : "") + Math.max(1, Math.round((e.d - e.p) / 60)) + " min restantes"})); if(rl.length) rows += row("▶ Continuar a ver", rl); }
+    if(AH.kind !== "live" && window.RES){ const rl = window.RES.list(AH.kind).slice(0, 20).map(e => Object.assign({}, e, {_pct:Math.round(e.p / e.d * 100), _sub:(e.group ? e.group + " · " : "") + Math.max(1, Math.round((e.d - e.p) / 60)) + " min restantes"})); if(rl.length) rows += row("▶ Continuar a ver", rl, 0, null, "", '<button class="ahQ" data-clr="res" title="Limpar esta fila">🗑 Limpar</button>'); }
     const fl = favList(AH.kind); if(fl.length) rows += row("⭐ Favoritos", fl.slice(0, 40));
     const rv = (AH.recSnap || recents()).filter(x => x && x.url && (AH.kind === "live" ? !isPoster(x) && x.kind !== "episode" : x.kind === AH.kind) && !(!AH.recSnap && cur && cur.url === x.url)).slice(0, 20);
-    if(rv.length) rows += row("🕘 Vistos recentemente", rv);
+    if(rv.length) rows += row("🕘 Vistos recentemente", rv, 0, null, "", '<button class="ahQ" data-clr="rec" title="Limpar esta fila">🗑 Limpar</button>');
     if(AH.kind === "live" && window.__op){ try{ const ok = window.__op.opKey(); if(ok){ const ol = window.__op.opChannels(ok); if(ol.length){ const hq = window.__op.opQual() === "hd"; rows += row("📺 " + sx(window.__op.opTitle(ok)), ol.slice(0, 80), ol.length, null, "ahOp", '<button class="ahQ' + (hq ? "" : " on") + '" data-opq="1" title="Versão dos canais desta lista">' + (hq ? "HD" : "Ultra HD") + '</button>'); } } }catch(e){} }
     const gm = groupsOf(AH.kind);
     let names = []; try{ names = orgGroupList(AH.kind, [...gm.keys()], false); }catch(e){ names = [...gm.keys()]; }
@@ -16069,7 +16069,8 @@ function renderMaint(){
 
   /* toques */
   sec.addEventListener("click", e => {
-    const b = e.target.closest("[data-k],[data-go],[data-kind],[data-lm],[data-srch],[data-opq]"); if(!b) return;
+    const b = e.target.closest("[data-k],[data-go],[data-kind],[data-lm],[data-srch],[data-opq],[data-clr]"); if(!b) return;
+    if(b.dataset.clr){ e.stopPropagation(); window.__ahClr && window.__ahClr(b.dataset.clr); return; }
     if(b.dataset.opq){ e.stopPropagation(); try{ window.__op.opToggle(); }catch(x){} render(true); return; }
     if(b.dataset.lm){ AH.lim[b.dataset.lm] = (AH.lim[b.dataset.lm] || 25) + 25; render(true); return; }
     if(b.dataset.kind){ AH.kind = b.dataset.kind; LS.set("ahKind", AH.kind); render(true); return; }
@@ -16775,13 +16776,31 @@ body.pfull.ctlOn #fsCh{opacity:1;pointer-events:auto;transform:none}
   const menu = document.createElement("div"); menu.id = "ahMenu"; menu.hidden = true; document.body.appendChild(menu);
   const closeMenu = () => { menu.hidden = true; menu.innerHTML = ""; };
   menu.addEventListener("click", e => { if(e.target === menu) closeMenu(); });
+  /* v639: limpar a fila inteira de «Vistos recentemente» ou «Continuar a ver» (só do separador aberto: canais, filmes ou séries) */
+  const kindNm = () => AH.kind === "live" ? "canais" : AH.kind === "movie" ? "filmes" : "séries";
+  window.__ahClr = which => {
+    try{
+      const inKind = x => x && (AH.kind === "live" ? !(x.kind === "movie" || x.kind === "series") && x.kind !== "episode" : x.kind === AH.kind);
+      if(which === "rec"){
+        const all = LS.get("tvRecent", []) || [], n = all.filter(inKind).length; if(!n) return;
+        if(!confirm("Limpar os " + n + " " + kindNm() + " vistos recentemente?\nOs favoritos não se perdem.")) return;
+        LS.set("tvRecent", all.filter(x => !inKind(x))); if(AH.recSnap) AH.recSnap = AH.recSnap.filter(x => !inKind(x));
+        toast(n + " " + kindNm() + " tirados dos vistos recentemente.");
+      } else if(which === "res"){
+        const l = window.RES ? window.RES.list(AH.kind) : []; if(!l.length) return;
+        if(!confirm("Limpar «Continuar a ver» (" + l.length + " " + kindNm() + ")?\nVoltam a começar do início.")) return;
+        l.forEach(e => RES.drop(e.url)); toast("«Continuar a ver» limpo.");
+      }
+      AH.render && AH.render(true);
+    }catch(e){}
+  };
   const openMenu = (el, c) => {
     const rt = rowTitle(el), isFav = favs.has(c.url), inFavRow = /Favoritos/.test(rt), inRec = /recentemente/.test(rt), inRes = /Continuar/.test(rt);
     const it = [];
     if(c.kind !== "episode") it.push(["fav", isFav ? "⭐ Tirar dos favoritos" : "⭐ Adicionar aos favoritos"]);
     if(inFavRow){ it.push(["up", "◀ Mover para antes"]); it.push(["dn", "Mover para depois ▶"]); }
-    if(inRec) it.push(["rec", "🗑 Tirar dos vistos recentemente"]);
-    if(inRes) it.push(["res", "🗑 Tirar de «Continuar a ver»"]);
+    if(inRec){ it.push(["rec", "🗑 Tirar dos vistos recentemente"]); it.push(["recAll", "🧹 Limpar todos os " + kindNm() + " vistos recentemente"]); }
+    if(inRes){ it.push(["res", "🗑 Tirar de «Continuar a ver»"]); it.push(["resAll", "🧹 Limpar «Continuar a ver»"]); }
     if(c.kind === "movie" || c.kind === "series") it.push(["det", "ℹ Detalhes"]);
     it.push(["x", "Cancelar"]);
     menu.innerHTML = '<div class="box"><b>' + sx(c.name) + '</b>' + it.map(([k, t]) => '<button class="btn" data-m="' + k + '">' + t + '</button>').join("") + '</div>';
@@ -16795,6 +16814,7 @@ body.pfull.ctlOn #fsCh{opacity:1;pointer-events:auto;transform:none}
       }
       else if(k === "rec"){ LS.set("tvRecent", (LS.get("tvRecent", []) || []).filter(x => x.url !== c.url)); if(AH.recSnap) AH.recSnap = AH.recSnap.filter(x => x.url !== c.url); }
       else if(k === "res"){ RES.drop(c.url); }
+      else if(k === "recAll" || k === "resAll"){ window.__ahClr(k === "recAll" ? "rec" : "res"); return; }
       else if(k === "det"){ openDet(c); return; }
       else return;
       try{ AH.render && AH.render(true); }catch(e){}
