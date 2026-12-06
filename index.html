@@ -3648,7 +3648,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v656";
+const APP_VERSION = "v657";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -22424,11 +22424,18 @@ html.nightUi #ambient{filter:brightness(.75)}
         const R = (a, b) => a + Math.random() * (b - a);
         /* troncos em unidades da largura do fogo: [x1,y1,x2,y2,raio, fica atrás das chamas?] */
         const L = [[-0.44, 0.015, 0.30, -0.05, 0.05, 1], [-0.26, -0.065, 0.45, 0.025, 0.045, 1], [-0.13, 0.0, 0.03, -0.30, 0.024, 1], [0.15, 0.005, 0.0, -0.28, 0.021, 1], [-0.36, 0.08, 0.34, 0.085, 0.045, 0]];
-        G.logs = L.map(l => { const cracks = []; const n = l[4] > 0.04 ? 4 : 1;
-          for(let k = 0; k < n; k++){ const pts = []; let x = R(0.1, 0.65), y = R(-0.75, -0.1); const len = R(0.1, 0.25); for(let q = 0; q <= 6; q++){ y += R(-0.06, 0.06); pts.push([x + q * len / 6, y]); } cracks.push({pts, seed:R(0, 99), w:R(0.04, 0.08)}); }
-          const streaks = []; for(let k = 0; k < 9; k++) streaks.push([R(0, 1), R(-0.8, 0.8), R(0.1, 0.5)]);
-          const rings = 3 + Math.floor(Math.random() * 3);
-          return {l, cracks, streaks, rings}; });
+        /* v657: troncos irregulares (contorno com nós, curvatura e espessura variável) e zonas carbonizadas a preto, mais fortes na ponta que está dentro do fogo */
+        G.logs = L.map(l => {
+          const n = 32, top = [], bot = [], bend = R(-0.35, 0.35), tap = R(0.75, 1.05), ph = R(0, 9);
+          for(let k = 0; k <= n; k++){ const u = k / n, w = 1 + (tap - 1) * u, sm = Math.sin(u * 7 + ph) * 0.08 + Math.sin(u * 17 + ph * 2) * 0.05 + Math.sin(u * 41 + ph * 3) * 0.025;
+            top.push(-w + sm + R(-0.05, 0.05) + Math.sin(Math.PI * u) * bend); bot.push(w + sm * 0.6 + R(-0.05, 0.05) + Math.sin(Math.PI * u) * bend); }
+          const knots = []; for(let k = 0, kn = l[4] > 0.04 ? 1 + (Math.random() < 0.6 ? 1 : 0) : 0; k < kn; k++) knots.push({u:R(0.2, 0.75), side:Math.random() < 0.7 ? -1 : 1, len:R(0.5, 1.1), a:R(-0.6, 0.6)});
+          const d1 = Math.hypot(l[0], l[1]), d2 = Math.hypot(l[2], l[3]), hotEnd = d1 < d2 ? 0 : 1;
+          const chars = []; for(let k = 0; k < (l[4] > 0.04 ? 6 : 3); k++){ const t = Math.pow(Math.random(), 1.6) * 0.75, u = hotEnd ? 1 - t : t; const cells = []; for(let q = 0; q < 26; q++) cells.push([R(-1, 1), R(-1, 1), R(0.18, 0.4), R(0.15, 0.35), R(-0.4, 0.4)]); chars.push({u, y:R(-0.8, 0.4), rx:R(0.1, 0.24) * (1 - t * 0.6), ry:R(0.45, 0.9), s:R(0, 99), cells}); }
+          const cracks = []; for(let k = 0; k < (l[4] > 0.04 ? 9 : 4); k++){ const c0 = chars[k % chars.length], pts = []; let x = c0.u + R(-c0.rx, c0.rx) * 0.6, y = c0.y + R(-0.3, 0.3);
+            for(let q = 0; q < 5; q++){ pts.push([x, y]); x += R(-0.025, 0.025); y += R(-0.22, 0.22); } cracks.push({pts, seed:R(0, 99), w:R(0.04, 0.09)}); }
+          const streaks = []; for(let k = 0; k < 11; k++) streaks.push([R(0, 1), R(-0.8, 0.8), R(0.08, 0.4)]);
+          return {l, top, bot, n, knots, chars, cracks, streaks, hotEnd, rings:3 + Math.floor(Math.random() * 3)}; });
         G.coals = []; for(let k = 0; k < 70; k++){ const u = (Math.random() + Math.random()) / 2 - 0.5; G.coals.push({x:u * 0.95, y:R(0.02, 0.1), r:R(0.012, 0.03), s:R(0, 99), hot:Math.random()}); }
         G.em = []; for(let k = 0; k < 12; k++) G.em.push({x:-0.32 + k * 0.058 + R(-0.02, 0.02), y:R(-0.1, -0.03), s:R(0, 99), w:R(0.035, 0.07), h:R(0.35, 0.95) * (1 - Math.abs(k - 5.5) / 9)});
         G.p = []; G.sm = []; G.spk = []; G.nextPop = 0;
@@ -22454,22 +22461,45 @@ html.nightUi #ambient{filter:brightness(.75)}
         ctx.globalCompositeOperation = "source-over";
         const drawLog = (o) => { const [x1, y1, x2, y2, rr] = o.l; const ax = cx + x1 * U, ay = by + y1 * U, bx = cx + x2 * U, bY = by + y2 * U, r = rr * U, Ln = Math.hypot(bx - ax, bY - ay), ang = Math.atan2(bY - ay, bx - ax);
           ctx.save(); ctx.translate(ax, ay); ctx.rotate(ang);
-          const g = ctx.createLinearGradient(0, -r, 0, r); g.addColorStop(0, `rgb(${50 + 45 * fl | 0},${24 + 14 * fl | 0},10)`); g.addColorStop(0.18, "#2a1509"); g.addColorStop(0.6, "#1a0d06"); g.addColorStop(1, "#070302");
-          ctx.fillStyle = g; ctx.beginPath(); if(ctx.roundRect) ctx.roundRect(0, -r, Ln, 2 * r, r * 0.5); else ctx.rect(0, -r, Ln, 2 * r); ctx.fill();
-          ctx.strokeStyle = "rgba(0,0,0,0.35)"; ctx.lineWidth = Math.max(1, r * 0.08);
-          for(const s of o.streaks){ ctx.beginPath(); ctx.moveTo(s[0] * Ln * 0.8, s[1] * r); ctx.lineTo(Math.min(Ln, (s[0] + s[2]) * Ln), s[1] * r * 0.95); ctx.stroke(); }
-          /* topo carbonizado e incandescente */
+          /* contorno irregular */
+          const outline = () => { ctx.beginPath(); for(let k = 0; k <= o.n; k++){ const x = k / o.n * Ln; k ? ctx.lineTo(x, o.top[k] * r) : ctx.moveTo(x, o.top[k] * r); } for(let k = o.n; k >= 0; k--) ctx.lineTo(k / o.n * Ln, o.bot[k] * r); ctx.closePath(); };
+          /* nós / ramos partidos */
+          for(const k of o.knots){ const x = k.u * Ln, y0 = (k.side < 0 ? o.top : o.bot)[Math.round(k.u * o.n)] * r; ctx.save(); ctx.translate(x, y0); ctx.rotate(k.a + (k.side < 0 ? -Math.PI / 2 : Math.PI / 2));
+            ctx.fillStyle = "#1c0e06"; ctx.beginPath(); ctx.moveTo(-r * 0.22, 0); ctx.lineTo(-r * 0.16, r * k.len); ctx.lineTo(r * 0.16, r * k.len); ctx.lineTo(r * 0.22, 0); ctx.closePath(); ctx.fill();
+            ctx.fillStyle = `rgba(255,${90 + 40 * fl | 0},20,${0.45 * fl})`; ctx.beginPath(); ctx.ellipse(0, r * k.len, r * 0.16, r * 0.07, 0, 0, 7); ctx.fill(); ctx.restore(); }
+          outline();
+          const g = ctx.createLinearGradient(0, -r, 0, r); g.addColorStop(0, `rgb(${58 + 40 * fl | 0},${30 + 14 * fl | 0},12)`); g.addColorStop(0.25, "#2c170a"); g.addColorStop(0.65, "#1b0e06"); g.addColorStop(1, "#080302");
+          ctx.fillStyle = g; ctx.fill();
+          ctx.save(); outline(); ctx.clip();
+          /* veios da casca */
+          ctx.strokeStyle = "rgba(0,0,0,0.38)"; ctx.lineWidth = Math.max(1, r * 0.07);
+          for(const st of o.streaks){ ctx.beginPath(); ctx.moveTo(st[0] * Ln * 0.85, st[1] * r); ctx.quadraticCurveTo((st[0] + st[2] / 2) * Ln, (st[1] + 0.08) * r, Math.min(Ln, (st[0] + st[2]) * Ln), st[1] * r * 0.92); ctx.stroke(); }
+          /* zonas já queimadas: carvão preto com textura em escamas */
+          for(const c of o.chars){ const x = c.u * Ln, y = c.y * r, rx = c.rx * Ln, ry = c.ry * r * 1.6;
+            /* base de carvão (preto-acinzentado) e escamas mais escuras com frestas entre elas, como madeira queimada */
+            const cg = ctx.createRadialGradient(x, y, 0, x, y, Math.max(rx, ry)); cg.addColorStop(0, "rgba(22,16,13,1)"); cg.addColorStop(0.75, "rgba(18,12,9,0.95)"); cg.addColorStop(1, "rgba(18,12,9,0)");
+            ctx.fillStyle = cg; ctx.beginPath(); ctx.ellipse(x, y, rx, ry, 0, 0, 7); ctx.fill();
+            ctx.fillStyle = "rgba(3,2,2,0.95)";
+            for(const q of c.cells){ const cxp = x + q[0] * rx * 0.85, cyp = y + q[1] * ry * 0.8, ww = q[2] * Math.min(rx, r * 1.2), hh = q[3] * r;
+              if(((cxp - x) / rx) ** 2 + ((cyp - y) / ry) ** 2 > 0.85) continue;
+              ctx.save(); ctx.translate(cxp, cyp); ctx.rotate(q[4]); ctx.fillRect(-ww / 2, -hh / 2, ww, hh); ctx.restore(); } }
           ctx.globalCompositeOperation = "lighter";
-          const tg = ctx.createLinearGradient(0, -r, 0, -r * 0.2); tg.addColorStop(0, `rgba(255,${110 + 50 * fl | 0},25,${0.42 * fl})`); tg.addColorStop(1, "rgba(255,60,0,0)");
-          ctx.fillStyle = tg; ctx.fillRect(r * 0.3, -r, Ln - r * 0.6, r * 0.8);
-          /* fendas em brasa */
-          for(const c of o.cracks){ const b = 0.35 + 0.65 * (0.5 + 0.5 * N(t * 1.6, c.seed)); ctx.beginPath(); c.pts.forEach((pt, k) => k ? ctx.lineTo(pt[0] * Ln, pt[1] * r) : ctx.moveTo(pt[0] * Ln, pt[1] * r));
-            ctx.strokeStyle = `rgba(255,70,5,${0.22 * b})`; ctx.lineWidth = r * c.w * 2.4; ctx.stroke(); ctx.strokeStyle = `rgba(255,${150 + 80 * b | 0},${50 * b | 0},${0.7 * b})`; ctx.lineWidth = Math.max(0.8, r * c.w * 0.6); ctx.stroke(); }
+          /* topo iluminado pelas chamas */
+          const tg = ctx.createLinearGradient(0, -r * 1.1, 0, -r * 0.1); tg.addColorStop(0, `rgba(255,${105 + 45 * fl | 0},25,${0.38 * fl})`); tg.addColorStop(1, "rgba(255,60,0,0)");
+          ctx.fillStyle = tg; ctx.fillRect(0, -r * 1.3, Ln, r * 1.2);
+          /* gretas em brasa dentro do carvão, a pulsar */
+          for(const c of o.cracks){ const b = 0.3 + 0.7 * (0.5 + 0.5 * N(t * 1.5, c.seed)); ctx.beginPath(); c.pts.forEach((pt, k) => k ? ctx.lineTo(pt[0] * Ln, pt[1] * r) : ctx.moveTo(pt[0] * Ln, pt[1] * r));
+            ctx.strokeStyle = `rgba(255,60,5,${0.25 * b})`; ctx.lineWidth = r * c.w * 2.6; ctx.stroke(); ctx.strokeStyle = `rgba(255,${140 + 90 * b | 0},${40 * b | 0},${0.8 * b})`; ctx.lineWidth = Math.max(0.8, r * c.w * 0.6); ctx.stroke(); }
+          /* ponta que está no fogo: brasa viva */
+          { const hx = o.hotEnd ? Ln : 0, hg2 = ctx.createRadialGradient(hx, 0, 0, hx, 0, r * 1.6); hg2.addColorStop(0, `rgba(255,${120 + 60 * fl | 0},30,${0.75 * fl})`); hg2.addColorStop(0.5, `rgba(200,40,5,${0.35 * fl})`); hg2.addColorStop(1, "rgba(0,0,0,0)"); ctx.fillStyle = hg2; ctx.fillRect(hx - r * 1.6, -r * 1.6, r * 3.2, r * 3.2); }
           ctx.globalCompositeOperation = "source-over";
-          /* topo cortado com anéis, rebordo em brasa */
-          const ex = Ln - r * 0.25; ctx.fillStyle = "#5a3a20"; ctx.beginPath(); ctx.ellipse(ex, 0, r * 0.42, r * 0.97, 0, 0, 7); ctx.fill();
-          ctx.strokeStyle = "rgba(40,22,10,0.8)"; ctx.lineWidth = Math.max(1, r * 0.05); for(let k = 1; k <= o.rings; k++){ ctx.beginPath(); ctx.ellipse(ex, 0, r * 0.42 * k / (o.rings + 1), r * 0.97 * k / (o.rings + 1), 0, 0, 7); ctx.stroke(); }
-          ctx.strokeStyle = `rgba(255,${100 + 60 * fl | 0},20,${0.6 * fl})`; ctx.lineWidth = Math.max(1.5, r * 0.12); ctx.beginPath(); ctx.ellipse(ex, 0, r * 0.42, r * 0.97, 0, 0, 7); ctx.stroke();
+          ctx.restore();
+          /* ponta de fora: corte com anéis (ainda por queimar) */
+          if(o.l[4] > 0.035){ const ex = o.hotEnd ? r * 0.15 : Ln - r * 0.2, k0 = o.hotEnd ? 0 : o.n, ry0 = (o.bot[k0] - o.top[k0]) / 2 * r, cy0 = (o.bot[k0] + o.top[k0]) / 2 * r;
+            ctx.fillStyle = "#5e3c20"; ctx.beginPath(); ctx.ellipse(ex, cy0, r * 0.4, ry0, 0, 0, 7); ctx.fill();
+            ctx.strokeStyle = "rgba(38,20,9,0.85)"; ctx.lineWidth = Math.max(1, r * 0.05); for(let k = 1; k <= o.rings; k++){ ctx.beginPath(); ctx.ellipse(ex + Math.sin(k) * r * 0.03, cy0, r * 0.4 * k / (o.rings + 1), ry0 * k / (o.rings + 1), 0, 0, 7); ctx.stroke(); }
+            ctx.strokeStyle = "rgba(15,8,4,0.9)"; ctx.lineWidth = Math.max(1.5, r * 0.1); ctx.beginPath(); ctx.ellipse(ex, cy0, r * 0.4, ry0, 0, 0, 7); ctx.stroke();
+            ctx.fillStyle = "rgba(10,6,4,0.8)"; ctx.beginPath(); ctx.moveTo(ex, cy0 - ry0 * 0.1); ctx.lineTo(ex + r * 0.12, cy0 + ry0 * 0.5); ctx.lineTo(ex + r * 0.04, cy0 + ry0 * 0.55); ctx.closePath(); ctx.fill(); }
           ctx.restore(); };
         /* núcleo incandescente entre os troncos (vê-se pelas frestas) */
         ctx.globalCompositeOperation = "lighter";
