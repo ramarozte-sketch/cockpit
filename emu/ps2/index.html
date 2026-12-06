@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>PlayStation 2 · Cockpit</title>
+<!-- As threads do emulador precisam de «cross-origin isolation»; o GitHub Pages não deixa pôr os cabeçalhos, por isso um service worker põe-nos (recarrega a página uma vez) -->
+<script src="coi-serviceworker.js"></script>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:#000;color:#e8f4ff;font:16px/1.35 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;overflow:hidden;user-select:none;-webkit-user-select:none}
+#bar{position:fixed;left:0;right:0;top:0;height:54px;display:flex;align-items:center;gap:8px;padding:0 10px;background:linear-gradient(#0b1626,#0b1626cc);z-index:5}
+#bar b{font-size:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1}
+.bt{height:40px;padding:0 14px;border-radius:10px;border:1px solid #5cf2ff55;background:#12233a;color:#e8f4ff;font:inherit;font-weight:600;cursor:pointer}
+.bt:active{background:#1d3a5c}
+#fps{font-variant-numeric:tabular-nums;color:#9fd;min-width:64px;text-align:right}
+#stage{position:fixed;left:0;right:0;top:54px;bottom:0;display:flex;align-items:center;justify-content:center}
+#outputCanvas{width:100%;height:100%;object-fit:contain;outline:none;background:#000;image-rendering:auto}
+#home{position:fixed;inset:54px 0 0 0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:20px;text-align:center;background:radial-gradient(circle at 50% 30%,#132a44,#000 70%);z-index:4}
+#home h1{margin:0;font-size:26px}
+#home p{margin:0;max-width:640px;color:#b8c8da}
+#home .row{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
+#home .big{height:56px;padding:0 26px;font-size:18px;border-radius:14px}
+#msg{min-height:1.4em;color:#ffd27a;max-width:720px}
+#rec{display:flex;flex-direction:column;gap:6px;max-width:640px;width:100%}
+#rec button{text-align:left}
+#vp{position:fixed;inset:54px 0 0 0;pointer-events:none;z-index:3;display:none}
+body.on #vp{display:block}
+#vp button{pointer-events:auto;position:absolute;border-radius:50%;border:2px solid #ffffff44;background:#0b1626aa;color:#fff;font:700 20px system-ui;touch-action:none;display:flex;align-items:center;justify-content:center;opacity:.8}
+#vp button.on{background:#5cf2ffaa;color:#001;opacity:1}
+#vp .sh{border-radius:14px;width:86px;height:46px;font-size:16px}
+#vp .sm{border-radius:12px;width:86px;height:38px;font-size:14px}
+.stk{pointer-events:auto;position:absolute;left:24px;bottom:24px;width:200px;height:200px;border-radius:50%;border:2px solid #5cf2ff66;background:radial-gradient(circle,#0b1626cc 55%,#0b162699);touch-action:none}
+.stk i{position:absolute;left:50%;top:50%;width:44%;height:44%;margin:-22% 0 0 -22%;border-radius:50%;background:radial-gradient(circle at 35% 30%,#bff8ff,#5cf2ff 55%,#2aa9c4);pointer-events:none}
+#vp.dpad .stk{display:none}#vp:not(.dpad) .dp{display:none}
+</style>
+</head>
+<body>
+<div id="bar">
+  <button class="bt" id="back">⟵ Cockpit</button>
+  <b id="ttl">PlayStation 2</b>
+  <span id="fps"></span>
+  <button class="bt" id="mode" hidden>🕹 Stick</button>
+  <button class="bt" id="pad" hidden>🎮</button>
+</div>
+<div id="stage"><canvas id="outputCanvas" width="640" height="480" tabindex="-1"></canvas></div>
+<div id="home">
+  <h1>🎮 PlayStation 2</h1>
+  <p>Emulador <b>Play!</b> no browser. Usa só jogos teus: um link direto para o ficheiro (.iso, .chd, .cso, .bin) ou um ficheiro deste aparelho. O jogo é lido aos bocados a partir do link, não precisa de ser descarregado todo.</p>
+  <div class="row">
+    <button class="bt big" id="go" hidden>▶ Jogar</button>
+    <button class="bt big" id="link">🔗 Link do jogo</button>
+    <label class="bt big" style="display:inline-flex;align-items:center">📁 Ficheiro<input type="file" id="file" accept=".iso,.chd,.cso,.bin,.isz,.elf" hidden></label>
+  </div>
+  <div id="msg"></div>
+  <div id="rec"></div>
+  <p style="font-size:13px;color:#7f93a8">Muitos jogos de PS2 são pesados para o computador do carro e podem correr lentos. Play! © Jean-Philip Desjardins e contribuidores (licença BSD).</p>
+</div>
+<div id="vp">
+  <div class="stk"><i></i></div>
+</div>
+<script type="module">
+const $ = id => document.getElementById(id);
+const qs = new URLSearchParams(location.search);
+const msg = t => { $("msg").textContent = t || ""; };
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+let back = qs.get("back") || "";
+$("back").onclick = () => { if(back) location.href = back; else if(history.length > 1) history.back(); else location.href = "https://cockpit.page.gd/"; };
+
+/* ---------- requisitos ---------- */
+if(!window.crossOriginIsolated){
+  msg(window.isSecureContext ? "A preparar o emulador… (se esta mensagem ficar, recarrega a página)" : "Esta página tem de abrir por https.");
+}
+
+/* ---------- jogos recentes (links) ---------- */
+const LSG = (k, d) => { try{ const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; }catch(e){ return d; } };
+const LSS = (k, v) => { try{ localStorage.setItem(k, JSON.stringify(v)); }catch(e){} };
+const recPaint = () => {
+  const l = LSG("ps2rec", []);
+  $("rec").innerHTML = l.length ? '<small style="color:#7f93a8">Jogos recentes</small>' + l.map((x, i) => '<button class="bt" data-i="' + i + '">▶ ' + String(x.n).replace(/[<&]/g, "") + '</button>').join("") : "";
+  $("rec").querySelectorAll("[data-i]").forEach(b => b.onclick = () => { const x = l[+b.dataset.i]; bootUrl(x.u, x.n); });
+};
+const recAdd = (u, n) => { const l = LSG("ps2rec", []).filter(x => x.u !== u); l.unshift({u, n}); LSS("ps2rec", l.slice(0, 8)); };
+
+/* ---------- leitura do disco: ficheiro local ou link (pedidos «Range», 1 MB de cada vez, com cache) ---------- */
+class FileDisc {
+  constructor(m, f){ this.m = m; this.f = f; this.done = false; }
+  read(dst, off, size){ this.done = false; this.f.slice(off, off + size).arrayBuffer().then(b => { this.m.HEAPU8.set(new Uint8Array(b), dst); this.done = true; }); }
+  getFileSize(){ return this.f.size; }
+  isDone(){ return this.done; }
+}
+class UrlDisc {
+  constructor(m, url, size){ this.m = m; this.url = url; this.size = size; this.done = false; this.B = 1 << 20; this.cache = new Map(); this.pend = new Map(); this.got = 0; }
+  async block(i){
+    const c = this.cache.get(i); if(c){ this.cache.delete(i); this.cache.set(i, c); return c; }
+    let p = this.pend.get(i);
+    if(!p){
+      p = (async () => {
+        const s = i * this.B, e = Math.min(this.size, s + this.B) - 1;
+        for(let t = 0; ; t++){
+          try{
+            const r = await fetch(this.url, {headers:{Range:"bytes=" + s + "-" + e}});
+            if(r.status !== 206 && !(r.status === 200 && s === 0 && e === this.size - 1)) throw new Error("o servidor não aceita leitura parcial (HTTP " + r.status + ")");
+            const b = new Uint8Array(await r.arrayBuffer()); this.got += b.length; return b;
+          }catch(x){ if(t >= 3) throw x; await sleep(600 * (t + 1)); }
+        }
+      })();
+      this.pend.set(i, p);
+    }
+    try{ const b = await p; this.cache.set(i, b); while(this.cache.size > 96) this.cache.delete(this.cache.keys().next().value); return b; }
+    finally{ this.pend.delete(i); }
+  }
+  read(dst, off, size){
+    this.done = false;
+    (async () => {
+      const out = new Uint8Array(size); let pos = off, w = 0;
+      while(w < size){ const i = Math.floor(pos / this.B), b = await this.block(i), o = pos - i * this.B, n = Math.min(b.length - o, size - w); if(n <= 0) break; out.set(b.subarray(o, o + n), w); w += n; pos += n; }
+      this.m.HEAPU8.set(out, dst);
+      this.done = true;
+      const nx = Math.floor((off + size) / this.B) + 1; if(nx * this.B < this.size) this.block(nx).catch(() => {});   /* lê o bloco seguinte antes de ser pedido */
+    })().catch(e => { msg("Erro a ler o jogo: " + (e && e.message || e)); this.done = true; });
+  }
+  getFileSize(){ return this.size; }
+  isDone(){ return this.done; }
+}
+async function urlSize(u){
+  try{ const r = await fetch(u, {headers:{Range:"bytes=0-0"}}); const cr = r.headers.get("content-range"); if(cr){ const t = +(cr.split("/")[1] || 0); if(t) return t; } if(r.status === 200){ const l = +(r.headers.get("content-length") || 0); if(l) return l; } }catch(e){ throw new Error("não consegui abrir o link (" + (e && e.message || e) + "). O site tem de permitir CORS."); }
+  try{ const r = await fetch(u, {method:"HEAD"}); const l = +(r.headers.get("content-length") || 0); if(l) return l; }catch(e){}
+  throw new Error("o site não diz o tamanho do ficheiro");
+}
+
+/* ---------- emulador ---------- */
+let PM = null;
+/* mensagens do emulador (ex.: «Failed to start») aparecem no ecrã */
+{ const ol = console.log.bind(console); console.log = (...a) => { ol(...a); try{ const t = a.join(" "); if(/Failed to start|Error mounting/i.test(t)){ document.body.classList.remove("on"); $("home").style.display = ""; msg("O emulador não conseguiu arrancar o jogo: " + t.replace(/^.*?(Failed to start:|Error mounting)/i, "$1").slice(0, 200) + " Confirma que é um jogo de PS2 (.iso/.chd/.cso)."); } }catch(e){} }; }
+async function vm(){
+  if(PM) return PM;
+  if(!window.crossOriginIsolated) throw new Error("o browser não ativou o isolamento (cross-origin isolation) necessário às threads do emulador");
+  msg("A carregar o emulador…");
+  const base = location.href.replace(/[^/]*([?#].*)?$/, "");
+  const Play = (await import(base + "Play.js")).default;
+  PM = await Play({locateFile: p => base + p, mainScriptUrlOrBlob: base + "Play.js"});
+  PM.FS.mkdir("/work");
+  PM.ccall("initVm", "", [], []);
+  setInterval(() => { try{ const f = PM.getFrames(); PM.clearStats(); $("fps").textContent = f + " f/s"; }catch(e){} }, 1000);
+  return PM;
+}
+function started(name){
+  msg(""); document.body.classList.add("on"); $("home").style.display = "none"; $("mode").hidden = false; $("pad").hidden = false;
+  $("ttl").textContent = name || "PlayStation 2"; document.title = (name || "PS2") + " · Cockpit";
+  setTimeout(() => $("outputCanvas").focus(), 300);
+}
+async function bootUrl(u, name){
+  try{
+    msg("A abrir o jogo…");
+    const m = await vm(), size = await urlSize(u);
+    m.discImageDevice = new UrlDisc(m, u, size);
+    const fn = (decodeURIComponent(u.split("?")[0].split("/").pop()) || "game.iso").replace(/[^\w.\-]/g, "_");
+    m.bootDiscImage(fn);
+    recAdd(u, name || fn); started(name || fn);
+  }catch(e){ msg("Não deu: " + (e && e.message || e)); }
+}
+async function bootFile(f){
+  try{
+    msg("A abrir o jogo…");
+    const m = await vm();
+    if(/\.elf$/i.test(f.name)){ const d = new Uint8Array(await f.arrayBuffer()); const st = m.FS.open(f.name, "w+"); m.FS.write(st, d, 0, d.length, 0); m.FS.close(st); m.bootElf(f.name); }
+    else { m.discImageDevice = new FileDisc(m, f); m.bootDiscImage(f.name); }
+    started(f.name);
+  }catch(e){ msg("Não deu: " + (e && e.message || e)); }
+}
+$("file").onchange = e => { const f = e.target.files && e.target.files[0]; if(f) bootFile(f); };
+$("link").onclick = () => { const u = prompt("Link direto para o jogo (.iso, .chd, .cso, .bin)"); if(u && /^https?:\/\//i.test(u.trim())) bootUrl(u.trim(), ""); };
+const qU = qs.get("u");
+if(qU){ $("go").hidden = false; $("go").textContent = "▶ Jogar " + (qs.get("n") || ""); $("go").onclick = () => bootUrl(qU, qs.get("n") || ""); }
+recPaint();
+
+/* ---------- comando no ecrã (teclas que o Play! conhece) ---------- */
+const canvas = $("outputCanvas");
+const key = (code, on) => { try{ canvas.dispatchEvent(new KeyboardEvent(on ? "keydown" : "keyup", {code, key:code, bubbles:true, cancelable:true})); }catch(e){} };
+const vp = $("vp");
+const BTN = [
+  /* [rótulo, tecla, classe, estilo] */
+  ["▲", "ArrowUp", "dp", "left:88px;bottom:162px;width:66px;height:66px"],
+  ["▼", "ArrowDown", "dp", "left:88px;bottom:22px;width:66px;height:66px"],
+  ["◀", "ArrowLeft", "dp", "left:18px;bottom:92px;width:66px;height:66px"],
+  ["▶", "ArrowRight", "dp", "left:158px;bottom:92px;width:66px;height:66px"],
+  ["△", "KeyS", "", "right:96px;bottom:166px;width:72px;height:72px;color:#7fe7c4"],
+  ["✕", "KeyZ", "", "right:96px;bottom:18px;width:72px;height:72px;color:#9ab8ff"],
+  ["□", "KeyA", "", "right:170px;bottom:92px;width:72px;height:72px;color:#f6a6d8"],
+  ["○", "KeyX", "", "right:22px;bottom:92px;width:72px;height:72px;color:#ff8f8f"],
+  ["L1", "Key1", "sh", "left:16px;top:10px"], ["L2", "Key2", "sh", "left:110px;top:10px"],
+  ["R1", "Key8", "sh", "right:16px;top:10px"], ["R2", "Key9", "sh", "right:110px;top:10px"],
+  ["SELECT", "Backspace", "sm", "left:calc(50% - 96px);bottom:16px"], ["START", "Enter", "sm", "left:calc(50% + 10px);bottom:16px"],
+  ["L3", "Key3", "sm", "left:240px;bottom:16px;width:56px"], ["R3", "Key0", "sm", "right:256px;bottom:16px;width:56px"]
+];
+vp.insertAdjacentHTML("beforeend", BTN.map(([t, k, c, st]) => '<button class="' + c + '" data-key="' + k + '" style="' + st + '">' + t + '</button>').join(""));
+const held = new Map();
+vp.addEventListener("pointerdown", e => { const b = e.target.closest("button[data-key]"); if(!b) return; e.preventDefault(); try{ b.setPointerCapture(e.pointerId); }catch(x){} held.set(e.pointerId, b); b.classList.add("on"); key(b.dataset.key, true); if(navigator.vibrate) try{ navigator.vibrate(10); }catch(x){} });
+const up = e => { const b = held.get(e.pointerId); if(!b) return; held.delete(e.pointerId); b.classList.remove("on"); key(b.dataset.key, false); };
+["pointerup", "pointercancel", "lostpointercapture"].forEach(t => vp.addEventListener(t, up));
+vp.addEventListener("contextmenu", e => e.preventDefault());
+/* manípulo esquerdo (o Play! do browser recebe-o como teclas T/G/F/H) */
+{ const stk = vp.querySelector(".stk"), knob = stk.querySelector("i"); let sp = null; const st = {KeyT:false, KeyG:false, KeyF:false, KeyH:false};
+  const set = (k, on) => { if(st[k] === on) return; st[k] = on; key(k, on); };
+  const mv = e => { const r = stk.getBoundingClientRect(), R = r.width / 2; let x = (e.clientX - r.left - R) / R, y = (e.clientY - r.top - R) / R; const m = Math.hypot(x, y); if(m > 1){ x /= m; y /= m; }
+    knob.style.transform = "translate(" + (x * R * 0.62) + "px," + (y * R * 0.62) + "px)"; const t = 0.38; set("KeyF", x < -t); set("KeyH", x > t); set("KeyT", y < -t); set("KeyG", y > t); };
+  const rel = () => { sp = null; knob.style.transform = ""; Object.keys(st).forEach(k => set(k, false)); };
+  stk.addEventListener("pointerdown", e => { e.preventDefault(); sp = e.pointerId; try{ stk.setPointerCapture(e.pointerId); }catch(x){} mv(e); });
+  stk.addEventListener("pointermove", e => { if(e.pointerId === sp) mv(e); });
+  ["pointerup", "pointercancel", "lostpointercapture"].forEach(t => stk.addEventListener(t, e => { if(e.pointerId === sp) rel(); }));
+}
+const modeSet = d => { vp.classList.toggle("dpad", d); $("mode").textContent = d ? "✚ Setas" : "🕹 Stick"; LSS("ps2dpad", d); };
+modeSet(!!LSG("ps2dpad", false));
+$("mode").onclick = () => modeSet(!vp.classList.contains("dpad"));
+$("pad").onclick = () => { vp.style.display = vp.style.display === "none" ? "" : "none"; };
+window.addEventListener("error", e => msg("Erro: " + (e.message || e)));
+window.addEventListener("unhandledrejection", e => msg("Erro: " + (e.reason && e.reason.message || e.reason)));
+</script>
+</body>
+</html>
