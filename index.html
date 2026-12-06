@@ -3635,7 +3635,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v645";
+const APP_VERSION = "v646";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -5683,6 +5683,27 @@ window.__tsTaps = window.__tsTaps || {};
     return nr;
   };
 })();
+/* v646: tamanho da imagem a partir do SPS do HEVC (Annex B). Sem isto, os canais HEVC em .ts configuravam o descodificador
+   sem largura/altura e as proteções do 4K (2 Workers, imagem a 1/4 quando não acompanha) nunca ligavam. */
+function __hevcSpsDims(u){
+  try{
+    for(let i = 0; i + 5 < u.length; i++){
+      if(u[i] !== 0 || u[i + 1] !== 0 || u[i + 2] !== 1) continue;
+      const h = i + 3; if(((u[h] >> 1) & 0x3f) !== 33){ continue; }
+      const b = []; for(let k = h + 2, z = 0; k < u.length && b.length < 200; k++){ const v = u[k]; if(z >= 2 && v === 3){ z = 0; continue; } if(z >= 2 && v <= 1 && b.length > 4) break; b.push(v); z = v === 0 ? z + 1 : 0; }
+      let pos = 0; const bit = () => (b[pos >> 3] >> (7 - (pos++ & 7))) & 1, bits = n => { let r = 0; while(n--) r = r * 2 + bit(); return r; }, ue = () => { let z = 0; while(!bit() && z < 32) z++; return (1 << z) - 1 + bits(z); };
+      bits(4); const msl = bits(3); bits(1);
+      pos += 96;   /* perfil geral + nível */
+      const pp = [], lp = []; for(let k = 0; k < msl; k++){ pp.push(bit()); lp.push(bit()); }
+      if(msl > 0) for(let k = msl; k < 8; k++) bits(2);
+      for(let k = 0; k < msl; k++){ if(pp[k]) pos += 88; if(lp[k]) pos += 8; }
+      ue(); const cf = ue(); if(cf === 3) bit();
+      const w = ue(), hh = ue();
+      if(w > 0 && hh > 0 && w <= 8192 && hh <= 8192) return {w, h:hh};
+    }
+  }catch(e){}
+  return null;
+}
 function tsMirFeed(slot, bytes){
   const tap = window.__tsTaps[slot]; const st = MIR[slot];
   if(!st || !st.tsd){ if(tap){ (tap.pre = tap.pre || []).push(bytes); tap.preN = (tap.preN || 0) + bytes.length; while(tap.preN > 6e6 && tap.pre.length > 1) tap.preN -= tap.pre.shift().length; } return; }
@@ -5691,7 +5712,7 @@ function tsMirFeed(slot, bytes){
     let data = x.data;
     if(st.soft){   /* FFmpeg/WASM: H.264 e (v238) H.265 */
       if(x.type === 0x24){
-        if(!st.tsCfg){ if(!x.key) continue; st.tsCfg = {codec:"hevc", hevc:true, autoShift:true}; try{ st.decoder.configure(st.tsCfg); }catch(e){ st.err = "configure: " + e.message; continue; }
+        if(!st.tsCfg){ if(!x.key) continue; st.tsCfg = {codec:"hevc", hevc:true, autoShift:true}; { const dm = __hevcSpsDims(data); if(dm){ st.tsCfg.codedWidth = dm.w; st.tsCfg.codedHeight = dm.h; try{ window.__dbgEv && window.__dbgEv(slot, "HEVC: tamanho lido do SPS", dm); }catch(e){} } } try{ st.decoder.configure(st.tsCfg); }catch(e){ st.err = "configure: " + e.message; continue; }
           /* se em 12 s não saíram imagens suficientes (processador do carro não chega), passa para a versão H.264 do canal */
           setTimeout(() => { try{ if(MIR[slot] === st && (st.frames || 0) < 250) uhdSwitch(slot, true); }catch(e){} }, 12000); }
         try{ st.decoder.decode({type:x.key ? "key" : "delta", timestamp:Math.round(x.pts * 100 / 9), data:data.slice ? data.slice() : data}); }catch(e){ st.err = "decode: " + e.message; }
