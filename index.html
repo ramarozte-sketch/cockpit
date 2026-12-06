@@ -3635,7 +3635,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v642";
+const APP_VERSION = "v643";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -7361,8 +7361,8 @@ async function playTs(v, url, slot, onFail){
   if(tapOn) window.__tsTaps[slot] = {url, on:true, fn:b => { try{ window.__tsBytes = (window.__tsBytes || 0) + b.byteLength; }catch(e){} tsMirFeed(slot, b); }}; else if(window.__tsTaps[slot]) window.__tsTaps[slot].on = false;
   /* v196: com rede lenta, «perseguir o direto» fazia saltos para a frente depois de cada quebra; aí fica desligado */
   let slowNet = false; try{ const n = navigator.connection; if(n && ((n.effectiveType && /^(slow-2g|2g|3g)$/.test(n.effectiveType)) || (n.downlink && n.downlink < 3))) slowNet = true; const bw = +LS.get("bwEst", 0); if(bw && bw < 3e6) slowNet = true; }catch(e){}
-  const p = mpegts.createPlayer({type:"mpegts", isLive:true, url}, Object.assign({enableWorker:!tapOn, liveBufferLatencyChasing:!slowNet, lazyLoad:false}, window.__TESLA ? {enableStashBuffer:true, stashInitialSize:384*1024,
-    liveBufferLatencyMaxLatency:8, liveBufferLatencyMinRemain:3,
+  /* v643: a reserva mínima de 3 s à frente vale para todos os browsers (no Opera do PC o leitor saltava para o fim dos 18 s que o servidor manda ao abrir e ficava colado ao direto: ~60 paragens por minuto, log de 06/12 10:36) */
+  const p = mpegts.createPlayer({type:"mpegts", isLive:true, url}, Object.assign({enableWorker:!tapOn, liveBufferLatencyChasing:!slowNet, lazyLoad:false, liveBufferLatencyMaxLatency:8, liveBufferLatencyMinRemain:3}, window.__TESLA ? {enableStashBuffer:true, stashInitialSize:384*1024,
     autoCleanupSourceBuffer:true, autoCleanupMaxBackwardDuration:30, autoCleanupMinBackwardDuration:15, fixAudioTimestampGap:true} : {}));
   p.__url = url; p.attachMediaElement(v); p.load(); tsInst[slot]=p;
   /* v609: ligação parada antes da primeira imagem (log de 09:07: 29 s sem imagem e sem erro): ao fim de 10 s sem dados no leitor, reabre uma única vez */
@@ -7374,7 +7374,7 @@ async function playTs(v, url, slot, onFail){
   if(window.__TESLA){ try{ watchStall(slot, v, () => { try{ if(tsInst[slot] !== p) return; p.unload(); p.load(); v.play().catch(()=>{}); }catch(e){} }); }catch(e){} }
   /* v224: o .ts em direto (HEVC 1080p50) chegava mesmo ao fim do que estava carregado e parava ~1 vez por segundo (log de 06/11 09:19: RTP 1 UHD a preto).
      Quando pára por falta de dados, espera até haver ~2,5 s à frente (no máximo 4 s) antes de retomar: menos paragens, mais longas e raras, e o descodificador do carro não é esgotado */
-  if(window.__TESLA){ try{ let rb = false;
+  if(!window.ANDROID){ try{ let rb = false;   /* v643: também fora do Tesla */
     const wf = () => { if(tsInst[slot] !== p){ v.removeEventListener("waiting", wf); return; } if(rb || v.paused) return;
       const ahead = () => { try{ const bf = v.buffered; return bf.length ? bf.end(bf.length - 1) - v.currentTime : 0; }catch(e){ return 9; } };
       if(ahead() > 0.4) return;
@@ -7389,7 +7389,7 @@ async function playTs(v, url, slot, onFail){
     const is458 = (info && +info.code === 458) || /458/.test(String(info && (info.msg || info.code) || "") + " " + String(d || ""));
     if(is458){ window.__last458 = window.__auto458 = Date.now(); try{ window.__dbgEv && window.__dbgEv(slot, "TS: fornecedor a limitar (458): sem outras rotas", {}); }catch(e){} try{ p.unload(); }catch(e){} try{ toast("O fornecedor está a limitar a conta (458). Fecha o IPTV noutros aparelhos e tenta daqui a 20 s.", true); }catch(e){} return; }
     onFail(); });
-  if(window.__TESLA) tsCushionStart(v, slot, () => tsInst[slot] === p); else v.play().catch(()=>{});
+  if(!window.ANDROID) tsCushionStart(v, slot, () => tsInst[slot] === p); else v.play().catch(()=>{});   /* v643: reserva no arranque em todos os browsers */
   return true;
 }
 /* v624 (Tesla, direto .ts): começa a tocar só com ~2,5 s carregados à frente (no máximo 3,5 s de espera).
