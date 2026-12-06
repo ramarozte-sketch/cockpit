@@ -3634,7 +3634,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v640";
+const APP_VERSION = "v641";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -21156,6 +21156,10 @@ html.nightUi #ambient{filter:brightness(.75)}
 #emuPanel .et b{font:800 18px/1.2 system-ui,sans-serif}
 #emuPanel .et small{font:500 14px/1.3 system-ui,sans-serif;opacity:.8}
 #emuPanel .et i{font-style:normal;font-size:30px}
+#emuPanel .et.big{min-height:96px;flex-direction:row;align-items:center;gap:14px;background:linear-gradient(120deg,#1d4466,#132036);border-color:#5cf2ff55}
+#emuPanel .et.big i{font-size:40px}
+#emuPanel .emuChip{height:40px;padding:0 16px;border-radius:999px}
+#emuPanel .emuChip.on{background:var(--accent,#5cf2ff);color:#001;border-color:transparent}
 #emuWin{position:fixed;inset:0;z-index:250;display:none;flex-direction:column;background:#000}
 #emuWin.on{display:flex}
 /* v566: comando virtual por cima do jogo (toque com vários dedos) */
@@ -21185,19 +21189,23 @@ html.nightUi #ambient{filter:brightness(.75)}
   try{
     const V = document.getElementById("v-games"), hub = document.getElementById("gmHub"); if(!V) return;
     const L = [
-      {i:"🕹️", n:"EmulatorJS", d:"NES, SNES, GB/GBA, Mega Drive, Neo Geo, PlayStation, N64, DS, MS-DOS… Carregas os teus jogos.", u:"https://demo.emulatorjs.org/"},
-      {i:"👾", n:"Emulador Joe Heyming", d:"Vários sistemas clássicos no browser. Carregas as tuas ROMs.", u:"https://joeheyming.github.io/emulator/"},
-      {i:"⬡", n:"Hextris", d:"Jogo de puzzle hexagonal, código aberto.", u:"https://hextris.github.io/hextris/"},
-      {i:"🧱", n:"Tetris (React)", d:"Tetris clássico de código aberto, com teclado ou toque.", u:"https://chvin.github.io/react-tetris/"},
-      {i:"🔢", n:"2048", d:"O puzzle dos números.", u:"https://play2048.co/"},
-      {i:"🐍", n:"Snake", d:"A cobra clássica, código aberto.", u:"https://patorjk.com/games/snake/"},
+      {i:"🕹️", n:"EmulatorJS", d:"NES, SNES, GB/GBA, Mega Drive, Neo Geo, PlayStation, N64, DS, MS-DOS… Carregas os teus jogos.", u:"https://demo.emulatorjs.org/", emu:true},
+      {i:"👾", n:"Emulador Joe Heyming", d:"Vários sistemas clássicos no browser. Carregas as tuas ROMs.", u:"https://joeheyming.github.io/emulator/", emu:true},
+      /* v641: jogos casuais do próprio Cockpit (funcionam sem rede, progresso guardado no carro) */
+      {i:"🔢", n:"Sudoku", d:"Fácil, médio ou difícil. Teclado numérico no ecrã.", u:new URL("games/sudoku.html", location.href).href, casual:true},
+      {i:"🔤", n:"Palavras", d:"Adivinha a palavra de 5 letras em 6 tentativas.", u:new URL("games/palavras.html", location.href).href, casual:true},
+      {i:"🧠", n:"Memória", d:"Encontra os pares de cartas. 16, 24 ou 36 cartas.", u:new URL("games/memoria.html", location.href).href, casual:true},
+      {i:"🟧", n:"2048", d:"O puzzle dos números. Desliza o dedo.", u:new URL("games/2048.html", location.href).href, casual:true},
+      {i:"⬡", n:"Hextris", d:"Jogo de puzzle hexagonal, código aberto.", u:"https://hextris.github.io/hextris/", casual:true},
+      {i:"🧱", n:"Tetris (React)", d:"Tetris clássico de código aberto, com teclado ou toque.", u:"https://chvin.github.io/react-tetris/", casual:true},
+      {i:"🐍", n:"Snake", d:"A cobra clássica, código aberto.", u:"https://patorjk.com/games/snake/", casual:true},
       {i:"🎯", n:"Os meus emuladores", d:"Acrescenta um link teu (ex.: outro emulador ou jogo homebrew).", add:true}
     ];
     const extra = () => LS.get("emuExtra", []) || [];
     const box = document.createElement("div"); box.className = "panel"; box.id = "emuPanel";
     /* v268: jogos (ROMs tuas) abertos a partir de um endereço, no EmulatorJS dentro do Cockpit */
     const games = () => LS.get("emuGames", []) || [];
-    const SYS = {nes:"NES", snes:"Super Nintendo", gb:"Game Boy", gba:"Game Boy Advance", segaMD:"Mega Drive", sms:"Master System", gg:"Game Gear", n64:"Nintendo 64", psx:"PlayStation", nds:"Nintendo DS", atari2600:"Atari 2600", pce:"PC Engine", neogeo:"Neo Geo", sega32x:"Sega 32X", segaCD:"Mega CD", lynx:"Atari Lynx", ngp:"Neo Geo Pocket", ws:"WonderSwan", atari7800:"Atari 7800", mame:"Arcade (MAME)", dos:"MS-DOS", ps2:"PlayStation 2"};
+    const SYS = {nes:"NES", snes:"Super Nintendo", gb:"Game Boy", gba:"Game Boy Advance", segaMD:"Mega Drive", sms:"Master System", gg:"Game Gear", n64:"Nintendo 64", psx:"PlayStation", nds:"Nintendo DS", atari2600:"Atari 2600", pce:"PC Engine", neogeo:"Neo Geo", sega32x:"Sega 32X", segaCD:"Mega CD", lynx:"Atari Lynx", ngp:"Neo Geo Pocket", ws:"WonderSwan", atari7800:"Atari 7800", mame:"Arcade (MAME)", dos:"MS-DOS", ps2:"PlayStation 2", psp:"PSP"};
     const EXT = {nes:"nes", sfc:"snes", smc:"snes", gb:"gb", gbc:"gb", gba:"gba", md:"segaMD", gen:"segaMD", smd:"segaMD", bin:"segaMD", sms:"sms", gg:"gg", n64:"n64", z64:"n64", v64:"n64", cue:"psx", pbp:"psx", chd:"psx", nds:"nds", a26:"atari2600", pce:"pce", "32x":"sega32x", lnx:"lynx", ngp:"ngp", ngc:"ngp", ws:"ws", wsc:"ws", a78:"atari7800", jsdos:"dos", iso:"ps2", cso:"ps2", isz:"ps2"};
     const fixUrl = u => { u = String(u || "").trim();
       let m = u.match(/^https:\/\/github\.com\/([^\/]+)\/([^\/]+)\/blob\/(.+)$/); if(m) return "https://raw.githubusercontent.com/" + m[1] + "/" + m[2] + "/" + m[3];
@@ -21212,7 +21220,7 @@ html.nightUi #ambient{filter:brightness(.75)}
         if(dosHit) return "dos";
         for(let i = 0; i + 30 < Math.min(b.length, 4096); i++){ if(dv.getUint32(i, true) !== 0x04034b50) continue; const nl = dv.getUint16(i + 26, true), s = sysOf(new TextDecoder().decode(b.subarray(i + 30, i + 30 + nl))); if(s && s !== "zip") return s; break; }
       }catch(e){} return ""; };
-    const guessSys = txt => { const n = String(txt || "").toLowerCase(); return /\bms-?dos\b|\bdos\b/.test(n) ? "dos" : /neo ?geo pocket|\bngp\b/.test(n) ? "ngp" : /neo ?-?geo|\bmvs\b/.test(n) ? "neogeo" : /\bnds\b|nintendo ds/.test(n) ? "nds" : /playstation ?2|\bps2\b/.test(n) ? "ps2" : /playstation|\bpsx\b|\bps1\b/.test(n) ? "psx" : /\b32x\b/.test(n) ? "sega32x" : /mega ?cd|sega ?cd/.test(n) ? "segaCD" : /\bmame\b|arcade/.test(n) ? "mame" : /wonderswan/.test(n) ? "ws" : /\blynx\b/.test(n) ? "lynx" : /mega ?drive|genesis|\bmd\b|sega 16/.test(n) ? "segaMD" : /super ?nintendo|snes|super famicom/.test(n) ? "snes" : /\bgba\b|game ?boy advance/.test(n) ? "gba" : /game ?boy|\bgbc?\b/.test(n) ? "gb" : /master ?system|\bsms\b/.test(n) ? "sms" : /game ?gear/.test(n) ? "gg" : /pc ?engine|turbografx/.test(n) ? "pce" : /atari/.test(n) ? "atari2600" : /\bnes\b|famicom|nintendo 8/.test(n) ? "nes" : /\bn64\b|nintendo 64/.test(n) ? "n64" : ""; };
+    const guessSys = txt => { const n = String(txt || "").toLowerCase(); return /\bms-?dos\b|\bdos\b/.test(n) ? "dos" : /neo ?geo pocket|\bngp\b/.test(n) ? "ngp" : /neo ?-?geo|\bmvs\b/.test(n) ? "neogeo" : /\bnds\b|nintendo ds/.test(n) ? "nds" : /\bpsp\b|playstation portable/.test(n) ? "psp" : /playstation ?2|\bps2\b/.test(n) ? "ps2" : /playstation|\bpsx\b|\bps1\b/.test(n) ? "psx" : /\b32x\b/.test(n) ? "sega32x" : /mega ?cd|sega ?cd/.test(n) ? "segaCD" : /\bmame\b|arcade/.test(n) ? "mame" : /wonderswan/.test(n) ? "ws" : /\blynx\b/.test(n) ? "lynx" : /mega ?drive|genesis|\bmd\b|sega 16/.test(n) ? "segaMD" : /super ?nintendo|snes|super famicom/.test(n) ? "snes" : /\bgba\b|game ?boy advance/.test(n) ? "gba" : /game ?boy|\bgbc?\b/.test(n) ? "gb" : /master ?system|\bsms\b/.test(n) ? "sms" : /game ?gear/.test(n) ? "gg" : /pc ?engine|turbografx/.test(n) ? "pce" : /atari/.test(n) ? "atari2600" : /\bnes\b|famicom|nintendo 8/.test(n) ? "nes" : /\bn64\b|nintendo 64/.test(n) ? "n64" : ""; };
     const askSys = name => { const k = Object.keys(SYS).filter(x => CORE[x]); const r = prompt("De que consola é «" + name + "»? Escreve o número:\n" + k.map((x, i) => (i + 1) + " " + SYS[x]).join("\n"), "1"); const ix = (+r || 0) - 1; return k[ix] || ""; };
     const realSys = (s, name, buf, dir) => s !== "zip" ? s : (buf && zipSys(buf)) || guessSys(name + " " + (dir || "")) || askSys(name);
     /* v269: o emulador e os núcleos ficam no próprio site do Cockpit (pasta emu/); se faltar algum, usa o CDN do EmulatorJS */
@@ -21252,14 +21260,28 @@ html.nightUi #ambient{filter:brightness(.75)}
     };
     /* v640: PlayStation 2 (emulador Play!, compilado para o browser): abre numa página própria no GitHub Pages
        (precisa de threads, que exigem «cross-origin isolation»); o jogo é lido aos bocados a partir do link */
-    const PS2_PAGE = "https://ramarozte-sketch.github.io/cockpit/emu/ps2/";
+    const PS2_PAGE = "https://ramarozte-sketch.github.io/cockpit/emu/ps2/", PSP_PAGE = "https://ramarozte-sketch.github.io/cockpit/emu/psp/";
+    /* v641: carro fraco? (Intel Atom / Apollo Lake, como nos Tesla antes de 2022) — pela placa gráfica que o WebGL indica */
+    window.__carTier = window.__carTier || (() => { let v = null; return () => { if(v) return v; try{ const c = document.createElement("canvas"), g = c.getContext("webgl2") || c.getContext("webgl"); let r = ""; if(g){ const e = g.getExtension("WEBGL_debug_renderer_info"); r = String(g.getParameter(e ? e.UNMASKED_RENDERER_WEBGL : g.RENDERER) || ""); const l = g.getExtension("WEBGL_lose_context"); if(l) l.loseContext(); } const m = navigator.deviceMemory || 0, k = navigator.hardwareConcurrency || 0; v = {low:/HD Graphics 5\d\d|Apollo ?Lake|\bAPL\b|\bAtom\b/i.test(r) || !!(m && m <= 4 && k && k <= 4), ryzen:/AMD|Radeon|Navi|RDNA/i.test(r), gpu:r, mem:m, cores:k}; }catch(e){ v = {low:false}; } return v; }; })();
+    const HEAVY = {ps2:1, psp:1, n64:1}, heavyOkd = {};
+    const heavyOk = sy => { if(!HEAVY[sy] || heavyOkd[sy]) return true; let t = {}; try{ t = window.__carTier(); }catch(e){} if(!t.low) return true;
+      const ok = confirm((SYS[sy] || sy) + " é pesado para este carro.\nO processador parece ser Intel Atom (o dos Tesla mais antigos): o jogo pode ficar lento ou fechar o separador do browser. Funciona melhor nos carros com AMD Ryzen.\n\nJogar mesmo assim?");
+      if(ok) heavyOkd[sy] = true; return ok; };
+    window.__heavyOk = heavyOk;
+    const playPsp = gm => {
+      if(!heavyOk("psp")) return;
+      const u = gm && gm.u && /^https?:/i.test(gm.u) ? ((gm.px && typeof px === "function" && cfg.proxy) ? px(gm.u) : gm.u) : "";
+      if(gm && gm.u && !u){ toast("Os jogos de PSP têm de abrir por link direto ou pelo ficheiro na página do emulador.", true); return; }
+      location.href = PSP_PAGE + "?" + new URLSearchParams(Object.assign(u ? {u, n:gm.n || ""} : {}, {back:location.href.split("#")[0]})).toString();
+    };
     const playPs2 = gm => {
+      if(!heavyOk("ps2")) return;
       const u = gm && gm.u && /^https?:/i.test(gm.u) ? ((gm.px && typeof px === "function" && cfg.proxy) ? px(gm.u) : gm.u) : "";
       if(gm && gm.u && !u){ toast("Os jogos de PS2 têm de abrir por link direto (são grandes demais para guardar no carro).", true); return; }
       location.href = PS2_PAGE + "?" + new URLSearchParams(Object.assign(u ? {u, n:gm.n || ""} : {}, {back:location.href.split("#")[0]})).toString();
     };
     window.__playPs2 = playPs2;
-    const playRom = async gm => { if(gm.s === "dos") return playDos(gm); if(gm.s === "ps2") return playPs2(gm); window.__emuDos = false; const lb = await localOk(gm.s); emuData = lb || "https://cdn.emulatorjs.org/stable/data/";
+    const playRom = async gm => { if(gm.s === "dos") return playDos(gm); if(gm.s === "ps2") return playPs2(gm); if(gm.s === "psp") return playPsp(gm); if(!heavyOk(gm.s)) return; window.__emuDos = false; const lb = await localOk(gm.s); emuData = lb || "https://cdn.emulatorjs.org/stable/data/";
       /* v575: o FBNeo/MAME do browser não lê .7z (só .zip) */
       if((gm.s === "neogeo" || gm.s === "mame") && /\.7z$/i.test(gm.fname || gm.u || "")){ toast("Os jogos Neo Geo/arcada têm de estar em .zip (este browser não lê .7z). Converte-o para .zip com o mesmo nome.", true); return; }
       let biosUrl = "", biosBuf = null; if(gm.s === "neogeo"){ const bb = await neoBios(); biosBuf = bb; if(!bb){ toast("Para o Neo Geo falta a BIOS «neogeo.zip». Põe-na na tua pasta MEGA ou envia-a do telemóvel (como uma ROM).", true); return; } biosUrl = URL.createObjectURL(new Blob([bb])); }
@@ -21277,6 +21299,8 @@ html.nightUi #ambient{filter:brightness(.75)}
     const addGame = () => {
       const u0 = prompt("Endereço direto da ROM (GitHub, Dropbox, Google Drive ou outro site)"); if(!u0 || !/^https?:\/\//i.test(u0.trim())) return;
       const u = fixUrl(u0); let sy = sysOf(u); if(sy === "zip") sy = guessSys(decodeURIComponent(u)) || "";
+      /* v641: .iso/.cso tanto podem ser PS2 como PSP */
+      if(sy === "ps2" && /\.(iso|cso)(\?|$)/i.test(u)){ const g0 = guessSys(decodeURIComponent(u)); sy = g0 === "psp" || g0 === "ps2" ? g0 : (confirm("Este jogo é de PSP?\nOK = PSP · Cancelar = PlayStation 2") ? "psp" : "ps2"); }
       if(!sy){ const k = Object.keys(SYS); const r = prompt("Sistema do jogo? Escreve o número:\n" + k.map((x, i) => (i + 1) + " " + SYS[x]).join("\n"), "1"); const ix = (+r || 0) - 1; if(!k[ix]) return; sy = k[ix]; }
       const n = prompt("Nome do jogo", (String(u).split("?")[0].split("/").pop() || "Jogo").replace(/\.[a-z0-9]+$/i, "").replace(/[_%20]+/g, " ")) || "Jogo";
       const viaPx = /drive\.google\.com/.test(u) ? true : confirm("Abrir pelo proxy do Cockpit? (escolhe OK se o link direto não funcionar, por exemplo Google Drive)");
@@ -21350,18 +21374,54 @@ html.nightUi #ambient{filter:brightness(.75)}
         playRom({n:g.n, u, s, px:false, key:g.k, buf, fname:g.f && g.f.name});
       }catch(e){ toast("Não consegui abrir «" + g.n + "»: " + (e && e.message || e), true); }
     };
-    const paint = () => { const all = [...L.filter(x => !x.add), ...extra(), ...games().map((g, gi) => ({i:"🎮", n:g.n, d:(SYS[g.s] || g.s) + (g.key ? " · no carro" : g.px ? " · pelo proxy" : ""), rom:g, gi})), {i:"💿", n:"PlayStation 2", d:"Emulador Play! (experimental): abre um jogo teu por link ou ficheiro", ps2:true}, {i:"📂", n:"A minha pasta MEGA", d:LS.get("emuMega", "") ? "As tuas ROMs da pasta MEGA" : "Liga a tua pasta MEGA com ROMs", mega:true}, {i:"➕", n:"Jogo por endereço", d:"Junta uma ROM tua a partir de um link (GitHub, Dropbox, Drive…)", addRom:true}, L.find(x => x.add)];
-      box.innerHTML = '<div class="row"><h2 style="margin:0">🕹️ Emuladores e jogos web</h2><span class="spacer" style="flex:1"></span><label class="row small" style="gap:8px"><input type="checkbox" id="emuIn"> Abrir dentro do Cockpit</label></div>' +
-        '<p class="small muted" style="margin:6px 0 0">Os emuladores não trazem jogos: usa só ROMs tuas, de jogos que tenhas, ou jogos homebrew livres.</p><div class="eg">' +
-        all.map((x, k) => '<button class="et" data-k="' + k + '"><i>' + x.i + '</i><b>' + x.n + '</b><small>' + x.d + '</small></button>').join("") + '</div><div id="phoneBox" hidden></div><div id="megaBox" hidden></div>';
+    /* v641: lista de jogos com pesquisa, categorias (Consola · Casuais · Favoritos), «Continuar» o último jogo e favoritos (toque longo) */
+    let emuQ = "";
+    const tileKey = x => x.rom ? "rom:" + (x.rom.u || x.rom.key || x.n) : x.ps2 ? "sys:ps2" : x.psp ? "sys:psp" : x.u ? "u:" + x.u : "";
+    const tileCat = x => x.rom || x.ps2 || x.psp || x.emu ? "console" : x.casual ? "casual" : (x.mega || x.addRom || x.add) ? "tools" : "web";
+    const favs = () => LS.get("emuFav", []) || [];
+    const tileHeavy = x => !!((x.rom && HEAVY[x.rom.s]) || x.ps2 || x.psp);
+    const paint = () => {
+      const all = [...L.filter(x => !x.add), ...extra(), ...games().map((g, gi) => ({i:"🎮", n:g.n, d:(SYS[g.s] || g.s) + (g.key ? " · no carro" : g.px ? " · pelo proxy" : ""), rom:g, gi})), {i:"💿", n:"PlayStation 2", d:"Emulador Play! (experimental): abre um jogo teu por link ou ficheiro", ps2:true}, {i:"🎮", n:"PSP", d:"Emulador PPSSPP (experimental): abre um jogo teu por link ou ficheiro", psp:true}, {i:"📂", n:"A minha pasta MEGA", d:LS.get("emuMega", "") ? "As tuas ROMs da pasta MEGA" : "Liga a tua pasta MEGA com ROMs", mega:true}, {i:"➕", n:"Jogo por endereço", d:"Junta uma ROM tua a partir de um link (GitHub, Dropbox, Drive…)", addRom:true}, L.find(x => x.add)];
+      let tier = {}; try{ tier = window.__carTier(); }catch(e){}
+      const cat = LS.get("emuCat", "all");
+      const chip = (k, t) => '<button class="btn emuChip' + (cat === k ? " on" : "") + '" data-cat="' + k + '">' + t + '</button>';
+      box.innerHTML = '<div class="row" style="gap:10px;flex-wrap:wrap"><h2 style="margin:0">🕹️ Jogos</h2><input id="emuQ" type="search" placeholder="Pesquisar jogos" value="' + esc(emuQ) + '" style="flex:1;min-width:180px;max-width:360px;height:44px;border-radius:12px;padding:0 14px;font-size:16px"><label class="row small" style="gap:8px"><input type="checkbox" id="emuIn"> Abrir dentro do Cockpit</label></div>' +
+        '<div class="row" style="gap:8px;margin-top:10px;flex-wrap:wrap">' + chip("all", "Tudo") + chip("fav", "⭐ Favoritos") + chip("console", "🎮 Consola") + chip("casual", "🧩 Casuais") + '<span class="small muted" style="margin-left:auto">' + (tier.low ? "🐢 Este carro: Intel Atom — jogos 3D (PS2, PSP, N64) podem ficar lentos" : tier.ryzen ? "⚡ Este carro: AMD Ryzen" : "") + '</span></div>' +
+        '<p class="small muted" style="margin:6px 0 0">Os emuladores não trazem jogos: usa só ROMs tuas, de jogos que tenhas, ou jogos homebrew livres. Mantém o dedo num jogo para o pôr nos favoritos.</p><div id="emuCont"></div><div class="eg" id="emuGrid"></div><div id="phoneBox" hidden></div><div id="megaBox" hidden></div>';
       box.querySelector("#emuIn").checked = LS.get("emuIn", true) !== false; setTimeout(() => { try{ phonePaint(); }catch(e){} }, 0);
-      box.querySelectorAll(".et").forEach(b => b.onclick = () => { const x = all[+b.dataset.k];
+      const fv = favs(), last = LS.get("emuLast", "");
+      const tile = (x, k, big) => '<button class="et' + (big ? " big" : "") + '" data-k="' + k + '"><i>' + x.i + '</i><b>' + esc(x.n) + (fv.indexOf(tileKey(x)) >= 0 ? " ⭐" : "") + '</b><small>' + (big ? "Continuar · " : "") + esc(x.d || "") + (tileHeavy(x) && tier.low ? " · 🐢 pesado neste carro" : "") + '</small></button>';
+      const drawGrid = () => {
+        const q = emuQ.trim().toLowerCase();
+        const show = all.map((x, k) => [x, k]).filter(([x]) => {
+          if(q) return (x.n + " " + (x.d || "")).toLowerCase().indexOf(q) >= 0 && tileCat(x) !== "tools";
+          if(cat === "fav") return fv.indexOf(tileKey(x)) >= 0;
+          if(cat === "console") return tileCat(x) === "console";
+          if(cat === "casual") return tileCat(x) === "casual" || tileCat(x) === "web";
+          return true; });
+        box.querySelector("#emuGrid").innerHTML = show.length ? show.map(([x, k]) => tile(x, k)).join("") : '<p class="small muted">' + (cat === "fav" && !q ? "Ainda não tens favoritos: mantém o dedo num jogo para o juntar." : "Nenhum jogo encontrado.") + '</p>';
+        const li = last && !q ? all.findIndex(x => tileKey(x) === last) : -1;
+        box.querySelector("#emuCont").innerHTML = li >= 0 ? '<div class="eg" style="grid-template-columns:minmax(260px,420px)">' + tile(all[li], li, true) + '</div>' : "";
+      };
+      drawGrid();
+      const qi = box.querySelector("#emuQ"); qi.oninput = () => { emuQ = qi.value; drawGrid(); };
+      box.querySelectorAll("[data-cat]").forEach(b => b.onclick = () => { LS.set("emuCat", b.dataset.cat); emuQ = ""; paint(); });
+      /* toque longo = favorito (eventos registados uma vez; «all» atual em box.__all) */
+      box.__all = all; if(box.__wired) return; box.__wired = true;
+      let lpT = 0, lpAt = 0, lpX = 0, lpY = 0;
+      box.addEventListener("pointerdown", e => { const b = e.target.closest(".et[data-k]"); if(!b) return; lpX = e.clientX; lpY = e.clientY; clearTimeout(lpT); lpT = setTimeout(() => { const x = box.__all[+b.dataset.k], key = tileKey(x); if(!key || tileCat(x) === "tools") return; lpAt = Date.now(); const f = favs(), i = f.indexOf(key); if(i >= 0) f.splice(i, 1); else f.unshift(key); LS.set("emuFav", f); toast(i >= 0 ? "«" + x.n + "» tirado dos favoritos." : "«" + x.n + "» nos favoritos ⭐"); if(navigator.vibrate) try{ navigator.vibrate(20); }catch(x2){} paint(); }, 600); });
+      box.addEventListener("pointermove", e => { if(lpT && Math.hypot(e.clientX - lpX, e.clientY - lpY) > 12){ clearTimeout(lpT); lpT = 0; } });
+      ["pointerup", "pointercancel", "pointerleave"].forEach(t => box.addEventListener(t, () => { clearTimeout(lpT); lpT = 0; }));
+      box.addEventListener("click", e => { const b = e.target.closest(".et[data-k]"); if(!b || !box.contains(b)) return; if(Date.now() - lpAt < 800) return; const x = box.__all[+b.dataset.k];
+        const key = tileKey(x); if(key && tileCat(x) !== "tools" && LS.get("emuLast", "") !== key){ LS.set("emuLast", key); setTimeout(() => { try{ paint(); }catch(e2){} }, 400); }
         if(x.addRom){ addGame(); return; }
         if(x.ps2){ playPs2(null); return; }
+        if(x.psp){ playPsp(null); return; }
         if(x.mega){ megaOpen(false); return; }
         if(x.rom){ if(x.rom.key && !x.rom.u){ romGet(x.rom.key).then(buf => { if(!buf){ toast("Este jogo já não está guardado no carro. Envia-o de novo do telemóvel.", true); return; } const fn = (x.rom.key.match(/^file:(.+):\d+$/) || [])[1]; playRom({...x.rom, u:URL.createObjectURL(new Blob([buf])), buf, fname:fn}); }); return; } playRom(x.rom); return; }
-        if(x.add){ const u = prompt("Endereço do emulador ou jogo (https://…)"); if(!u || !/^https?:\/\//i.test(u)) return; const n = prompt("Nome", "Jogo") || "Jogo"; const e = extra(); e.push({i:"⭐", n, d:u.replace(/^https?:\/\//, "").slice(0, 40), u}); LS.set("emuExtra", e); paint(); return; }
-        open(x); }); };
+        if(x.add){ const u = prompt("Endereço do emulador ou jogo (https://…)"); if(!u || !/^https?:\/\//i.test(u)) return; const n = prompt("Nome", "Jogo") || "Jogo"; const e2 = extra(); e2.push({i:"⭐", n, d:u.replace(/^https?:\/\//, "").slice(0, 40), u}); LS.set("emuExtra", e2); paint(); return; }
+        open(x); });
+    };
     const win = document.createElement("div"); win.id = "emuWin"; win.innerHTML = '<div class="bar"><button id="emuBack">◀ Voltar</button><b id="emuT"></b><button id="emuZo" aria-label="Diminuir">−</button><button id="emuZv" aria-label="Repor o tamanho" style="min-width:64px">100%</button><button id="emuZi" aria-label="Aumentar">+</button><button id="emuRe" aria-label="Recarregar">⟳</button><button id="emuPad" aria-label="Comando no ecrã">🎮</button><button id="emuStk" aria-label="Setas ou stick no comando do ecrã">✚ Setas</button><button id="emuOut">Abrir fora</button></div><div class="zw" id="emuZw"><iframe id="emuF" allow="autoplay; fullscreen; gamepad; clipboard-write" allowfullscreen referrerpolicy="no-referrer"></iframe></div>';
     document.body.appendChild(win);
     /* v566: comando virtual: cruzeta, A/B/X/Y, L/R, Select e Start (mesmas teclas do comando no telemóvel) */

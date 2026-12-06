@@ -1,0 +1,22 @@
+<!DOCTYPE html><html lang="pt"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>2048</title><link rel="stylesheet" href="_base.css">
+<style>
+#g{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;padding:10px;width:min(92vw,66vh,520px);aspect-ratio:1;background:#12233a;border-radius:16px;touch-action:none}
+#g div{border-radius:10px;background:#0b1626;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:min(7vw,5vh,40px);transition:background .12s}
+</style></head><body>
+<h1>2048</h1><div class="row"><span class="muted" id="s"></span><button class="bt" id="n">Novo jogo</button><button class="bt" id="u">↶ Desfazer</button></div>
+<div id="g"></div><div class="msg" id="m"></div><p class="muted">Desliza o dedo ou usa as setas.</p>
+<script>
+const $=id=>document.getElementById(id);let B,sc,prev=null;
+const C={2:"#2a3f5a",4:"#2f5170",8:"#e8894a",16:"#ef7a3b",32:"#f0603c",64:"#f04a2a",128:"#e9c95a",256:"#e8c44a",512:"#e6bf38",1024:"#e3b927",2048:"#5cf2ff"};
+const add=()=>{const e=B.map((v,i)=>v?-1:i).filter(i=>i>=0);if(e.length)B[e[Math.floor(Math.random()*e.length)]]=Math.random()<.9?2:4;};
+const save=()=>{try{localStorage.setItem("ck_2048",JSON.stringify({B,sc}));const b=+localStorage.getItem("ck_2048b")||0;if(sc>b)localStorage.setItem("ck_2048b",sc);}catch(e){}};
+function draw(){$("g").innerHTML=B.map(v=>'<div style="background:'+(v?C[v]||"#7fe7c4":"#0b1626")+';color:'+(v>=8?"#fff":"#dfefff")+'">'+(v||"")+'</div>').join("");$("s").textContent="Pontos: "+sc+" · Recorde: "+Math.max(sc,+localStorage.getItem("ck_2048b")||0);
+ const can=B.some((v,i)=>!v||(i%4<3&&v===B[i+1])||(i<12&&v===B[i+4]));$("m").textContent=B.includes(2048)?"🎉 Chegaste aos 2048!":can?"":"Fim do jogo.";}
+function move(d){const old=B.join(),os=sc,ob=B.slice();for(let k=0;k<4;k++){let idx=[0,1,2,3].map(j=>d==="L"?k*4+j:d==="R"?k*4+3-j:d==="U"?j*4+k:(3-j)*4+k);let row=idx.map(i=>B[i]).filter(v=>v);for(let j=0;j<row.length-1;j++)if(row[j]===row[j+1]){row[j]*=2;sc+=row[j];row.splice(j+1,1);}while(row.length<4)row.push(0);idx.forEach((i,j)=>B[i]=row[j]);}
+ if(B.join()!==old){prev={B:ob,sc:os};add();save();}draw();}
+function nw(){B=Array(16).fill(0);sc=0;add();add();prev=null;save();draw();}
+document.addEventListener("keydown",e=>{const d={ArrowLeft:"L",ArrowRight:"R",ArrowUp:"U",ArrowDown:"D"}[e.key];if(d){e.preventDefault();move(d);}});
+let sx,sy;$("g").addEventListener("pointerdown",e=>{sx=e.clientX;sy=e.clientY;});$("g").addEventListener("pointerup",e=>{const dx=e.clientX-sx,dy=e.clientY-sy;if(Math.max(Math.abs(dx),Math.abs(dy))<24)return;move(Math.abs(dx)>Math.abs(dy)?(dx>0?"R":"L"):(dy>0?"D":"U"));});
+$("n").onclick=nw;$("u").onclick=()=>{if(prev){B=prev.B;sc=prev.sc;prev=null;save();draw();}};
+try{const s=JSON.parse(localStorage.getItem("ck_2048"));if(s&&s.B){B=s.B;sc=s.sc;}}catch(e){}if(!B)nw();else draw();
+</script></body></html>

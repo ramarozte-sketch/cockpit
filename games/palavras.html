@@ -1,0 +1,25 @@
+<!DOCTYPE html><html lang="pt"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Palavras</title><link rel="stylesheet" href="_base.css">
+<style>
+#g{display:grid;grid-template-rows:repeat(6,1fr);gap:8px;width:min(80vw,46vh,360px)}
+.r{display:grid;grid-template-columns:repeat(5,1fr);gap:8px}
+.r div{aspect-ratio:1;border:2px solid #2a3f5a;border-radius:8px;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:min(7vw,4.5vh,32px)}
+.v{background:#3fbf7f!important;border-color:transparent!important}.a{background:#d9b23a!important;border-color:transparent!important}.x{background:#2a3445!important;border-color:transparent!important}
+#k{display:flex;flex-direction:column;gap:7px;width:min(96vw,720px)}
+#k .kr{display:flex;gap:6px;justify-content:center}
+#k button{flex:1;max-width:64px;height:58px;border-radius:10px;border:0;background:#2b4361;color:#fff;font:700 20px system-ui;cursor:pointer}
+#k button.w{max-width:110px;font-size:16px}
+</style></head><body>
+<h1>🔤 Palavras</h1><p class="muted" style="margin:0">Adivinha a palavra de 5 letras em 6 tentativas. Verde: letra certa no sítio certo · Amarelo: existe noutro sítio.</p>
+<div id="g"></div><div class="msg" id="m"></div><div id="k"></div><button class="bt" id="n">Nova palavra</button>
+<script>
+const W=["ABRIR", "AMIGO", "ANDAR", "ANTES", "AREIA", "ARROZ", "BAIXO", "BANCO", "BARCO", "BEIJO", "BOLHA", "BOLSA", "BRACO", "BRASA", "BRISA", "CABRA", "CAIXA", "CALOR", "CAMPO", "CANTO", "CARRO", "CARTA", "CASAL", "CAUSA", "CERCA", "CERTO", "CHAVE", "CHUVA", "CINCO", "CISNE", "CLARO", "CLUBE", "COBRE", "COISA", "COLAR", "CORPO", "COSTA", "CRAVO", "CREME", "CULPA", "CURVA", "DANCA", "DENTE", "DIZER", "DOIDO", "ESTAR", "ETAPA", "FALAR", "FAROL", "FEIRA", "FESTA", "FIBRA", "FICHA", "FILHO", "FILME", "FINAL", "FLORA", "FOLHA", "FORCA", "FORMA", "FORNO", "FRASE", "FREIO", "FRUTA", "FUNDO", "GARFO", "GENTE", "GLOBO", "GOLPE", "GORDO", "GOSTO", "GRAVE", "GRITO", "GRUPO", "HOTEL", "HUMOR", "IDEIA", "IGUAL", "JOGAR", "JOVEM", "JULHO", "JUNHO", "JUNTO", "LARGO", "LEITE", "LENTO", "LIMAO", "LIMPO", "LINHA", "LIVRO", "LONGE", "LOUCO", "LUGAR", "MACIO", "MAGIA", "MANGA", "MANTA", "MARCO", "MASSA", "MEDIR", "MEIGO", "MENOS", "MESMO", "METRO", "MILHO", "MOEDA", "MOLDE", "MOLHO", "MONTE", "MORAR", "MOTOR", "MUNDO", "MURAL", "MUSGO", "NADAR", "NAVIO", "NERVO", "NINHO", "NOBRE", "NOITE", "NORTE", "NUNCA", "NUVEM", "OLHAR", "ONTEM", "OPERA", "ORDEM", "OUTRO", "OUVIR", "PADRE", "PALCO", "PAPEL", "PARTE", "PASSO", "PASTA", "PATIO", "PEDRA", "PEIXE", "PERTO", "PIANO", "PILHA", "PINTA", "PISTA", "PLANO", "PLUMA", "PODER", "POEMA", "POLVO", "PONTE", "PORCO", "PORTA", "POUCO", "PRADO", "PRAIA", "PRATO", "PRAZO", "PRETO", "PRIMO", "PROVA", "PULGA", "PULSO", "QUASE", "QUEDA", "RAIVA", "RAPAZ", "REGRA", "REINO", "RELVA", "RESTO", "RIMAR", "RISCO", "RITMO", "RODAR", "ROUPA", "SABOR", "SALTO", "SAMBA", "SANTO", "SAUDE", "SELVA", "SENHA", "SERRA", "SINAL", "SOBRE", "SONHO", "SORTE", "SUJAR", "TACHO", "TARDE", "TECLA", "TEMPO", "TERRA", "TEXTO", "TIGRE", "TINTA", "TIRAR", "TOMAR", "TORRE", "TOTAL", "TRAVE", "TREVO", "TRIGO", "TROCA", "TURMA", "VALOR", "VAPOR", "VELHO", "VENTO", "VERDE", "VIDRO", "VINHO", "VIRAR", "VISTA", "VIVER", "VOLTA", "ZEBRA"];const $=id=>document.getElementById(id);let ans,rows,cur,done;
+function nw(){ans=W[Math.floor(Math.random()*W.length)];rows=[];cur="";done=false;$("m").textContent="";draw();keys();}
+function score(g){const r=Array(5).fill("x"),a=ans.split("");for(let i=0;i<5;i++)if(g[i]===a[i]){r[i]="v";a[i]=null;}for(let i=0;i<5;i++)if(r[i]!=="v"){const j=a.indexOf(g[i]);if(j>=0){r[i]="a";a[j]=null;}}return r;}
+function draw(){let h="";for(let i=0;i<6;i++){const w=rows[i]||(i===rows.length?cur:"");const s=rows[i]?score(rows[i]):[];h+='<div class="r">'+[0,1,2,3,4].map(j=>'<div class="'+(s[j]||"")+'">'+(w[j]||"")+'</div>').join("")+'</div>';}$("g").innerHTML=h;}
+function keys(){const st={};rows.forEach(w=>score(w).forEach((s,i)=>{const c=w[i];if(st[c]!=="v")st[c]=s==="v"?"v":(st[c]==="a"?"a":s);}));
+ $("k").innerHTML=["QWERTYUIOP","ASDFGHJKL","⏎ZXCVBNM⌫"].map(r=>'<div class="kr">'+[...r].map(c=>'<button class="'+(st[c]||"")+(c==="⏎"||c==="⌫"?" w":"")+'" data-c="'+c+'">'+(c==="⏎"?"OK":c)+'</button>').join("")+'</div>').join("");}
+function key(c){if(done)return;if(c==="⌫"){cur=cur.slice(0,-1);}else if(c==="⏎"){if(cur.length<5){$("m").textContent="Faltam letras.";return;}rows.push(cur);cur="";if(rows[rows.length-1]===ans){done=true;$("m").textContent="🎉 Acertaste em "+rows.length+"!";}else if(rows.length===6){done=true;$("m").textContent="A palavra era "+ans+".";}else $("m").textContent="";keys();}else if(cur.length<5)cur+=c;draw();}
+$("k").onclick=e=>{const b=e.target.closest("[data-c]");if(b)key(b.dataset.c);};
+document.addEventListener("keydown",e=>{const k=e.key.toUpperCase();if(k==="ENTER")key("⏎");else if(k==="BACKSPACE")key("⌫");else if(/^[A-Z]$/.test(k))key(k);});
+$("n").onclick=nw;nw();
+</script></body></html>

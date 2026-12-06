@@ -1,0 +1,23 @@
+<!DOCTYPE html><html lang="pt"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Memória</title><link rel="stylesheet" href="_base.css">
+<style>
+#g{display:grid;gap:10px;width:min(94vw,78vh,640px)}
+.c{aspect-ratio:1;border-radius:14px;border:2px solid #5cf2ff44;background:linear-gradient(135deg,#12304f,#0b1626);font-size:min(9vw,7vh,52px);display:flex;align-items:center;justify-content:center;cursor:pointer;transition:transform .25s,background .25s}
+.c span{opacity:0;transition:opacity .2s}
+.c.up{background:#e8f4ff;transform:rotateY(180deg)}.c.up span{opacity:1;transform:rotateY(180deg)}
+.c.ok{background:#7fe7c4;border-color:transparent}.c.ok span{opacity:1;transform:rotateY(180deg)}
+</style></head><body>
+<h1>🧠 Memória</h1>
+<div class="row"><button class="bt" data-n="8">16 cartas</button><button class="bt" data-n="12">24 cartas</button><button class="bt" data-n="18">36 cartas</button><span class="muted" id="s"></span></div>
+<div id="g"></div><div class="msg" id="m"></div>
+<script>
+const $=id=>document.getElementById(id);const E=["🚗","⚡","🔋","🌍","🎵","🚀","🌞","🍕","⚽","🐶","🐱","🦊","🐼","🦁","🍎","🍉","🎈","🎮","🏝️","🌈"];
+let open=[],moves=0,pairs=0,lock=false,N=8;
+const best=()=>{try{return JSON.parse(localStorage.getItem("ck_mem")||"{}");}catch(e){return{};}};
+function start(n){N=n;moves=0;pairs=0;open=[];lock=false;$("m").textContent="";const pick=E.slice().sort(()=>Math.random()-.5).slice(0,n);const cards=[...pick,...pick].sort(()=>Math.random()-.5);const cols=n<=8?4:n<=12?6:6;$("g").style.gridTemplateColumns="repeat("+cols+",1fr)";
+ $("g").innerHTML=cards.map((e,i)=>'<div class="c" data-e="'+e+'"><span>'+e+'</span></div>').join("");upd();}
+function upd(){const b=best()[N];$("s").textContent="Jogadas: "+moves+(b?" · Melhor: "+b:"");}
+$("g").onclick=e=>{const c=e.target.closest(".c");if(!c||lock||c.classList.contains("up")||c.classList.contains("ok"))return;c.classList.add("up");open.push(c);
+ if(open.length===2){moves++;const[a,b]=open;if(a.dataset.e===b.dataset.e){a.classList.add("ok");b.classList.add("ok");open=[];pairs++;if(pairs===N){const bs=best();if(!bs[N]||moves<bs[N]){bs[N]=moves;try{localStorage.setItem("ck_mem",JSON.stringify(bs));}catch(x){}}$("m").textContent="🎉 Conseguiste em "+moves+" jogadas!";}}
+ else{lock=true;setTimeout(()=>{a.classList.remove("up");b.classList.remove("up");open=[];lock=false;},800);}upd();}};
+document.querySelectorAll("[data-n]").forEach(b=>b.onclick=()=>start(+b.dataset.n));start(8);
+</script></body></html>

@@ -1,0 +1,36 @@
+<!DOCTYPE html><html lang="pt"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Sudoku</title><link rel="stylesheet" href="_base.css">
+<style>
+#g{display:grid;grid-template-columns:repeat(9,1fr);width:min(92vw,62vh,560px);aspect-ratio:1;border:3px solid #5cf2ff88;border-radius:10px;overflow:hidden}
+#g div{display:flex;align-items:center;justify-content:center;font-size:min(5.4vw,3.6vh,32px);font-weight:700;border:1px solid #1d3550;background:#0b1626;cursor:pointer}
+#g div.fx{color:#cfe3f7;background:#0e1d31}
+#g div.us{color:#5cf2ff}
+#g div.bad{color:#ff7b7b}
+#g div.sel{background:#1f4a70}
+#g div.same{background:#163a58}
+#g div.c3{border-right:3px solid #5cf2ff66}#g div.r3{border-bottom:3px solid #5cf2ff66}
+#pad{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;width:min(92vw,560px)}
+#pad .bt{height:58px;font-size:24px}
+</style></head><body>
+<h1>🔢 Sudoku</h1>
+<div class="row"><button class="bt" data-l="1">Fácil</button><button class="bt" data-l="2">Médio</button><button class="bt" data-l="3">Difícil</button><span class="muted" id="t"></span></div>
+<div id="g"></div>
+<div id="pad"></div>
+<div class="msg" id="m"></div>
+<script>
+const $=id=>document.getElementById(id);let S=null,sel=-1;
+const ok=(b,i,v)=>{const r=Math.floor(i/9),c=i%9;for(let k=0;k<9;k++){if(b[r*9+k]===v&&r*9+k!==i)return false;if(b[k*9+c]===v&&k*9+c!==i)return false;}const br=r-r%3,bc=c-c%3;for(let y=0;y<3;y++)for(let x=0;x<3;x++){const j=(br+y)*9+bc+x;if(b[j]===v&&j!==i)return false;}return true;};
+const shuf=a=>{for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a;};
+const fill=b=>{const i=b.indexOf(0);if(i<0)return true;for(const v of shuf([1,2,3,4,5,6,7,8,9])){if(ok(b,i,v)){b[i]=v;if(fill(b))return true;b[i]=0;}}return false;};
+const count=(b,lim)=>{const i=b.indexOf(0);if(i<0)return 1;let n=0;for(let v=1;v<=9&&n<lim;v++){if(ok(b,i,v)){b[i]=v;n+=count(b,lim-n);b[i]=0;}}return n;};
+function gen(l){const sol=Array(81).fill(0);fill(sol);const p=sol.slice();const target={1:38,2:46,3:53}[l];let rem=0;for(const i of shuf([...Array(81).keys()])){if(rem>=target)break;const v=p[i];p[i]=0;if(count(p.slice(),2)!==1)p[i]=v;else rem++;}return{sol,puz:p,cur:p.slice(),l,t0:Date.now()};}
+const save=()=>{try{localStorage.setItem("ck_sudoku",JSON.stringify(S));}catch(e){}};
+function draw(){const g=$("g");g.innerHTML="";const sv=sel>=0?S.cur[sel]:0;S.cur.forEach((v,i)=>{const d=document.createElement("div");const r=Math.floor(i/9),c=i%9;if(c===2||c===5)d.classList.add("c3");if(r===2||r===5)d.classList.add("r3");if(S.puz[i])d.classList.add("fx");else if(v){d.classList.add("us");if(!ok(S.cur,i,v))d.classList.add("bad");}if(i===sel)d.classList.add("sel");else if(sv&&v===sv)d.classList.add("same");d.textContent=v||"";d.onclick=()=>{sel=i;draw();};g.appendChild(d);});
+ if(S.cur.every((v,i)=>v===S.sol[i])){$("m").textContent="🎉 Resolvido em "+Math.round((Date.now()-S.t0)/60000)+" min!";}else $("m").textContent="";}
+function put(v){if(sel<0||S.puz[sel])return;S.cur[sel]=v;save();draw();}
+$("pad").innerHTML=[1,2,3,4,5,6,7,8,9].map(n=>'<button class="bt" data-n="'+n+'">'+n+'</button>').join("")+'<button class="bt" data-n="0">⌫</button>';
+$("pad").onclick=e=>{const b=e.target.closest("[data-n]");if(b)put(+b.dataset.n);};
+document.querySelectorAll("[data-l]").forEach(b=>b.onclick=()=>{$("m").textContent="A criar…";setTimeout(()=>{S=gen(+b.dataset.l);sel=-1;save();draw();},30);});
+document.addEventListener("keydown",e=>{if(/^[1-9]$/.test(e.key))put(+e.key);else if(e.key==="Backspace"||e.key==="0")put(0);else if(sel>=0){const m={ArrowLeft:-1,ArrowRight:1,ArrowUp:-9,ArrowDown:9}[e.key];if(m){sel=(sel+m+81)%81;draw();}}});
+try{S=JSON.parse(localStorage.getItem("ck_sudoku"));}catch(e){}if(!S||!S.cur)S=gen(1);draw();
+setInterval(()=>{$("t").textContent="⏱ "+Math.floor((Date.now()-S.t0)/60000)+" min";},5000);
+</script></body></html>

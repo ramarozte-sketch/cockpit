@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>PSP · Cockpit</title>
+<!-- o núcleo PPSSPP precisa de threads → «cross-origin isolation» posta por service worker (o GitHub Pages não deixa pôr cabeçalhos) -->
+<script src="coi-serviceworker.js"></script>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:#000;color:#e8f4ff;font:16px/1.35 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;overflow:hidden}
+#bar{position:fixed;left:0;right:0;top:0;height:54px;display:flex;align-items:center;gap:8px;padding:0 10px;background:#0b1626;z-index:5}
+#bar b{flex:1;font-size:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bt{height:40px;padding:0 14px;border-radius:10px;border:1px solid #5cf2ff55;background:#12233a;color:#e8f4ff;font:inherit;font-weight:600;cursor:pointer}
+#game{position:fixed;left:0;right:0;top:54px;bottom:0}
+#home{position:fixed;inset:54px 0 0 0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:20px;text-align:center;background:radial-gradient(circle at 50% 30%,#132a44,#000 70%);z-index:4}
+#home h1{margin:0;font-size:26px}#home p{margin:0;max-width:640px;color:#b8c8da}
+.row{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
+.big{height:56px;padding:0 26px;font-size:18px;border-radius:14px}
+#msg{min-height:1.4em;color:#ffd27a;max-width:720px}
+#rec{display:flex;flex-direction:column;gap:6px;max-width:640px;width:100%}#rec .bt{text-align:left}
+</style>
+</head>
+<body>
+<div id="bar"><button class="bt" id="back">⟵ Cockpit</button><b id="ttl">PSP</b></div>
+<div id="game"></div>
+<div id="home">
+  <h1>🎮 PSP</h1>
+  <p>Emulador <b>PPSSPP</b> (EmulatorJS), experimental. Usa só jogos teus: link direto (.iso, .cso, .pbp, .chd) ou ficheiro deste aparelho. O jogo é descarregado inteiro antes de começar, por isso prefere .cso (mais pequeno).</p>
+  <div class="row"><button class="bt big" id="go" hidden>▶ Jogar</button><button class="bt big" id="link">🔗 Link do jogo</button><label class="bt big" style="display:inline-flex;align-items:center">📁 Ficheiro<input type="file" id="file" accept=".iso,.cso,.pbp,.chd,.elf,.prx" hidden></label></div>
+  <div id="msg"></div><div id="rec"></div>
+  <p style="font-size:13px;color:#7f93a8">Os jogos de PSP são pesados para o computador do carro e podem correr lentos.</p>
+</div>
+<script>
+const $ = id => document.getElementById(id), qs = new URLSearchParams(location.search), msg = t => $("msg").textContent = t || "";
+const back = qs.get("back") || "";
+$("back").onclick = () => { if(back) location.href = back; else if(history.length > 1) history.back(); else location.href = "https://cockpit.page.gd/"; };
+const LSG = (k, d) => { try{ const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; }catch(e){ return d; } };
+const LSS = (k, v) => { try{ localStorage.setItem(k, JSON.stringify(v)); }catch(e){} };
+if(!window.crossOriginIsolated) msg(window.isSecureContext ? "A preparar o emulador… (se esta mensagem ficar, recarrega a página)" : "Esta página tem de abrir por https.");
+let started = false;
+function start(url, name){
+  if(started) return;
+  if(!window.crossOriginIsolated || typeof SharedArrayBuffer !== "function"){ msg("O browser não ativou as threads necessárias ao emulador de PSP. Recarrega a página."); return; }
+  started = true; $("home").style.display = "none"; $("ttl").textContent = name || "PSP"; document.title = (name || "PSP") + " · Cockpit";
+  window.EJS_player = "#game"; window.EJS_core = "psp"; window.EJS_threads = true; window.EJS_gameUrl = url; window.EJS_gameName = name || "PSP";
+  window.EJS_pathtodata = new URL("../data/", location.href).href; window.EJS_language = "pt-BR"; window.EJS_startOnLoaded = true; window.EJS_color = "#5cf2ff";
+  window.EJS_onGameStart = () => { try{ document.querySelector("#game canvas") && document.querySelector("#game canvas").focus(); }catch(e){} };
+  const s = document.createElement("script"); s.src = window.EJS_pathtodata + "loader.js"; s.onerror = () => { msg("Não consegui carregar o emulador."); }; document.body.appendChild(s);
+}
+const recPaint = () => { const l = LSG("psprec", []); $("rec").innerHTML = l.length ? '<small style="color:#7f93a8">Jogos recentes</small>' + l.map((x, i) => '<button class="bt" data-i="' + i + '">▶ ' + String(x.n).replace(/[<&]/g, "") + '</button>').join("") : ""; $("rec").querySelectorAll("[data-i]").forEach(b => b.onclick = () => { const x = l[+b.dataset.i]; start(x.u, x.n); }); };
+const recAdd = (u, n) => { const l = LSG("psprec", []).filter(x => x.u !== u); l.unshift({u, n}); LSS("psprec", l.slice(0, 8)); };
+const nm = u => decodeURIComponent(String(u).split("?")[0].split("/").pop() || "PSP").replace(/\.(iso|cso|pbp|chd)$/i, "");
+$("link").onclick = () => { const u = prompt("Link direto para o jogo de PSP (.iso, .cso, .pbp)"); if(u && /^https?:\/\//i.test(u.trim())){ recAdd(u.trim(), nm(u.trim())); start(u.trim(), nm(u.trim())); } };
+$("file").onchange = e => { const f = e.target.files && e.target.files[0]; if(f) start(URL.createObjectURL(f), f.name.replace(/\.[^.]+$/, "")); };
+const qU = qs.get("u"); if(qU){ $("go").hidden = false; $("go").textContent = "▶ Jogar " + (qs.get("n") || nm(qU)); $("go").onclick = () => { recAdd(qU, qs.get("n") || nm(qU)); start(qU, qs.get("n") || nm(qU)); }; }
+recPaint();
+</script>
+</body>
+</html>
