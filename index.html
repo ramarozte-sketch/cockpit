@@ -3638,7 +3638,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v653";
+const APP_VERSION = "v654";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -7726,6 +7726,7 @@ async function ytPlayPhone(v){
   const url = b + (j.hls || j.mp4);
   try{ LZ.log("youtube: a tocar pelo telemóvel", {id:v.id, altura:j.height, direto:j.live, hls:!!j.hls}); }catch(x){}
   $("ytFrame").innerHTML = "";
+  try{ window.__chanSr = [null, null]; for(const k of [0, 1]){ const vv = $("vid" + k); if(vv) vv._chanSr = 0; } if(window.__amp) window.__amp.chanSr = 0; }catch(e){}
   const c = {name:j.title || v.title || "YouTube", url, kind:j.live ? "live" : "movie", logo:j.thumb || v.thumb || "", group:"YouTube", free:true, yt:true, id:"yt:" + v.id};
   try{ show("tv"); }catch(e){}
   setTimeout(() => { try{ playChannel(c); }catch(e){ toast("Não consegui abrir o vídeo: " + e.message, true); } }, 150);
@@ -17883,6 +17884,9 @@ body.ahStuck #v-tvinicio .ahFsHint{display:none}
                 DBG.sample[slot] = {n:a2.n, at:a2.at, name:a2.ch.name, u8:d instanceof ArrayBuffer ? new Uint8Array(d.slice(0)) : new Uint8Array(d.buffer.slice(d.byteOffset, d.byteOffset + d.byteLength))}; try{ const k = DBG.sample[slot]; DBG.keep = DBG.keep.filter(x => x.name !== k.name); DBG.keep.push(k); while(DBG.keep.length > 3) DBG.keep.shift(); }catch(e){} ev(slot, "amostra guardada", {kB:Math.round(d.byteLength / 1024)});
                 /* v250: taxa real do som (cabeçalhos ADTS) e do contexto da amplificação: para perceber som «em câmara lenta» (Sport TV 1, 44,1 kHz) */
                 try{ const u = DBG.sample[slot].u8, R = [96000,88200,64000,48000,44100,32000,24000,22050,16000,12000,11025,8000,7350], cnt = {}; let hits = 0;
+                  /* v654: pedaços fMP4 (YouTube pelo telemóvel) não têm cabeçalhos ADTS: bytes ao acaso pareciam «7350 Hz» e a amplificação abria um contexto de som a 7350 Hz (som abafado e fraco) */
+                  const box4 = u.length > 8 ? String.fromCharCode(u[4], u[5], u[6], u[7]) : "";
+                  if(/^(ftyp|moof|styp|sidx|mdat|moov)$/.test(box4)) throw 0;
                   for(let i = 0; i < u.length - 4 && hits < 40; i++){ if(u[i] === 0xFF && (u[i + 1] & 0xF6) === 0xF0){ const si = (u[i + 2] >> 2) & 15, ch = ((u[i + 2] & 1) << 2) | (u[i + 3] >> 6), pr = u[i + 2] >> 6; if(si < 13 && ch > 0 && ch < 8){ const k = R[si] + "|" + ch + "|" + pr; cnt[k] = (cnt[k] || 0) + 1; hits++; } } }
                   const best = Object.entries(cnt).sort((a, b) => b[1] - a[1])[0];
                   if(best){ const [hz, ch, pr] = best[0].split("|"); const A = window.__amp, vv = document.getElementById("vid" + slot);
@@ -19137,7 +19141,8 @@ window.__sa = {
       set(); }catch(e){} }, 1000);
     return mg; };
   /* v282: sampleRate do contexto = taxa do canal (evita som lento/grave em canais a 44,1 kHz no Tesla) */
-  const chanSrOf = el => { try{ if(el && el._chanSr) return +el._chanSr; const id = el && el.id; const slot = id === "vid1" ? 1 : id === "vid0" ? 0 : -1; if(slot >= 0 && window.__chanSr && window.__chanSr[slot]) return +window.__chanSr[slot]; if(A.chanSr) return +A.chanSr; }catch(e){} return 0; };
+  const chanSrOf = el => { const r0 = chanSrOf0(el); return r0 >= 22050 ? r0 : 0; };   /* v654: taxas abaixo de 22 kHz são leituras erradas (ex.: 7350 Hz em fMP4) */
+  const chanSrOf0 = el => { try{ if(el && el._chanSr) return +el._chanSr; const id = el && el.id; const slot = id === "vid1" ? 1 : id === "vid0" ? 0 : -1; if(slot >= 0 && window.__chanSr && window.__chanSr[slot]) return +window.__chanSr[slot]; if(A.chanSr) return +A.chanSr; }catch(e){} return 0; };
   const ctx = (wantSr) => {
     const AC = window.AudioContext || window.webkitAudioContext; if(!AC) return null;
     const sr = wantSr && wantSr > 0 ? wantSr : 0;
