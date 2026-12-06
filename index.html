@@ -1351,6 +1351,7 @@ body.layout-atv .rail{display:none}
         <div class="ytplayer" id="ytPlayerBox" hidden>
           <div class="ytframe" id="ytFrame"></div>
           <div class="row"><b id="ytNow" style="flex:1;min-width:0"></b>
+            <button class="btn" id="ytCk" title="Toca o vídeo no leitor do Cockpit (imagem desenhada por software, funciona em andamento)">🚗 Leitor do Cockpit</button>
             <button class="btn" id="ytFav">☆ Favorito</button>
             <a class="btn" id="ytOpen" target="_blank" rel="noopener" style="text-decoration:none;display:inline-flex;align-items:center">Abrir no YouTube</a>
             <button class="btn" id="ytClose">Fechar</button></div>
@@ -3634,7 +3635,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v641";
+const APP_VERSION = "v642";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -7647,7 +7648,37 @@ function ytSearchOrOpen(q){
   }
   setTimeout(()=>$("ytPanel").scrollIntoView({behavior:"smooth"}), 50);
 }
+/* v642: YouTube em andamento — o Worker (rota /yt) vai buscar o vídeo ao YouTube e entrega uma lista HLS;
+   o Cockpit toca-a no leitor da TV, que em andamento desenha a imagem por software (o leitor normal do Tesla congela) */
+function ytPassengerOk(){
+  try{ if(Date.now() - (+LS.get("ytPassAt", 0) || 0) < 12 * 3600e3) return true; }catch(e){}
+  const ok = confirm("YouTube em andamento\n\nEste vídeo continua com o carro em movimento. Confirmo que é para o passageiro: o condutor não deve ver nem mexer no vídeo enquanto conduz.\n\nContinuar?");
+  if(ok) LS.set("ytPassAt", Date.now()); return ok;
+}
+async function ytPlayCk(v){
+  if(!v || !v.id) return false;
+  if(!cfg.proxy){ toast("Para o YouTube no leitor do Cockpit é preciso o Worker da Cloudflare (Definições › Proxy).", true); return false; }
+  if(!ytPassengerOk()) return false;
+  toast("A preparar o vídeo do YouTube…");
+  let j = null;
+  try{
+    const r = await fetch(cfg.proxy.replace(/\/+$/, "") + "/yt?" + (cfg.pkey ? "k=" + encodeURIComponent(cfg.pkey) + "&" : "") + "id=" + encodeURIComponent(v.id), {cache:"no-store"});
+    const t = await r.text();
+    try{ j = JSON.parse(t); }catch(e){ throw new Error(/proxy a funcionar/i.test(t) ? "o teu Worker ainda é a versão antiga — atualiza-o com o ficheiro novo (cockpit-proxy v2)" : t.slice(0, 140)); }
+  }catch(e){ toast("YouTube no leitor do Cockpit: " + (e && e.message || e), true); try{ LZ.log("youtube: falhou", {erro:String(e && e.message || e).slice(0, 160)}); }catch(x){} return false; }
+  if(!j.ok){ const m = (j.tried || []).map(x => x.client + ": " + (x.motivo || x.status || x.erro || "?")).join(" · "); toast("O YouTube recusou o pedido do Worker. " + m, true); try{ LZ.log("youtube: recusado", {id:v.id, tentativas:j.tried}); }catch(x){} return false; }
+  let url = j.hls || j.mp4; if(j.hls && !/\.m3u8$/i.test(url)) url += "&_=.m3u8";
+  try{ LZ.log("youtube: a tocar no leitor do Cockpit", {id:v.id, cliente:j.client, hls:!!j.hls, mp4h:j.mp4h, segundos:j.seconds, direto:j.live}); }catch(x){}
+  $("ytFrame").innerHTML = "";
+  const c = {name:j.title || v.title || "YouTube", url, kind:j.live ? "live" : "movie", logo:j.thumb || v.thumb || "", group:"YouTube", free:true, yt:true, id:"yt:" + v.id};
+  try{ show("tv"); }catch(e){}
+  setTimeout(() => { try{ playChannel(c); }catch(e){ toast("Não consegui abrir o vídeo: " + e.message, true); } }, 150);
+  return true;
+}
+$("ytCk").onclick = () => { if(ytCurrent) ytPlayCk(ytCurrent); };
 function ytPlay(v){
+  /* em andamento (e com o Worker configurado), vai logo para o leitor do Cockpit; se falhar, fica o leitor do YouTube */
+  try{ if(drivingEff() && cfg.proxy && LS.get("ytDriveAuto", true) !== false && !v.__iframe){ ytCurrent = v; ytPlayCk(v).then(ok => { if(!ok) ytPlay(Object.assign({}, v, {__iframe:true})); }); return; } }catch(e){}
   ytCurrent = v; $("ytPlayerBox").hidden = false;
   $("ytFrame").innerHTML = `<iframe src="https://www.youtube-nocookie.com/embed/${encodeURIComponent(v.id)}?autoplay=1&playsinline=1&rel=0" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen title="${esc(v.title)}"></iframe>`;
   $("ytNow").textContent = v.title; $("ytOpen").href = fsWrap("https://www.youtube.com/watch?v="+encodeURIComponent(v.id));
