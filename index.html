@@ -1262,7 +1262,7 @@ body.layout-atv .rail{display:none}
             <button class="btn" id="chAspect" data-testid="tv-aspect" aria-label="Formato da imagem">▭ Ajustar</button><button class="btn" id="chNext" data-testid="tv-next" aria-label="Canal seguinte">Seguinte ▶</button>
           </div>
           <div class="cinebar" id="cinebar2">
-            <button class="btn" id="tsBack" aria-label="Recuar 10 segundos">⏪ 10 s</button><button class="btn" id="tsPlay" aria-label="Pausa">⏯ Pausa</button><button class="btn" id="tsFwd" aria-label="Avançar 30 segundos">30 s ⏩</button><button class="btn" id="tsLive" aria-label="Voltar ao direto">⏭ Direto</button><button class="btn" id="chInfo" aria-pressed="false">📊 Info</button>
+            <button class="btn" id="tsBack" aria-label="Recuar 10 segundos">⏪ 10 s</button><button class="btn" id="tsPlay" aria-label="Pausa">⏯ Pausa</button><button class="btn" id="tsFwd" aria-label="Avançar 30 segundos">30 s ⏩</button><button class="btn" id="tsLive" aria-label="Voltar ao direto">⏭ Direto</button><button class="btn" id="ytOpts" hidden aria-label="Qualidade, áudio e posição do vídeo do YouTube">⚙ YouTube</button><button class="btn" id="chInfo" aria-pressed="false">📊 Info</button>
           </div>
           <pre id="vStats" hidden></pre>
           <div class="row"><span class="muted small">Próximo canal vai para:</span>
@@ -2259,6 +2259,16 @@ body.layout-atv .rail{display:none}
       <div class="gdsched" id="gdSched"></div>
     </div>
   </div>
+</div></div>
+<div class="trkdlg" id="ytDlg" hidden style="z-index:99990"><div class="panel trkbox" role="dialog" aria-label="Vídeo do YouTube">
+  <div class="row"><h2 style="margin:0">⚙ YouTube</h2><span class="spacer"></span><button class="btn" id="ytDlgClose">Fechar</button></div>
+  <div class="small muted" id="ytDlgName"></div>
+  <h3>Qualidade</h3><div class="trklist" id="ytDlgQ"></div>
+  <p class="small muted" style="margin:4px 0 0">Em andamento, 480p é o mais seguro: cabe no envio de dados do telemóvel e na descodificação do Tesla.</p>
+  <h3>Áudio</h3><div class="trklist" id="ytDlgA"></div>
+  <h3>Posição</h3>
+  <div class="row" style="gap:10px;align-items:center"><input type="range" id="ytDlgPos" min="0" max="100" step="1" style="flex:1;min-height:40px"><b id="ytDlgPosT" style="min-width:110px;text-align:right">0:00</b></div>
+  <div class="trklist"><button class="btn" id="ytDlgStart">⏮ Início</button><button class="btn" id="ytDlgB60">−1 min</button><button class="btn" id="ytDlgF60">+1 min</button><button class="btn primary" id="ytDlgGo">Ir para esta posição</button></div>
 </div></div>
 <div class="trkdlg" id="trkDlg" hidden><div class="panel trkbox" role="dialog" aria-label="Áudio e legendas">
   <div class="row"><h2 style="margin:0" id="trkTitle">Áudio e legendas</h2><span class="spacer"></span><button class="btn" id="trkClose">Fechar</button></div>
@@ -3638,7 +3648,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v655";
+const APP_VERSION = "v656";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -7716,24 +7726,62 @@ async function ytPhoneBase(force){
   try{ LZ.log("youtube: telemóvel não encontrado", why); }catch(e){}
   YTP.why = why; YTP.base = null; return null;
 }
-async function ytPlayPhone(v){
+/* v656: qualidade, faixa de áudio e posição escolhidas no Cockpit (menu «⚙ YouTube»); continua cada vídeo onde ficou */
+const ytFmtT = x => { x = Math.max(0, Math.round(x || 0)); const h = Math.floor(x / 3600), m = Math.floor(x % 3600 / 60), sc = x % 60; return (h ? h + ":" + String(m).padStart(2, "0") : m) + ":" + String(sc).padStart(2, "0"); };
+const ytPos = { all(){ return LS.get("ytPos", {}) || {}; }, get(id){ const e = ytPos.all()[id]; return e && e.p > 30 && (!e.d || e.p < e.d - 30) ? Math.max(0, e.p - 3) : 0; },
+  save(id, p, d, name){ if(!id || !(p >= 0)) return; const a = ytPos.all(); if(d && p > d - 20) delete a[id]; else if(p > 20) a[id] = {p:Math.round(p), d:Math.round(d || 0), t:Date.now(), n:String(name || "").slice(0, 80)}; else return;
+    Object.keys(a).sort((x, y) => a[y].t - a[x].t).slice(60).forEach(k => delete a[k]); LS.set("ytPos", a); } };
+async function ytPlayPhone(v, opt){
+  opt = opt || {};
   const b = await ytPhoneBase(); if(!b) return false;
-  const K = ytPhoneKeys();
+  const K = ytPhoneKeys(), h = +(opt.h || LS.get("ytQ", 480)) || 480, a = opt.a != null ? opt.a : String(LS.get("ytAud", "") || "");
   let j;
-  try{ const r = await ytFetchT(b + "/t/" + K.tok + "/yt?id=" + encodeURIComponent(v.id), 30000); j = await r.json(); }
+  try{ const r = await ytFetchT(b + "/t/" + K.tok + "/yt?id=" + encodeURIComponent(v.id) + "&h=" + h + "&a=" + encodeURIComponent(a), 30000); j = await r.json(); }
   catch(e){ YTP.base = null; try{ LZ.log("youtube: telemóvel não respondeu", {erro:String(e && e.message || e).slice(0, 120)}); }catch(x){} return false; }
   if(!j || !j.ok || !(j.hls || j.mp4)){ toast("O telemóvel não conseguiu abrir o vídeo: " + ((j && (j.motivo || j.status)) || "?"), true); try{ LZ.log("youtube: telemóvel recusado", {id:v.id, status:j && j.status, motivo:j && j.motivo}); }catch(x){} return "fail"; }
   const url = b + (j.hls || j.mp4);
-  try{ LZ.log("youtube: a tocar pelo telemóvel", {id:v.id, altura:j.height, direto:j.live, hls:!!j.hls}); }catch(x){}
+  try{ LZ.log("youtube: a tocar pelo telemóvel", {id:v.id, altura:j.height, pedida:h, audio:j.audio || "", faixas:(j.audios || []).length, qualidades:j.qualidades, direto:j.live, hls:!!j.hls}); }catch(x){}
   $("ytFrame").innerHTML = "";
   try{ window.__chanSr = [null, null]; for(const k of [0, 1]){ const vv = $("vid" + k); if(vv) vv._chanSr = 0; } if(window.__amp) window.__amp.chanSr = 0; }catch(e){}
-  const c = {name:j.title || v.title || "YouTube", url, kind:j.live ? "live" : "movie", logo:j.thumb || v.thumb || "", group:"YouTube", free:true, yt:true, id:"yt:" + v.id};
+  const start = opt.start != null ? opt.start : (j.live ? 0 : ytPos.get(v.id));
+  const info = {v, id:v.id, h:j.height || h, a:j.audio || a, qualidades:j.qualidades || [], audios:j.audios || [], seconds:j.seconds || 0, live:!!j.live};
+  const c = {name:j.title || v.title || "YouTube", url, kind:j.live ? "live" : "movie", logo:j.thumb || v.thumb || "", group:"YouTube", free:true, yt:true, ytInfo:info, id:"yt:" + v.id};
+  YTP.cur = info;
   try{ show("tv"); }catch(e){}
-  setTimeout(() => { try{ playChannel(c); }catch(e){ toast("Não consegui abrir o vídeo: " + e.message, true); } }, 150);
-  /* v649: junta ao log o registo de pedidos do telemóvel (aos 15 s e aos 40 s) — mostra se o YouTube ou o túnel atrasam os pedaços */
-  for(const ms of [15000, 40000]) setTimeout(async () => { try{ const r = await ytFetchT(b + "/t/" + K.tok + "/ylog", 8000); const a = await r.json(); LZ.log("youtube: registo do telemóvel (" + ms / 1000 + " s)", {linhas:(a || []).slice(-30)}); }catch(e){ try{ LZ.log("youtube: registo do telemóvel sem resposta", {erro:String(e && e.message || e).slice(0, 120)}); }catch(x){} } }, ms);
+  setTimeout(() => { try{ playChannel(c); }catch(e){ toast("Não consegui abrir o vídeo: " + e.message, true); return; }
+    if(start > 2){ const sl = tvTarget, vv = $("vid" + sl); let n = 0;
+      const go = () => { if(++n > 40 || lastPlayed[sl] !== c) return; try{ if(vv.readyState >= 1 && isFinite(vv.duration) && vv.duration > start){ if(Math.abs(vv.currentTime - start) > 4) vv.currentTime = start; if(n > 6 && Math.abs(vv.currentTime - start) < 4) return; } }catch(e){} setTimeout(go, 500); };
+      setTimeout(go, 600); if(opt.start == null) toast("A continuar em " + ytFmtT(start) + " (⚙ YouTube › Posição para mudar)"); } }, 150);
+  for(const ms of [15000, 40000]) setTimeout(async () => { try{ const r = await ytFetchT(b + "/t/" + K.tok + "/ylog", 8000); const a2 = await r.json(); LZ.log("youtube: registo do telemóvel (" + ms / 1000 + " s)", {linhas:(a2 || []).slice(-30)}); }catch(e){ try{ LZ.log("youtube: registo do telemóvel sem resposta", {erro:String(e && e.message || e).slice(0, 120)}); }catch(x){} } }, ms);
   return true;
 }
+/* guarda a posição dos vídeos do YouTube; mostra o botão «⚙ YouTube» quando o canal atual é um vídeo do YouTube */
+setInterval(() => { try{ const c = lastPlayed[tvTarget], vv = $("vid" + tvTarget), yt = !!(c && c.yt && c.ytInfo);
+  const btn = $("ytOpts"); if(btn) btn.hidden = !yt;
+  if(yt && vv && !vv.paused && !c.ytInfo.live) ytPos.save(c.ytInfo.id, vv.currentTime, vv.duration || c.ytInfo.seconds, c.name); }catch(e){} }, 3000);
+function ytDlgRender(){
+  const c = lastPlayed[tvTarget], I = c && c.ytInfo; if(!I) return;
+  const vv = $("vid" + tvTarget), dur = isFinite(vv.duration) && vv.duration > 0 ? vv.duration : I.seconds;
+  $("ytDlgName").textContent = c.name;
+  const qs = (I.qualidades && I.qualidades.length ? I.qualidades : [I.h]).filter(x => x >= 144 && x <= 1080);
+  $("ytDlgQ").innerHTML = qs.map(x => `<button class="btn" data-q="${x}" aria-pressed="${x === I.h}">${x}p${x > 480 ? " ⚠" : ""}</button>`).join("");
+  $("ytDlgA").innerHTML = I.audios && I.audios.length > 1 ? I.audios.map(x => `<button class="btn" data-a="${esc(x.id)}" aria-pressed="${x.id === I.a}">${esc(x.nome || x.id || "Original")}${x.def && !/original/i.test(x.nome || "") ? " · original" : ""}</button>`).join("") : '<span class="small muted">Este vídeo só tem uma faixa de áudio.</span>';
+  const pr = $("ytDlgPos"); pr.max = String(Math.max(1, Math.floor(dur || 1))); pr.value = String(Math.floor(vv.currentTime || 0)); pr.disabled = !!I.live;
+  $("ytDlgPosT").textContent = ytFmtT(+pr.value) + " / " + ytFmtT(dur);
+  const reopen = (o) => { const cur = isFinite(vv.currentTime) ? vv.currentTime : 0; $("ytDlg").hidden = true; toast("A mudar…"); ytPlayPhone(I.v, Object.assign({h:I.h, a:I.a, start:cur}, o)).then(r => { if(r !== true) toast("Não consegui mudar o vídeo.", true); }); };
+  $("ytDlgQ").querySelectorAll("[data-q]").forEach(bt => bt.onclick = () => { const q = +bt.dataset.q; if(q === I.h) return; LS.set("ytQ", q); reopen({h:q}); });
+  $("ytDlgA").querySelectorAll("[data-a]").forEach(bt => bt.onclick = () => { const a = bt.dataset.a; if(a === I.a) return; LS.set("ytAud", a); reopen({a}); });
+}
+$("ytOpts").onclick = () => { ytDlgRender(); $("ytDlg").hidden = false; };
+$("ytDlgClose").onclick = () => { $("ytDlg").hidden = true; };
+$("ytDlg").onclick = e => { if(e.target === $("ytDlg")) $("ytDlg").hidden = true; };
+{ const pr = () => $("ytDlgPos"), lab = () => { const vv = $("vid" + tvTarget), I = (lastPlayed[tvTarget] || {}).ytInfo || {}; const dur = isFinite(vv.duration) && vv.duration > 0 ? vv.duration : I.seconds; $("ytDlgPosT").textContent = ytFmtT(+pr().value) + " / " + ytFmtT(dur); };
+  $("ytDlgPos").oninput = lab;
+  const seek = t => { const vv = $("vid" + tvTarget); try{ vv.currentTime = Math.max(0, t); toast("Posição: " + ytFmtT(t)); }catch(e){ toast("Não deu para mudar a posição.", true); } };
+  $("ytDlgGo").onclick = () => { seek(+pr().value); $("ytDlg").hidden = true; };
+  $("ytDlgStart").onclick = () => { pr().value = "0"; lab(); seek(0); };
+  $("ytDlgB60").onclick = () => { pr().value = String(Math.max(0, +pr().value - 60)); lab(); };
+  $("ytDlgF60").onclick = () => { pr().value = String(Math.min(+pr().max, +pr().value + 60)); lab(); }; }
 async function ytPlayCk(v){
   if(!v || !v.id) return false;
   if(!cfg.proxy){ toast("Para o YouTube no leitor do Cockpit é preciso o Worker da Cloudflare (Definições › Proxy) e a app Cockpit Cast no telemóvel.", true); return false; }
