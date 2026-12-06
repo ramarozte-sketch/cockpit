@@ -1411,6 +1411,9 @@ body.layout-atv .rail{display:none}
         <button class="apptile" data-app="saver">
           <span class="appicon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 16l3-6h12l3 6z"/><circle cx="7.5" cy="17.5" r="1.5"/><circle cx="16.5" cy="17.5" r="1.5"/></svg></span>
           <b>Protetor</b><span>Modelo 3D do carro em rotação</span></button>
+        <button class="apptile" data-app="amb">
+          <span class="appicon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3c1 3 4 4.5 4 8.5a4 4 0 0 1-8 0c0-2 1-3 1.5-4 .5 1.5 1.5 2 2 2 0-2-.5-4 .5-6.5z"/><path d="M4 21h16M6 18l3-1.5M18 18l-3-1.5"/></svg></span>
+          <b>Ambiente</b><span>Lareira, chuva, lo-fi ou mar para relaxar ou dormir no carro</span></button>
         <button class="apptile" data-app="dj">
           <span class="appicon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="7" cy="12" r="4"/><circle cx="17" cy="12" r="4"/><circle cx="7" cy="12" r="1"/><circle cx="17" cy="12" r="1"/><path d="M11 6h2M12 6v12"/></svg></span>
           <b>DJ</b><span>Dois decks, mesa de mistura e gravação</span></button>
@@ -3635,7 +3638,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v646";
+const APP_VERSION = "v647";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -9103,6 +9106,7 @@ function dashEnter(){
 }
 function openApp(id){
   if(id === "notes" || id === "mail"){ show(id); return true; }
+  if(id === "amb"){ try{ window.ambOpen(); }catch(e){} return true; }
   /* v591: o criador de música é uma página própria (não está na lista APPS) */
   if(id === "musica"){ location.href = new URL("musica/index.html", location.href).href; return true; }
   const a = APPS[id]; if(!a) return false;
@@ -22171,6 +22175,395 @@ html.nightUi #ambient{filter:brightness(.75)}
     requestAnimationFrame(tick);
   }
   requestAnimationFrame(tick);
+})();
+</script>
+<!-- v647: Modo ambiente (lareira, chuva, lo-fi, mar) — imagens e sons gerados no próprio Cockpit, sem ficheiros nem rede -->
+<style>
+#amb{position:fixed;inset:0;z-index:9300;background:#000;color:#fff;overflow:hidden;touch-action:manipulation;user-select:none}
+#amb[hidden]{display:none}
+#ambCv{position:absolute;inset:0;width:100%;height:100%;display:block}
+#ambDim{position:absolute;inset:0;background:#000;pointer-events:none;opacity:0;transition:opacity .4s}
+#ambClock{position:absolute;left:50%;top:14%;transform:translateX(-50%);text-align:center;pointer-events:none;text-shadow:0 2px 18px rgba(0,0,0,.6);transition:left 2s,top 2s}
+#ambClock b{display:block;font-size:clamp(54px,11vw,150px);font-weight:200;letter-spacing:.02em;line-height:1;opacity:.85}
+#ambClock span{display:block;font-size:clamp(15px,2vw,24px);opacity:.6;margin-top:6px}
+#ambUi{position:absolute;left:0;right:0;bottom:0;padding:14px 16px calc(14px + env(safe-area-inset-bottom));background:linear-gradient(transparent,rgba(0,0,0,.75) 35%);transition:opacity .35s,transform .35s;display:flex;flex-direction:column;gap:12px}
+#amb.idle #ambUi{opacity:0;transform:translateY(20px);pointer-events:none}
+#amb.idle{cursor:none}
+.ambRow{display:flex;gap:10px;flex-wrap:wrap;align-items:center;justify-content:center}
+.ambSc{min-width:120px;min-height:56px;border-radius:16px;border:1px solid rgba(255,255,255,.22);background:rgba(255,255,255,.08);color:#fff;font:600 17px system-ui,sans-serif;padding:8px 16px;cursor:pointer}
+.ambSc[aria-pressed="true"]{background:rgba(255,255,255,.28);border-color:#fff}
+.ambCtl{display:flex;align-items:center;gap:8px;font:15px system-ui,sans-serif;background:rgba(255,255,255,.08);border-radius:14px;padding:8px 12px;min-height:48px}
+.ambCtl input[type=range]{width:150px;height:30px}
+.ambCtl select{font:15px system-ui,sans-serif;min-height:36px;border-radius:10px;background:#222;color:#fff;border:1px solid #555;padding:0 8px}
+.ambBtn{min-height:48px;min-width:48px;border-radius:14px;border:1px solid rgba(255,255,255,.22);background:rgba(255,255,255,.08);color:#fff;font:600 15px system-ui,sans-serif;padding:0 14px;cursor:pointer}
+.ambBtn.on{background:#2f855a;border-color:#68d391}
+#ambX{position:absolute;top:14px;right:14px;width:56px;height:56px;border-radius:50%;font-size:24px;padding:0;transition:opacity .35s}
+#amb.idle #ambX{opacity:0;pointer-events:none}
+#ambMsg{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);font:300 28px system-ui,sans-serif;opacity:0;transition:opacity 2s;pointer-events:none}
+#ambTimeLeft{opacity:.7;font-size:13px}
+</style>
+<div id="amb" hidden aria-label="Modo ambiente">
+  <canvas id="ambCv"></canvas>
+  <div id="ambClock"><b id="ambClkT">--:--</b><span id="ambClkD"></span></div>
+  <div id="ambDim"></div>
+  <div id="ambMsg">Boa noite</div>
+  <button class="ambBtn" id="ambX" type="button" aria-label="Fechar">✕</button>
+  <div id="ambUi">
+    <div class="ambRow" id="ambScenes">
+      <button class="ambSc" data-sc="fire" type="button">🔥 Lareira</button>
+      <button class="ambSc" data-sc="rain" type="button">🌧️ Chuva</button>
+      <button class="ambSc" data-sc="lofi" type="button">🎧 Lo-fi</button>
+      <button class="ambSc" data-sc="sea" type="button">🌊 Mar</button>
+    </div>
+    <div class="ambRow">
+      <label class="ambCtl">🔊<input type="range" id="ambVol" min="0" max="100" step="1"></label>
+      <label class="ambCtl">🔅<input type="range" id="ambBri" min="20" max="100" step="1" title="Brilho"></label>
+      <label class="ambCtl">⏱️<select id="ambTimer"><option value="0">Sem temporizador</option><option value="15">15 min</option><option value="30">30 min</option><option value="60">1 hora</option><option value="90">1 h 30</option><option value="120">2 horas</option></select><span id="ambTimeLeft"></span></label>
+      <button class="ambBtn" id="ambClk" type="button">🕒 Relógio</button>
+      <button class="ambBtn" id="ambCamp" type="button" title="Liga o Modo Campismo do Tesla (clima ligado com o carro parado)">🏕️ Campismo do carro</button>
+    </div>
+  </div>
+</div>
+<script>
+(function(){
+  "use strict";
+  const $a = id => document.getElementById(id);
+  const root = $a("amb"); if(!root) return;
+  const cv = $a("ambCv"), ctx = cv.getContext("2d", {alpha:false});
+  const DEF = {scene:"fire", vol:60, bri:100, timer:0, clock:true};
+  const S = Object.assign({}, DEF, (typeof LS !== "undefined" && LS.get("amb", null)) || {});
+  const save = () => { try{ LS.set("amb", S); }catch(e){} };
+  let raf = 0, last = 0, W = 0, H = 0, t0 = 0, idleT = 0, timerEnd = 0, timerIv = 0, asleep = false, paused = [];
+
+  /* ------------------------------ som ------------------------------ */
+  const A = {ac:null, master:null, nodes:[], ivs:[], white:null, brown:null};
+  function ac(){
+    if(A.ac) return A.ac;
+    const C = window.AudioContext || window.webkitAudioContext; if(!C) return null;
+    A.ac = new C(); A.master = A.ac.createGain(); A.master.gain.value = 0; A.master.connect(A.ac.destination);
+    const n = A.ac.sampleRate * 3;
+    A.white = A.ac.createBuffer(1, n, A.ac.sampleRate); const w = A.white.getChannelData(0); for(let i = 0; i < n; i++) w[i] = Math.random() * 2 - 1;
+    A.brown = A.ac.createBuffer(1, n, A.ac.sampleRate); const b = A.brown.getChannelData(0); let l = 0; for(let i = 0; i < n; i++){ l = (l + 0.02 * (Math.random() * 2 - 1)) / 1.02; b[i] = l * 3.5; }
+    return A.ac;
+  }
+  const keep = n => (A.nodes.push(n), n);
+  function loop(buf, ...chain){ const s = keep(A.ac.createBufferSource()); s.buffer = buf; s.loop = true; s.loopStart = Math.random(); let p = s; for(const c of chain){ p.connect(c); p = c; } p.connect(A.master); s.start(); return s; }
+  function filt(type, f, q){ const x = keep(A.ac.createBiquadFilter()); x.type = type; x.frequency.value = f; if(q) x.Q.value = q; return x; }
+  function gain(v){ const g = keep(A.ac.createGain()); g.gain.value = v; return g; }
+  /* estalido curto de ruído (lareira, gotas, vinil) */
+  function tick(at, f, q, peak, dur, dest){
+    const s = A.ac.createBufferSource(); s.buffer = A.white; const bp = A.ac.createBiquadFilter(); bp.type = "bandpass"; bp.frequency.value = f; bp.Q.value = q;
+    const g = A.ac.createGain(); g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(peak, at + 0.002); g.gain.exponentialRampToValueAtTime(0.0001, at + dur);
+    s.connect(bp); bp.connect(g); g.connect(dest || A.master); s.start(at, Math.random() * 2, dur + 0.05);
+  }
+  function every(ms, fn){ A.ivs.push(setInterval(() => { try{ if(A.ac && A.ac.state === "running") fn(A.ac.currentTime); }catch(e){} }, ms)); }
+  function stopSound(){
+    for(const i of A.ivs) clearInterval(i); A.ivs = [];
+    for(const n of A.nodes){ try{ n.stop && n.stop(); }catch(e){} try{ n.disconnect(); }catch(e){} } A.nodes = [];
+  }
+  const SND = {
+    fire(){
+      loop(A.brown, filt("lowpass", 520), gain(0.55));
+      loop(A.white, filt("bandpass", 900, 0.6), gain(0.025));
+      every(45, t => { if(Math.random() < 0.38) tick(t + Math.random() * 0.04, 1500 + Math.random() * 4500, 1.5, 0.12 + Math.random() * 0.35, 0.008 + Math.random() * 0.03); });
+      every(700, t => { if(Math.random() < 0.25) tick(t, 300 + Math.random() * 500, 2, 0.5, 0.07); });
+    },
+    rain(){
+      loop(A.white, filt("highpass", 450), filt("lowpass", 7000), gain(0.22));
+      loop(A.brown, filt("lowpass", 1100), gain(0.35));
+      every(60, t => { if(Math.random() < 0.3) tick(t + Math.random() * 0.05, 2500 + Math.random() * 4500, 4, 0.05 + Math.random() * 0.08, 0.02); });
+    },
+    thunder(delay){
+      if(!A.ac) return; const t = A.ac.currentTime + delay, s = A.ac.createBufferSource(); s.buffer = A.brown; const lp = A.ac.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = 160;
+      const g = A.ac.createGain(); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(1.3, t + 0.35); g.gain.exponentialRampToValueAtTime(0.001, t + 5 + Math.random() * 3);
+      s.connect(lp); lp.connect(g); g.connect(A.master); s.start(t, Math.random(), 9);
+    },
+    sea(){
+      const lp = filt("lowpass", 500), g = gain(0.15);
+      loop(A.brown, lp, g);
+      loop(A.white, filt("highpass", 2000), gain(0.012));
+      let next = 0;
+      every(250, t => { if(t < next) return; const up = 2.5 + Math.random() * 1.5, dn = 4 + Math.random() * 2, pk = 0.55 + Math.random() * 0.45;
+        g.gain.cancelScheduledValues(t); g.gain.setValueAtTime(g.gain.value, t); g.gain.linearRampToValueAtTime(pk, t + up); g.gain.linearRampToValueAtTime(0.12, t + up + dn);
+        lp.frequency.cancelScheduledValues(t); lp.frequency.setValueAtTime(lp.frequency.value, t); lp.frequency.linearRampToValueAtTime(900 + pk * 900, t + up); lp.frequency.linearRampToValueAtTime(380, t + up + dn);
+        next = t + up + dn - 0.6; });
+    },
+    /* lo-fi gerado: piano elétrico com acordes de 9.ª, baixo, bateria «boom bap» com swing e ruído de vinil */
+    lofi(){
+      const bus = filt("lowpass", 2200); const bg = gain(0.9); bus.connect(bg); bg.connect(A.master);
+      const lfo = keep(A.ac.createOscillator()); lfo.frequency.value = 0.55; const lfoG = gain(7); lfo.connect(lfoG); lfo.start();
+      loop(A.white, filt("bandpass", 5000, 0.7), gain(0.012));
+      every(70, t => { if(Math.random() < 0.2) tick(t, 2000 + Math.random() * 3000, 1, 0.05 + Math.random() * 0.06, 0.006); });
+      const P = [[62, 65, 69, 72, 76], [55, 59, 65, 69, 74], [60, 64, 67, 71, 74], [57, 60, 64, 67, 71]], R = [38, 43, 36, 45];
+      const PENTA = [69, 72, 74, 76, 79, 81, 84];
+      const bpm = 72, sp = 60 / bpm / 4; let step = 0, nt = A.ac.currentTime + 0.15;
+      const hz = m => 440 * Math.pow(2, (m - 69) / 12);
+      function ep(at, m, dur, v){
+        for(const [type, det, lvl] of [["sine", 0, 1], ["triangle", 4, 0.35]]){
+          const o = A.ac.createOscillator(); o.type = type; o.frequency.value = hz(m); o.detune.value = det; lfoG.connect(o.detune);
+          const g = A.ac.createGain(); g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(v * lvl, at + 0.012); g.gain.exponentialRampToValueAtTime(v * lvl * 0.35, at + 0.6); g.gain.exponentialRampToValueAtTime(0.0001, at + dur);
+          o.connect(g); g.connect(bus); o.start(at); o.stop(at + dur + 0.05); o.onended = () => { try{ lfoG.disconnect(o.detune); }catch(e){} };
+        }
+      }
+      function kick(at){ const o = A.ac.createOscillator(), g = A.ac.createGain(); o.frequency.setValueAtTime(120, at); o.frequency.exponentialRampToValueAtTime(42, at + 0.12); g.gain.setValueAtTime(0.9, at); g.gain.exponentialRampToValueAtTime(0.001, at + 0.35); o.connect(g); g.connect(bus); o.start(at); o.stop(at + 0.4); }
+      function bass(at, m, dur){ const o = A.ac.createOscillator(), g = A.ac.createGain(); o.type = "sine"; o.frequency.value = hz(m); g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(0.32, at + 0.02); g.gain.exponentialRampToValueAtTime(0.001, at + dur); o.connect(g); g.connect(bus); o.start(at); o.stop(at + dur + 0.05); }
+      every(25, () => {
+        while(nt < A.ac.currentTime + 0.2){
+          const s = step % 16, bar = Math.floor(step / 16) % 4, sw = (s % 2) ? sp * 0.28 : 0, at = nt + sw;
+          if(s === 0){ for(const m of P[bar]) ep(at + Math.random() * 0.025, m, sp * 15, 0.055); }
+          if(s === 10 && Math.random() < 0.5){ for(const m of P[bar].slice(1, 4)) ep(at, m, sp * 5, 0.035); }
+          if(s === 0 || s === 7 || s === 10) kick(at);
+          if(s === 4 || s === 12) tick(at, 1800, 0.8, 0.5, 0.18, bus);
+          if(s % 2 === 0) tick(at, 8000, 1.2, s % 4 === 2 ? 0.14 : 0.08, 0.04, bus);
+          if(s === 0) bass(at, R[bar], sp * 7);
+          if(s === 8) bass(at, R[bar] + (Math.random() < 0.5 ? 7 : 0), sp * 6);
+          if((s === 6 || s === 14) && Math.random() < 0.3) ep(at, PENTA[Math.floor(Math.random() * PENTA.length)], sp * 6, 0.04);
+          nt += sp; step++;
+        }
+      });
+    }
+  };
+  function setVol(ramp){
+    if(!A.ac) return; const v = asleep ? 0 : Math.pow(S.vol / 100, 1.6) * 0.9, t = A.ac.currentTime;
+    A.master.gain.cancelScheduledValues(t); A.master.gain.setValueAtTime(A.master.gain.value, t); A.master.gain.linearRampToValueAtTime(v, t + (ramp || 0.6));
+  }
+  function startSound(sc){
+    if(!ac()) return; try{ A.ac.resume(); }catch(e){}
+    const t = A.ac.currentTime; A.master.gain.cancelScheduledValues(t); A.master.gain.setValueAtTime(0, t);
+    stopSound(); try{ SND[sc](); }catch(e){ console.log("ambiente: som", e); }
+    setVol(1.5);
+  }
+
+  /* ------------------------------ imagem ------------------------------ */
+  const rnd = (a, b) => a + Math.random() * (b - a);
+  let G = {};   /* estado da cena atual */
+  function size(){
+    const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+    W = Math.max(320, Math.round(cv.clientWidth * dpr * 0.75)); H = Math.max(200, Math.round(cv.clientHeight * dpr * 0.75));
+    if(W > 1600){ H = Math.round(H * 1600 / W); W = 1600; }
+    cv.width = W; cv.height = H; init(S.scene);
+  }
+  const SCN = {
+    fire: {
+      init(){
+        /* chamas com partículas suaves (sprites de gradiente em modo «lighter»): leve para o processador do Tesla */
+        const sp = c => { const o = document.createElement("canvas"); o.width = o.height = 64; const x = o.getContext("2d"), g = x.createRadialGradient(32, 32, 0, 32, 32, 32); g.addColorStop(0, c[0]); g.addColorStop(0.4, c[1]); g.addColorStop(1, "rgba(0,0,0,0)"); x.fillStyle = g; x.fillRect(0, 0, 64, 64); return o; };
+        G.spr = [sp(["rgba(255,250,210,1)", "rgba(255,210,90,0.6)"]), sp(["rgba(255,190,60,0.9)", "rgba(255,120,20,0.5)"]), sp(["rgba(255,110,20,0.8)", "rgba(200,40,5,0.4)"]), sp(["rgba(170,30,5,0.5)", "rgba(80,10,0,0.25)"])];
+        G.p = []; G.emb = [];
+      },
+      draw(t){
+        const fwid = Math.min(W * 0.55, H * 1.0), cx = W / 2, by = H * 0.86, flick = 0.85 + Math.sin(t * 7.3) * 0.05 + Math.sin(t * 13.1) * 0.04 + Math.random() * 0.05;
+        const bg = ctx.createRadialGradient(cx, by, 10, cx, by - H * 0.1, Math.max(W, H) * 0.8);
+        bg.addColorStop(0, `rgba(150,55,12,${0.9 * flick})`); bg.addColorStop(0.35, "rgba(55,16,5,1)"); bg.addColorStop(1, "#040101");
+        ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
+        ctx.fillStyle = "#170c07"; ctx.fillRect(0, H * 0.9, W, H * 0.1);
+        const base = fwid * 0.16;
+        for(let k = 0; k < 7; k++){ const u = (Math.random() + Math.random() + Math.random()) / 3 - 0.5; G.p.push({x:cx + u * fwid * 0.8, y:by - fwid * 0.04, vx:-u * fwid * 0.15 + rnd(-8, 8), vy:-rnd(fwid * 0.35, fwid * 0.7) * (1 - Math.abs(u)), s:base * rnd(0.7, 1.3) * (1 - Math.abs(u) * 0.8), l:0, L:rnd(0.7, 1.3)}); }
+        ctx.globalCompositeOperation = "lighter";
+        for(const q of G.p){ q.l += 1 / 30; const k = q.l / q.L; q.x += q.vx / 30 + Math.sin(t * 5 + q.y * 0.05) * fwid * 0.002; q.y += q.vy / 30; q.vx *= 0.96;
+          const sz = q.s * (1 - k * 0.75), spr = G.spr[Math.min(3, Math.floor(k * 4))]; ctx.globalAlpha = Math.max(0, (1 - k) * 0.55); ctx.drawImage(spr, q.x - sz, q.y - sz * 1.3, sz * 2, sz * 2.6); }
+        ctx.globalAlpha = 1;
+        G.p = G.p.filter(q => q.l < q.L);
+        /* brasas */
+        const eg = ctx.createRadialGradient(cx, by, 2, cx, by, fwid * 0.45); eg.addColorStop(0, `rgba(255,120,30,${0.55 * flick})`); eg.addColorStop(1, "rgba(255,60,0,0)"); ctx.fillStyle = eg; ctx.fillRect(cx - fwid / 2, by - fwid * 0.2, fwid, fwid * 0.3);
+        ctx.globalCompositeOperation = "source-over";
+        /* troncos à frente das chamas */
+        const r = fwid * 0.05;
+        const lg = (x1, y1, x2, y2) => { ctx.save(); ctx.translate((x1 + x2) / 2, (y1 + y2) / 2); ctx.rotate(Math.atan2(y2 - y1, x2 - x1)); const L = Math.hypot(x2 - x1, y2 - y1);
+          const gr = ctx.createLinearGradient(0, -r, 0, r); gr.addColorStop(0, `rgba(255,${110 + Math.random() * 30},30,${0.75 * flick})`); gr.addColorStop(0.35, "#3a1b0b"); gr.addColorStop(1, "#120702");
+          ctx.fillStyle = gr; ctx.beginPath(); if(ctx.roundRect) ctx.roundRect(-L / 2, -r, L, 2 * r, r); else ctx.rect(-L / 2, -r, L, 2 * r); ctx.fill();
+          ctx.fillStyle = "#5a3418"; ctx.beginPath(); ctx.ellipse(L / 2 - r * 0.2, 0, r * 0.45, r * 0.95, 0, 0, 7); ctx.fill(); ctx.restore(); };
+        lg(cx - fwid * 0.42, by + r * 0.6, cx + fwid * 0.18, by - r * 0.6); lg(cx - fwid * 0.15, by - r * 0.5, cx + fwid * 0.42, by + r * 0.7);
+        if(Math.random() < 0.35) G.emb.push({x:cx + rnd(-fwid * 0.2, fwid * 0.2), y:by - fwid * 0.2, vx:rnd(-15, 15), vy:rnd(-60, -110), l:rnd(1.5, 3.5)});
+        for(const e of G.emb){ e.x += e.vx / 30 + Math.sin(t * 3 + e.l) * 0.5; e.y += e.vy / 30; e.l -= 1 / 30; ctx.fillStyle = `rgba(255,${150 + Math.random() * 80},60,${Math.max(0, e.l / 3)})`; ctx.fillRect(e.x, e.y, 2, 2); }
+        G.emb = G.emb.filter(e => e.l > 0 && e.y > 0);
+        const v = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.3, W / 2, H / 2, Math.max(W, H) * 0.75); v.addColorStop(0, "rgba(0,0,0,0)"); v.addColorStop(1, "rgba(0,0,0,0.55)"); ctx.fillStyle = v; ctx.fillRect(0, 0, W, H);
+      }
+    },
+    rain: {
+      init(){
+        G.drops = []; for(let i = 0; i < Math.round(W * H / 2600); i++) G.drops.push({x:rnd(0, W), y:rnd(0, H), v:rnd(500, 900), l:rnd(10, 26)});
+        G.bok = []; for(let i = 0; i < 46; i++) G.bok.push({x:rnd(0, W), y:rnd(H * 0.35, H * 0.95), r:rnd(6, 28), h:[30, 45, 200, 0, 50][i % 5], p:rnd(0, 6)});
+        G.glass = []; for(let i = 0; i < 38; i++) G.glass.push({x:rnd(0, W), y:rnd(0, H), r:rnd(2, 6), v:rnd(0, 0.4)});
+        G.flash = 0; G.nextBolt = performance.now() / 1000 + rnd(20, 50);
+      },
+      draw(t){
+        const g = ctx.createLinearGradient(0, 0, 0, H); g.addColorStop(0, "#0a0f1c"); g.addColorStop(1, "#141a2a"); ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+        for(const b of G.bok){ const a = 0.18 + 0.1 * Math.sin(t * 0.7 + b.p); const rg = ctx.createRadialGradient(b.x, b.y, 0, b.x, b.y, b.r); rg.addColorStop(0, `hsla(${b.h},90%,65%,${a})`); rg.addColorStop(1, `hsla(${b.h},90%,50%,0)`); ctx.fillStyle = rg; ctx.fillRect(b.x - b.r, b.y - b.r, b.r * 2, b.r * 2); }
+        if(t > G.nextBolt){ G.flash = 1; G.nextBolt = t + rnd(25, 70); SND.thunder(rnd(0.8, 2.5)); }
+        if(G.flash > 0){ ctx.fillStyle = `rgba(200,210,255,${G.flash * 0.5})`; ctx.fillRect(0, 0, W, H); G.flash = Math.max(0, G.flash - (Math.random() < 0.15 ? -0.3 : 0.08)); if(G.flash > 1) G.flash = 0.6; }
+        ctx.strokeStyle = "rgba(170,190,230,0.35)"; ctx.lineWidth = 1; ctx.beginPath();
+        for(const d of G.drops){ d.y += d.v / 30; d.x -= d.v / 300; if(d.y > H){ d.y = -d.l; d.x = rnd(0, W + 60); } ctx.moveTo(d.x, d.y); ctx.lineTo(d.x + d.l * 0.12, d.y - d.l); }
+        ctx.stroke();
+        for(const q of G.glass){ q.y += q.v; if(Math.random() < 0.004) q.v = rnd(0.5, 2.5); q.v *= 0.995; if(q.y > H + 10){ q.y = -10; q.x = rnd(0, W); q.v = 0; }
+          ctx.fillStyle = "rgba(200,215,255,0.12)"; ctx.beginPath(); ctx.arc(q.x, q.y, q.r, 0, 7); ctx.fill(); ctx.fillStyle = "rgba(255,255,255,0.25)"; ctx.fillRect(q.x - q.r * 0.3, q.y - q.r * 0.5, 1.5, 1.5); }
+      }
+    },
+    lofi: {
+      init(){
+        G.stars = []; for(let i = 0; i < 140; i++) G.stars.push({x:rnd(0, W), y:rnd(0, H * 0.55), r:rnd(0.5, 1.6), p:rnd(0, 6)});
+        G.b = []; let x = 0; while(x < W){ const w = rnd(W * 0.04, W * 0.1), h = rnd(H * 0.15, H * 0.5), win = []; for(let yy = H - h + 8; yy < H - 6; yy += 12) for(let xx = x + 5; xx < x + w - 6; xx += 10) win.push({x:xx, y:yy, on:Math.random() < 0.3}); G.b.push({x, w, h, win}); x += w + rnd(0, W * 0.01); }
+        G.cl = []; for(let i = 0; i < 5; i++) G.cl.push({x:rnd(0, W), y:rnd(H * 0.08, H * 0.35), s:rnd(0.6, 1.4), v:rnd(3, 9)});
+      },
+      draw(t){
+        const g = ctx.createLinearGradient(0, 0, 0, H); g.addColorStop(0, "#1b1036"); g.addColorStop(0.55, "#4a2a5e"); g.addColorStop(0.85, "#b0566b"); g.addColorStop(1, "#e08a6a"); ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+        for(const s of G.stars){ ctx.fillStyle = `rgba(255,255,255,${0.35 + 0.35 * Math.sin(t * 1.3 + s.p)})`; ctx.fillRect(s.x, s.y, s.r, s.r); }
+        const mx = W * 0.78, my = H * 0.22, mr = Math.min(W, H) * 0.07; const mg = ctx.createRadialGradient(mx, my, mr * 0.5, mx, my, mr * 3); mg.addColorStop(0, "rgba(255,230,200,0.35)"); mg.addColorStop(1, "rgba(255,230,200,0)"); ctx.fillStyle = mg; ctx.fillRect(mx - mr * 3, my - mr * 3, mr * 6, mr * 6);
+        ctx.fillStyle = "#ffe9d0"; ctx.beginPath(); ctx.arc(mx, my, mr, 0, 7); ctx.fill();
+        for(const c of G.cl){ c.x += c.v / 30; if(c.x > W + 200) c.x = -200; ctx.fillStyle = "rgba(255,200,220,0.08)"; for(let k = 0; k < 4; k++){ ctx.beginPath(); ctx.ellipse(c.x + k * 40 * c.s, c.y + Math.sin(k) * 8, 60 * c.s, 18 * c.s, 0, 0, 7); ctx.fill(); } }
+        for(const b of G.b){ ctx.fillStyle = "#120a1e"; ctx.fillRect(b.x, H - b.h, b.w, b.h);
+          for(const w of b.win){ if(Math.random() < 0.0008) w.on = !w.on; if(w.on){ ctx.fillStyle = "rgba(255,200,120,0.75)"; ctx.fillRect(w.x, w.y, 5, 6); } } }
+        ctx.fillStyle = "rgba(0,0,0,0.04)"; for(let y = (t * 20) % 4; y < H; y += 4) ctx.fillRect(0, y, W, 1);   /* linhas de VHS discretas */
+      }
+    },
+    sea: {
+      init(){ G.stars = []; for(let i = 0; i < 160; i++) G.stars.push({x:rnd(0, W), y:rnd(0, H * 0.5), r:rnd(0.5, 1.5), p:rnd(0, 6)}); },
+      draw(t){
+        const hz = H * 0.55, g = ctx.createLinearGradient(0, 0, 0, hz); g.addColorStop(0, "#020611"); g.addColorStop(1, "#0f2240"); ctx.fillStyle = g; ctx.fillRect(0, 0, W, hz);
+        for(const s of G.stars){ ctx.fillStyle = `rgba(255,255,255,${0.3 + 0.3 * Math.sin(t + s.p)})`; ctx.fillRect(s.x, s.y, s.r, s.r); }
+        const mx = W * 0.3, my = H * 0.2, mr = Math.min(W, H) * 0.06; ctx.fillStyle = "#f4f1e6"; ctx.beginPath(); ctx.arc(mx, my, mr, 0, 7); ctx.fill();
+        const sg = ctx.createLinearGradient(0, hz, 0, H); sg.addColorStop(0, "#0c1b33"); sg.addColorStop(1, "#02060e"); ctx.fillStyle = sg; ctx.fillRect(0, hz, W, H - hz);
+        /* reflexo da lua */
+        for(let y = hz + 2; y < H; y += 3){ const k = (y - hz) / (H - hz), w = mr * (0.6 + k * 3) * (0.6 + 0.4 * Math.sin(t * 2 + y * 0.15)); ctx.fillStyle = `rgba(240,235,210,${0.35 * (1 - k * 0.7)})`; ctx.fillRect(mx - w / 2 + Math.sin(t * 1.5 + y * 0.08) * 6, y, w, 1.5); }
+        for(let i = 0; i < 7; i++){ const k = i / 6, y0 = hz + (H - hz) * (0.15 + k * 0.85); ctx.strokeStyle = `rgba(120,160,210,${0.12 + k * 0.12})`; ctx.lineWidth = 1 + k * 2; ctx.beginPath();
+          for(let x = 0; x <= W; x += 8){ const y = y0 + Math.sin(x * (0.012 - k * 0.006) + t * (0.6 + k * 0.5) + i) * (2 + k * 8); x ? ctx.lineTo(x, y) : ctx.moveTo(x, y); } ctx.stroke(); }
+      }
+    }
+  };
+  function init(sc){ G = {}; try{ SCN[sc].init(); }catch(e){ console.log("ambiente: cena", e); } }
+  function frame(ts){
+    raf = requestAnimationFrame(frame);
+    if(asleep || ts - last < 33) return; last = ts;
+    try{ SCN[S.scene].draw(ts / 1000); }catch(e){}
+  }
+
+  /* ------------------------------ interface ------------------------------ */
+  function clock(){
+    const d = new Date(); $a("ambClkT").textContent = d.toLocaleTimeString("pt-PT", {hour:"2-digit", minute:"2-digit"});
+    $a("ambClkD").textContent = d.toLocaleDateString("pt-PT", {weekday:"long", day:"numeric", month:"long"});
+    const c = $a("ambClock"); c.hidden = !S.clock; if(d.getSeconds() < 2){ c.style.left = (46 + Math.random() * 8) + "%"; c.style.top = (10 + Math.random() * 8) + "%"; }   /* muda de sítio aos poucos (não marca o ecrã) */
+    if(timerEnd){ const ms = timerEnd - Date.now(); $a("ambTimeLeft").textContent = ms > 0 ? Math.ceil(ms / 60000) + " min" : ""; if(ms <= 0) sleep(); } else $a("ambTimeLeft").textContent = "";
+  }
+  function poke(){ root.classList.remove("idle"); clearTimeout(idleT); idleT = setTimeout(() => root.classList.add("idle"), 5000);
+    if(asleep){ asleep = false; $a("ambMsg").style.opacity = 0; $a("ambDim").style.opacity = String(1 - S.bri / 100); setVol(2); } }
+  function sleep(){ timerEnd = 0; S.timer = 0; $a("ambTimer").value = "0"; asleep = true;
+    if(A.ac){ const t = A.ac.currentTime; A.master.gain.cancelScheduledValues(t); A.master.gain.setValueAtTime(A.master.gain.value, t); A.master.gain.linearRampToValueAtTime(0, t + 30); }
+    $a("ambMsg").style.opacity = 0.8; setTimeout(() => { if(asleep){ $a("ambMsg").style.opacity = 0; $a("ambDim").style.opacity = "1"; } }, 6000); }
+  function setTimer(min){ S.timer = +min || 0; timerEnd = S.timer ? Date.now() + S.timer * 60000 : 0; clock(); }
+  function scene(sc){ if(!SCN[sc]) sc = "fire"; S.scene = sc; save(); document.querySelectorAll("#ambScenes .ambSc").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.sc === sc))); init(sc); if(!root.hidden) startSound(sc); }
+
+  window.ambOpen = function(sc){
+    if(sc) S.scene = sc;
+    paused = []; document.querySelectorAll("video,audio").forEach(m => { try{ if(!m.paused){ m.pause(); paused.push(m); } }catch(e){} });
+    root.hidden = false; asleep = false;
+    $a("ambVol").value = S.vol; $a("ambBri").value = S.bri; $a("ambDim").style.opacity = String(1 - S.bri / 100);
+    $a("ambClk").classList.toggle("on", !!S.clock); $a("ambTimer").value = String(S.timer || 0); setTimer(S.timer);
+    size(); scene(S.scene); poke(); clock(); timerIv = setInterval(clock, 1000);
+    cancelAnimationFrame(raf); raf = requestAnimationFrame(frame);
+    try{ if(root.requestFullscreen && !document.fullscreenElement) root.requestFullscreen().catch(() => {}); }catch(e){}
+    try{ navigator.wakeLock && navigator.wakeLock.request("screen").then(l => { window.__ambLock = l; }).catch(() => {}); }catch(e){}
+    try{ LZ.log("ambiente: aberto", {cena:S.scene, temporizador:S.timer}); }catch(e){}
+  };
+  window.ambClose = function(){
+    root.hidden = true; cancelAnimationFrame(raf); clearInterval(timerIv); clearTimeout(idleT); timerEnd = 0;
+    if(A.ac){ const t = A.ac.currentTime; A.master.gain.cancelScheduledValues(t); A.master.gain.setValueAtTime(A.master.gain.value, t); A.master.gain.linearRampToValueAtTime(0, t + 0.4); setTimeout(() => { stopSound(); try{ A.ac.suspend(); }catch(e){} }, 500); }
+    try{ if(document.fullscreenElement === root) document.exitFullscreen(); }catch(e){}
+    try{ window.__ambLock && window.__ambLock.release(); }catch(e){}
+  };
+  root.addEventListener("pointerdown", e => { if(e.target === cv || e.target === root || e.target.id === "ambDim"){ if(asleep || root.classList.contains("idle")) poke(); else { root.classList.add("idle"); clearTimeout(idleT); } } else poke(); });
+  $a("ambX").onclick = e => { e.stopPropagation(); window.ambClose(); };
+  $a("ambScenes").onclick = e => { const b = e.target.closest(".ambSc"); if(b) scene(b.dataset.sc); };
+  $a("ambVol").oninput = e => { S.vol = +e.target.value; setVol(0.2); save(); };
+  $a("ambBri").oninput = e => { S.bri = +e.target.value; $a("ambDim").style.opacity = String(1 - S.bri / 100); save(); };
+  $a("ambTimer").onchange = e => { setTimer(e.target.value); save(); };
+  $a("ambClk").onclick = () => { S.clock = !S.clock; $a("ambClk").classList.toggle("on", S.clock); clock(); save(); };
+  $a("ambCamp").onclick = async () => {
+    const b = $a("ambCamp"), on = !b.classList.contains("on");
+    if(typeof cmd !== "function"){ toast("Para o Modo Campismo é preciso ligar a Tessie nas Definições.", true); return; }
+    b.disabled = true;
+    try{ await cmd("set_climate_keeper_mode", {mode:on ? 3 : 0}); b.classList.toggle("on", on); toast(on ? "Modo Campismo do carro ligado ✓" : "Modo Campismo do carro desligado"); }
+    catch(e){ toast("O carro não aceitou o Modo Campismo (tem de estar em P).", true); }
+    b.disabled = false;
+  };
+  window.addEventListener("resize", () => { if(!root.hidden) size(); });
+  document.addEventListener("keydown", e => { if(!root.hidden && e.key === "Escape") window.ambClose(); });
+
+  /* cartão nas Definições › Aparência */
+  try{
+    const grp = [...document.querySelectorAll("#v-settings h3.setgrp")].find(h => /Apar/.test(h.textContent));
+    const box = grp && grp.nextElementSibling;
+    if(box){
+      const c = document.createElement("div"); c.className = "panel setcard";
+      c.innerHTML = '<h2>Modo ambiente</h2><p class="small muted setsub" style="margin:0">Lareira, chuva, lo-fi ou mar em ecrã inteiro, para quando estás parado ou a dormir no carro. Imagens e sons gerados no Cockpit (sem internet).</p>' +
+        '<label class="f">Cena ao abrir<select id="ambDefSc"><option value="fire">Lareira</option><option value="rain">Chuva</option><option value="lofi">Lo-fi</option><option value="sea">Mar</option></select></label>' +
+        '<label class="f">Temporizador para desligar<select id="ambDefT"><option value="0">Sem temporizador</option><option value="15">15 min</option><option value="30">30 min</option><option value="60">1 hora</option><option value="90">1 h 30</option><option value="120">2 horas</option></select></label>' +
+        '<label class="row"><input type="checkbox" id="ambDefClk"> Mostrar relógio</label>' +
+        '<div class="row"><button class="btn primary" type="button" id="ambOpenBtn">Abrir modo ambiente</button></div>';
+      box.appendChild(c);
+      const sc = c.querySelector("#ambDefSc"), tm = c.querySelector("#ambDefT"), ck = c.querySelector("#ambDefClk");
+      sc.value = S.scene; tm.value = String(S.timer || 0); ck.checked = !!S.clock;
+      sc.onchange = () => { S.scene = sc.value; save(); }; tm.onchange = () => { S.timer = +tm.value; save(); }; ck.onchange = () => { S.clock = ck.checked; save(); };
+      c.querySelector("#ambOpenBtn").onclick = () => window.ambOpen();
+    }
+  }catch(e){}
+})();
+</script>
+<style>
+#setSearch{position:sticky;top:0;z-index:5;display:flex;gap:8px;align-items:center;margin:0 0 10px;padding:6px 0;background:var(--bg,#0b0f17)}
+#setQ{flex:1;min-height:52px;font-size:18px;border-radius:14px;padding:0 16px;border:1px solid var(--line,#333);background:var(--card,#141a24);color:inherit}
+#setQx{min-width:52px;min-height:52px}
+#v-settings.srch .srchHide{display:none !important}
+#v-settings .srchHit{outline:2px solid #f6c445;outline-offset:3px;border-radius:8px;background:rgba(246,196,69,.10)}
+#setNoHit{padding:18px;text-align:center}
+</style>
+<script>
+/* v647: pesquisa nas Definições — mostra só os cartões que têm o que se escreveu (sem acentos, várias palavras) e abre-os */
+(function(){
+  const V = document.getElementById("v-settings"); if(!V) return;
+  const norm = x => String(x || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  const SYN = {epg:"guia", guia:"epg", som:"audio volume", audio:"som", tv:"iptv canais", canais:"iptv", iptv:"canais lista", voz:"assistente fala", luz:"tema brilho", escuro:"tema", tema:"aparencia", lingua:"idioma", idioma:"lingua", proxy:"worker", worker:"proxy", conducao:"andamento", andamento:"conducao", copia:"backup exportar", backup:"copia", apagar:"eliminar limpar", limpar:"apagar"};
+  const box = document.createElement("div"); box.id = "setSearch";
+  box.innerHTML = '<input id="setQ" type="text" placeholder="🔍 Procurar nas definições (ex.: guia, voz, proxy)" autocomplete="off" enterkeyhint="search"><button class="btn" type="button" id="setQx" aria-label="Limpar" hidden>✕</button>';
+  const fb = document.getElementById("setFoldBar"), h1 = V.querySelector("h1");
+  (fb || h1).after(box);
+  const no = document.createElement("p"); no.id = "setNoHit"; no.className = "muted"; no.hidden = true; no.textContent = "Nenhuma definição encontrada."; box.after(no);
+  const q = box.querySelector("#setQ"), x = box.querySelector("#setQx");
+  const textOf = el => { let t = el.textContent || ""; el.querySelectorAll("input[placeholder],textarea[placeholder]").forEach(i => t += " " + i.placeholder); el.querySelectorAll("[title],[aria-label]").forEach(i => t += " " + (i.title || "") + " " + (i.getAttribute("aria-label") || "")); return norm(t); };
+  function clear(){
+    V.classList.remove("srch"); no.hidden = true;
+    V.querySelectorAll(".srchHide").forEach(e => e.classList.remove("srchHide"));
+    V.querySelectorAll(".srchHit").forEach(e => e.classList.remove("srchHit"));
+    V.querySelectorAll("[data-sunf]").forEach(c => { c.classList.add("fold"); c.removeAttribute("data-sunf"); });
+  }
+  function run(){
+    const raw = norm(q.value).trim(); x.hidden = !raw;
+    clear(); if(!raw) return;
+    const terms = raw.split(/\s+/).filter(Boolean);
+    const alts = terms.map(t => [t].concat(SYN[t] ? SYN[t].split(" ") : []));
+    const hit = txt => alts.every(a => a.some(t => txt.includes(t)));
+    V.classList.add("srch");
+    let n = 0, first = null;
+    for(const el of V.children){
+      if(el === box || el === no || el.tagName === "H1" || el.id === "setFoldBar") continue;
+      if(el.classList.contains("setcards")){
+        let any = false;
+        for(const c of el.children){
+          if(!hit(textOf(c))){ c.classList.add("srchHide"); continue; }
+          any = true; n++; first = first || c;
+          if(c.classList.contains("fold")){ c.classList.remove("fold"); c.setAttribute("data-sunf", "1"); }
+          c.querySelectorAll("label, .row, h3, p, button, summary").forEach(r => { const t = norm(r.textContent); if(t.length < 240 && alts.some(a => a.some(w => t.includes(w)))) r.classList.add("srchHit"); });
+        }
+        if(!any){ el.classList.add("srchHide"); const h = el.previousElementSibling; if(h && h.classList.contains("setgrp")) h.classList.add("srchHide"); }
+      } else if(!el.classList.contains("setgrp")){
+        if(hit(textOf(el))){ n++; first = first || el; } else el.classList.add("srchHide");
+      }
+    }
+    no.hidden = n > 0;
+    if(first) try{ first.scrollIntoView({block:"nearest"}); }catch(e){}
+  }
+  let tm = 0; q.addEventListener("input", () => { clearTimeout(tm); tm = setTimeout(run, 150); });
+  q.addEventListener("keydown", e => { if(e.key === "Escape"){ q.value = ""; run(); } });
+  x.onclick = () => { q.value = ""; run(); q.focus(); };
 })();
 </script>
 </body>
