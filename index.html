@@ -3635,7 +3635,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v643";
+const APP_VERSION = "v644";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -6026,7 +6026,7 @@ function makeCapLoader(slot){
       callbacks = Object.assign({}, callbacks, { onSuccess:(resp,stats,ctx,net)=>{
         try{ const d0 = resp && resp.data; if(d0 && d0.byteLength > 752 && window.__tsFixOn !== false){ const u = d0 instanceof ArrayBuffer ? new Uint8Array(d0) : new Uint8Array(d0.buffer, d0.byteOffset, d0.byteLength);
             if(u[0] === 0x47){ try{ const fr = ctx && ctx.frag; if(fr && fr.type === "main" && fr.level !== undefined && window.__tsContOn !== false){ const nowC = Date.now(); window.__tsCorrs = (window.__tsCorrs || []).filter(t => nowC - t < 30000); const cr = window.__tsCorrs.length < 3 ? __tsContinuity(slot, playSeq[slot], u, fr.sn) : {shift:0}; if(cr.shift){ window.__tsCorrs.push(nowC); window.__tsFixStat.relogio = (window.__tsFixStat.relogio || 0) + 1; try{ window.__dbgEv && window.__dbgEv(slot, "relógio do pedaço corrigido", {faixas:cr.shift, salto_s:cr.last && cr.last.seg, sn:fr.sn}); }catch(e){} } } }catch(e){} const r = __tsFixFn(u); window.__tsFixStat.pedacos++; try{ if(window.__sa) window.__sa.hook(slot, u); }catch(e){} try{ if(window.__sv) window.__sv.hook(slot, u, r); }catch(e){} if(r.fixed){ window.__tsFixStat.corrigidos++; try{ const A = window.__dbg && window.__dbg.cur[slot]; if(A && !A.ev.some(x => x.e === "vídeo entrelaçado corrigido")) window.__dbgEv(slot, "vídeo entrelaçado corrigido", {sps:r.fixed, refs:r.old + "→8"}); }catch(e){} } } } }catch(e){}
-        try{ if(mirrorOn){ const d=resp&&resp.data; if(d){ const u8 = d instanceof ArrayBuffer ? new Uint8Array(d.slice(0)) : (d.buffer ? new Uint8Array(d.buffer.slice(d.byteOffset, d.byteOffset+d.byteLength)) : null); if(u8 && u8.byteLength) mirrorFeed(slot, {payload:u8, frag:(ctx&&ctx.frag)||context.frag}); } } }catch(e){}
+        try{ if(mirrorOn){ const d=resp&&resp.data; if(d){ const u8 = d instanceof ArrayBuffer ? new Uint8Array(d.slice(0)) : (d.buffer ? new Uint8Array(d.buffer.slice(d.byteOffset, d.byteOffset+d.byteLength)) : null); const fr8 = (ctx&&ctx.frag)||context.frag; if(u8 && u8.byteLength && !(fr8 && fr8.type === "audio")) mirrorFeed(slot, {payload:u8, frag:fr8}); } } }catch(e){}
         onSucc(resp,stats,ctx,net);
       }});
       super.load(context, config, callbacks);
@@ -7655,18 +7655,63 @@ function ytPassengerOk(){
   const ok = confirm("YouTube em andamento\n\nEste vídeo continua com o carro em movimento. Confirmo que é para o passageiro: o condutor não deve ver nem mexer no vídeo enquanto conduz.\n\nContinuar?");
   if(ok) LS.set("ytPassAt", Date.now()); return ok;
 }
+/* v644 — YouTube pelo telemóvel (app Cockpit Cast › «Ligar YouTube para o Tesla»): o YouTube recusa a Cloudflare mas aceita
+   o IP do telemóvel. A app abre um túnel (http://bore.pub:PORTA) e guarda o endereço no Worker (/sync). O identificador,
+   o token e a porta fixa saem da chave do Worker (igual na app e aqui), por isso não é preciso emparelhar. */
+const YTP = {base:null, at:0};
+function ytPhoneKeys(){
+  const sec = String(cfg.pkey || "").trim() || String(cfg.proxy || "").trim().replace(/\/+$/, "");
+  if(!sec) return null;
+  const h = VC.sha256(new TextEncoder().encode("cockpit-yt|" + sec)), A = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  let id = ""; for(let i = 0; i < 6; i++) id += A[h[i] % 32];
+  let tok = ""; for(let i = 8; i < 20; i++) tok += h[i].toString(16).padStart(2, "0");
+  return {id, tok, port:20000 + (((h[20] << 8) | h[21]) % 40000)};
+}
+async function ytFetchT(u, ms){
+  const ac = new AbortController(), t = setTimeout(() => ac.abort(), ms);
+  try{ return await fetch(u, {cache:"no-store", signal:ac.signal}); } finally{ clearTimeout(t); }
+}
+async function ytPhoneBase(force){
+  if(location.protocol === "https:") return null;   /* http://bore.pub seria bloqueado (conteúdo misto); funciona na página http */
+  const K = ytPhoneKeys(); if(!K) return null;
+  if(!force && YTP.base && Date.now() - YTP.at < 120000) return YTP.base;
+  const cands = [];
+  try{ const r = await ytFetchT(cfg.proxy.replace(/\/+$/, "") + "/sync?" + (cfg.pkey ? "k=" + encodeURIComponent(cfg.pkey) + "&" : "") + "id=" + K.id, 6000);
+    if(r.ok){ const j = await r.json(); if(j && /^http:\/\/bore\.pub:\d+$/.test(j.u)) cands.push(j.u); } }catch(e){}
+  const fixed = "http://bore.pub:" + K.port; if(!cands.includes(fixed)) cands.push(fixed);
+  for(const b of cands){
+    try{ const r = await ytFetchT(b + "/t/" + K.tok + "/yt", 6000); const j = await r.json(); if(j && j.ok && j.app === "cockpit-cast"){ YTP.base = b; YTP.at = Date.now(); return b; } }catch(e){}
+  }
+  YTP.base = null; return null;
+}
+async function ytPlayPhone(v){
+  const b = await ytPhoneBase(); if(!b) return false;
+  const K = ytPhoneKeys();
+  let j;
+  try{ const r = await ytFetchT(b + "/t/" + K.tok + "/yt?id=" + encodeURIComponent(v.id), 30000); j = await r.json(); }
+  catch(e){ YTP.base = null; try{ LZ.log("youtube: telemóvel não respondeu", {erro:String(e && e.message || e).slice(0, 120)}); }catch(x){} return false; }
+  if(!j || !j.ok || !(j.hls || j.mp4)){ toast("O telemóvel não conseguiu abrir o vídeo: " + ((j && (j.motivo || j.status)) || "?"), true); try{ LZ.log("youtube: telemóvel recusado", {id:v.id, status:j && j.status, motivo:j && j.motivo}); }catch(x){} return "fail"; }
+  const url = b + (j.hls || j.mp4);
+  try{ LZ.log("youtube: a tocar pelo telemóvel", {id:v.id, altura:j.height, direto:j.live, hls:!!j.hls}); }catch(x){}
+  $("ytFrame").innerHTML = "";
+  const c = {name:j.title || v.title || "YouTube", url, kind:j.live ? "live" : "movie", logo:j.thumb || v.thumb || "", group:"YouTube", free:true, yt:true, id:"yt:" + v.id};
+  try{ show("tv"); }catch(e){}
+  setTimeout(() => { try{ playChannel(c); }catch(e){ toast("Não consegui abrir o vídeo: " + e.message, true); } }, 150);
+  return true;
+}
 async function ytPlayCk(v){
   if(!v || !v.id) return false;
-  if(!cfg.proxy){ toast("Para o YouTube no leitor do Cockpit é preciso o Worker da Cloudflare (Definições › Proxy).", true); return false; }
+  if(!cfg.proxy){ toast("Para o YouTube no leitor do Cockpit é preciso o Worker da Cloudflare (Definições › Proxy) e a app Cockpit Cast no telemóvel.", true); return false; }
   if(!ytPassengerOk()) return false;
   toast("A preparar o vídeo do YouTube…");
+  try{ const ph = await ytPlayPhone(v); if(ph === true) return true; if(ph === "fail") return false; }catch(e){}
   let j = null;
   try{
     const r = await fetch(cfg.proxy.replace(/\/+$/, "") + "/yt?" + (cfg.pkey ? "k=" + encodeURIComponent(cfg.pkey) + "&" : "") + "id=" + encodeURIComponent(v.id), {cache:"no-store"});
     const t = await r.text();
     try{ j = JSON.parse(t); }catch(e){ throw new Error(/proxy a funcionar/i.test(t) ? "o teu Worker ainda é a versão antiga — atualiza-o com o ficheiro novo (cockpit-proxy v2)" : t.slice(0, 140)); }
   }catch(e){ toast("YouTube no leitor do Cockpit: " + (e && e.message || e), true); try{ LZ.log("youtube: falhou", {erro:String(e && e.message || e).slice(0, 160)}); }catch(x){} return false; }
-  if(!j.ok){ const m = (j.tried || []).map(x => x.client + ": " + (x.motivo || x.status || x.erro || "?")).join(" · "); toast("O YouTube recusou o pedido do Worker. " + m, true); try{ LZ.log("youtube: recusado", {id:v.id, tentativas:j.tried}); }catch(x){} return false; }
+  if(!j.ok){ const m = (j.tried || []).map(x => x.client + ": " + (x.motivo || x.status || x.erro || "?")).join(" · "); toast(location.protocol === "https:" ? "O YouTube recusa a Cloudflare. Abre o Cockpit pela página http e liga o YouTube na app Cockpit Cast do telemóvel." : "O YouTube recusa a Cloudflare. Liga «YouTube para o Tesla» na app Cockpit Cast do telemóvel e tenta outra vez.", true); try{ LZ.log("youtube: recusado", {id:v.id, tentativas:j.tried}); }catch(x){} return false; }
   let url = j.hls || j.mp4; if(j.hls && !/\.m3u8$/i.test(url)) url += "&_=.m3u8";
   try{ LZ.log("youtube: a tocar no leitor do Cockpit", {id:v.id, cliente:j.client, hls:!!j.hls, mp4h:j.mp4h, segundos:j.seconds, direto:j.live}); }catch(x){}
   $("ytFrame").innerHTML = "";
