@@ -3638,7 +3638,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v648";
+const APP_VERSION = "v649";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -7720,6 +7720,8 @@ async function ytPlayPhone(v){
   const c = {name:j.title || v.title || "YouTube", url, kind:j.live ? "live" : "movie", logo:j.thumb || v.thumb || "", group:"YouTube", free:true, yt:true, id:"yt:" + v.id};
   try{ show("tv"); }catch(e){}
   setTimeout(() => { try{ playChannel(c); }catch(e){ toast("Não consegui abrir o vídeo: " + e.message, true); } }, 150);
+  /* v649: junta ao log o registo de pedidos do telemóvel (aos 15 s e aos 40 s) — mostra se o YouTube ou o túnel atrasam os pedaços */
+  for(const ms of [15000, 40000]) setTimeout(async () => { try{ const r = await ytFetchT(b + "/t/" + K.tok + "/ylog", 8000); const a = await r.json(); LZ.log("youtube: registo do telemóvel (" + ms / 1000 + " s)", {linhas:(a || []).slice(-30)}); }catch(e){ try{ LZ.log("youtube: registo do telemóvel sem resposta", {erro:String(e && e.message || e).slice(0, 120)}); }catch(x){} } }, ms);
   return true;
 }
 async function ytPlayCk(v){
