@@ -3638,7 +3638,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v652";
+const APP_VERSION = "v653";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -7695,17 +7695,22 @@ async function ytFetchT(u, ms){
   const ac = new AbortController(), t = setTimeout(() => ac.abort(), ms);
   try{ return await fetch(u, {cache:"no-store", signal:ac.signal}); } finally{ clearTimeout(t); }
 }
+/* v653: o telemóvel é alcançado pelo relay na Cloudflare do próprio utilizador (Worker «cockpit-relay» com Durable Object):
+   a app mantém um WebSocket aberto e o Cockpit pede por https://cockpit-relay.<conta>.workers.dev/r/<ID>/…
+   (os túneis grátis não serviam: bore.pub em baixo, localhost.run limitado a ~6 KB/s, Pinggy com página de aviso). */
+function ytRelayBase(){
+  const o = String(LS.get("ytRelay", "") || "").trim().replace(/\/+$/, ""); if(o) return o;
+  const p = String(cfg.proxy || "").trim().replace(/\/+$/, "");
+  const m = p.match(/^https:\/\/[^./]+\.([^./]+)\.workers\.dev$/i);
+  return m ? "https://cockpit-relay." + m[1] + ".workers.dev" : "";
+}
 async function ytPhoneBase(force){
   const K = ytPhoneKeys(); if(!K) return null;
   if(!force && YTP.base && Date.now() - YTP.at < 120000) return YTP.base;
-  /* v652: regista porque não encontrou o telemóvel (antes calava-se e caía no Worker, que o YouTube bloqueia) */
-  const cands = [], why = {id:K.id};
-  try{ const r = await ytFetchT(cfg.proxy.replace(/\/+$/, "") + "/sync?" + (cfg.pkey ? "k=" + encodeURIComponent(cfg.pkey) + "&" : "") + "id=" + K.id, 6000);
-    why.sync = r.status;
-    if(r.ok){ const j = await r.json(); why.u = j && j.u; why.idade_s = j && j.at ? Math.round((Date.now() - j.at) / 1000) : null; if(j && /^https:\/\/[a-z0-9-]+(\.app)?\.lhr\.life$/.test(j.u)) cands.push(j.u); }
-    else why.syncTxt = (await r.text()).slice(0, 80); }catch(e){ why.syncErro = String(e && e.message || e).slice(0, 80); }
-  for(const b of cands){
-    try{ const r = await ytFetchT(b + "/t/" + K.tok + "/yt", 8000); why.ping = r.status; const t = await r.text(); let j = null; try{ j = JSON.parse(t); }catch(x){ why.pingTxt = t.slice(0, 80); }
+  const rb = ytRelayBase(), why = {id:K.id, relay:rb || "(sem endereço: o Worker não é *.workers.dev)"};
+  if(rb){
+    const b = rb + "/r/" + K.id;
+    try{ const r = await ytFetchT(b + "/t/" + K.tok + "/yt", 8000); why.ping = r.status; const t = await r.text(); let j = null; try{ j = JSON.parse(t); }catch(x){ why.pingTxt = t.slice(0, 120); }
       if(j && j.ok && j.app === "cockpit-cast"){ YTP.base = b; YTP.at = Date.now(); return b; } }catch(e){ why.pingErro = String(e && e.message || e).slice(0, 80); }
   }
   try{ LZ.log("youtube: telemóvel não encontrado", why); }catch(e){}
@@ -7735,9 +7740,9 @@ async function ytPlayCk(v){
   toast("A preparar o vídeo do YouTube…");
   try{ const ph = await ytPlayPhone(v); if(ph === true) return true; if(ph === "fail") return false; }catch(e){}
   /* v652: sem telemóvel não vale a pena o Worker — o YouTube recusa a Cloudflare (e os endereços ficam presos ao IP dela) */
-  { const w = YTP.why || {}; toast(w.sync === 404 ? "O telemóvel não está ligado: na app Cockpit Cast carrega em «Ligar YouTube para o Tesla» e tenta outra vez." :
-      w.sync === 501 ? "Falta o KV «SYNC» no Worker — sem ele o Cockpit não encontra o telemóvel." :
-      w.u ? "O telemóvel não respondeu pelo túnel. Na app, carrega em «Parar» e «Ligar YouTube para o Tesla» outra vez." :
+  { const w = YTP.why || {}; toast(w.ping === 503 ? "O telemóvel não está ligado ao relay: na app Cockpit Cast carrega em «Ligar YouTube para o Tesla» e tenta outra vez." :
+      w.ping === 404 || w.pingErro ? "Não encontrei o relay «cockpit-relay» na tua Cloudflare. Tem de ser publicado uma vez (GitHub Actions › Publicar relay)." :
+      w.ping === 403 ? "A chave do proxy na app Cockpit Cast não é igual à do Cockpit." :
       "Não encontrei o telemóvel. Liga «YouTube para o Tesla» na app Cockpit Cast.", true); }
   return false;
   let j = null;
