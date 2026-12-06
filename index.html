@@ -3635,7 +3635,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v644";
+const APP_VERSION = "v645";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -7677,7 +7677,7 @@ async function ytPhoneBase(force){
   if(!force && YTP.base && Date.now() - YTP.at < 120000) return YTP.base;
   const cands = [];
   try{ const r = await ytFetchT(cfg.proxy.replace(/\/+$/, "") + "/sync?" + (cfg.pkey ? "k=" + encodeURIComponent(cfg.pkey) + "&" : "") + "id=" + K.id, 6000);
-    if(r.ok){ const j = await r.json(); if(j && /^http:\/\/bore\.pub:\d+$/.test(j.u)) cands.push(j.u); } }catch(e){}
+    if(r.ok){ const j = await r.json(); if(j && /^http:\/\/bore\.pub:\d+$/.test(j.u)) cands.push(j.u); if(j && /^http:\/\/\d+\.\d+\.\d+\.\d+:\d+$/.test(j.ip || "")) cands.push(j.ip); } }catch(e){}
   const fixed = "http://bore.pub:" + K.port; if(!cands.includes(fixed)) cands.push(fixed);
   for(const b of cands){
     try{ const r = await ytFetchT(b + "/t/" + K.tok + "/yt", 6000); const j = await r.json(); if(j && j.ok && j.app === "cockpit-cast"){ YTP.base = b; YTP.at = Date.now(); return b; } }catch(e){}
