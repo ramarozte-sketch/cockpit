@@ -1,0 +1,44 @@
+# Compila o emulador de PlayStation 2 «Play!» (https://github.com/jpd002/Play-, licença BSD) para o browser
+# (WebAssembly) e guarda Play.js/Play.wasm em emu/ps2, para o Cockpit o abrir a partir do GitHub Pages.
+name: PS2 — compilar o Play! para o browser
+on:
+  workflow_dispatch:
+  push:
+    paths: [".github/workflows/ps2-build.yml"]
+permissions:
+  contents: write
+concurrency: ps2-build
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - name: Emscripten
+        uses: emscripten-core/setup-emsdk@v16
+        with:
+          version: 4.0.1
+      - name: Dependências
+        run: sudo apt-get update && sudo apt-get install -y ninja-build
+      - name: Código do Play!
+        run: git clone --recurse-submodules --shallow-submodules --depth 1 https://github.com/jpd002/Play-.git /tmp/play
+      - name: Compilar (WebAssembly)
+        run: |
+          cd /tmp/play
+          emcmake cmake --preset wasm-ninja
+          cmake --build build_cmake/build/wasm-ninja --config Release --target Play
+          ls -la build_cmake/build/wasm-ninja/Source/ui_js/Release/
+      - name: Guardar no repositório
+        run: |
+          R=/tmp/play/build_cmake/build/wasm-ninja/Source/ui_js/Release
+          mkdir -p emu/ps2
+          cp $R/Play.js $R/Play.wasm emu/ps2/
+          [ -f $R/Play.worker.js ] && cp $R/Play.worker.js emu/ps2/ || true
+          (cd /tmp/play && git log -1 --format='Play! %h %cs') > emu/ps2/VERSION
+          cp /tmp/play/License.txt emu/ps2/LICENSE-Play.txt 2>/dev/null || cp /tmp/play/LICENSE* emu/ps2/ 2>/dev/null || true
+          ls -la emu/ps2
+          git config user.name "github-actions"
+          git config user.email "actions@github.com"
+          git add emu/ps2
+          git diff --cached --quiet || git commit -m "PS2: Play! compilado para o browser (automático)"
+          git pull --rebase -q && git push
