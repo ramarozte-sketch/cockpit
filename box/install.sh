@@ -30,7 +30,10 @@ printf "Chave: "; read K </dev/tty
 [ "$K" = "-" ] && K=""
 P=$(echo "$P" | tr -d ' \r'); K=$(echo "$K" | tr -d '\r')
 case "$P" in https://*.workers.dev|https://*.workers.dev/) ;; *) echo "Aviso: o endereço devia ser https://….workers.dev";; esac
-printf "proxy=%s\nchave=%s\n" "$P" "$K" > "$CONF"; chmod 600 "$CONF"
+OC=$(sed -n 's/^codigo=//p' "$CONF" 2>/dev/null)
+[ -z "$OC" ] && OC=$(head -c 64 /dev/urandom | tr -dc 'A-HJ-NP-Z2-9' | head -c 6)
+OD=$(sed -n 's/^pasta=//p' "$CONF" 2>/dev/null); [ -z "$OD" ] && OD=/media/hdd/Transferencias
+printf "proxy=%s\nchave=%s\ncodigo=%s\npasta=%s\nporta=8099\n" "$P" "$K" "$OC" "$OD" > "$CONF"; chmod 600 "$CONF"
 cat > /etc/init.d/cockpit-yt <<'EOT'
 #!/bin/sh
 # Cockpit · YouTube na box
@@ -50,6 +53,10 @@ update-rc.d cockpit-yt defaults 99 >/dev/null 2>&1 || ln -sf ../init.d/cockpit-y
 sleep 6
 echo ""
 tail -n 6 /tmp/cockpit-yt.log 2>/dev/null
+echo ""
+IP=$(ip -4 addr show 2>/dev/null | sed -n 's/.*inet \([0-9.]*\).*/\1/p' | grep -v '^127\.' | head -n 1)
+echo "Disco da box para a app Cockpit TV (Definições › Transferências › Box Enigma2):"
+echo "   Endereço: ${IP:-IP-da-box}    Código: $(sed -n 's/^codigo=//p' "$CONF")    Pasta: $(sed -n 's/^pasta=//p' "$CONF")"
 echo ""
 if grep -q "ligado ao relay" /tmp/cockpit-yt.log 2>/dev/null; then
   echo "Pronto: a box está ligada ao relay. No Cockpit, os vídeos do YouTube passam a vir da box (o telemóvel fica de reserva)."

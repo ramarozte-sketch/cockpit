@@ -14,7 +14,7 @@ Usa só a biblioteca padrão do Python. Configuração em /etc/cockpit-yt.conf:
 import base64, collections, hashlib, json, os, random, re, socket, ssl, struct, sys, threading, time
 import urllib.error, urllib.parse, urllib.request
 
-VERSION = "1.0"
+VERSION = "1.1"
 CONF = os.environ.get("COCKPIT_YT_CONF", "/etc/cockpit-yt.conf")
 ALPH = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 MAXH = 480
@@ -498,6 +498,247 @@ class WS:
         try: self.sock.close()
         except Exception: pass
 
+
+# ------------------------------------------------------------------ disco da box: transferências e ficheiros para a app Cockpit TV (rede de casa)
+import http.server as _hs, socketserver, shutil
+DL_LOCK = threading.Lock()
+DL = {"list": [], "pause_until": 0, "paused": False, "cur": None, "stop": False}
+UA_DL = "VLC/3.0.20 LibVLC/3.0.20"
+
+def dl_dir(c):
+    d = c.get("pasta", "").strip() or "/media/hdd/Transferencias"
+    try: os.makedirs(d, exist_ok=True)
+    except Exception: pass
+    return d
+def dl_state_file(c): return os.path.join(dl_dir(c), ".cockpit-transferencias.json")
+def dl_load(c):
+    try:
+        with open(dl_state_file(c), encoding="utf-8") as f: DL["list"] = json.load(f)
+    except Exception: DL["list"] = []
+    for d in DL["list"]:
+        if d.get("st") == "run": d["st"] = "queue"
+def dl_save(c):
+    try:
+        tmp = dl_state_file(c) + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f: json.dump(DL["list"], f, ensure_ascii=False)
+        os.replace(tmp, dl_state_file(c))
+    except Exception as e: ylog("transferências: não guardei o estado: %s" % e)
+def safe_name(s):
+    r = re.sub(r"[^\w À-ÿ.()-]", "", s or "", flags=re.U).strip()
+    r = re.sub(r"\s+", " ", r)
+    return (r or "video")[:90]
+def ext_of(u):
+    p = urllib.parse.urlsplit(u).path
+    m = re.search(r"\.([A-Za-z0-9]{2,4})$", p)
+    e = m.group(1).lower() if m else ""
+    return e if e in ("mp4", "mkv", "avi", "m4v", "mov", "ts", "webm", "mpg", "mpeg", "wmv", "flv") else "mp4"
+
+def dl_add(c, items):
+    n = 0
+    with DL_LOCK:
+        for it in items:
+            u = it.get("url", "")
+            if not u.startswith("http") or ".m3u8" in u.lower(): continue
+            ex = next((d for d in DL["list"] if d["url"] == u), None)
+            if ex:
+                if ex["st"] in ("fail", "pause"): ex["st"] = "queue"; ex["err"] = ""; n += 1
+                continue
+            kind = "episode" if it.get("kind") == "episode" else "movie"
+            name, group = it.get("name", ""), it.get("group", "")
+            se, ep = int(it.get("season") or 0), int(it.get("ep") or 0)
+            base = "%s - T%dE%02d - %s" % (safe_name(group), se, ep, safe_name(name)) if kind == "episode" else safe_name(name)
+            sub = safe_name(group) if kind == "episode" and group else ""
+            folder = os.path.join(dl_dir(c), sub) if sub else dl_dir(c)
+            fn = os.path.join(folder, safe_name(base) + "." + ext_of(u)); k = 2
+            while os.path.exists(fn) or any(d["file"] == fn for d in DL["list"]):
+                fn = os.path.join(folder, "%s (%d).%s" % (safe_name(base), k, ext_of(u))); k += 1
+            DL["list"].append({"id": "%x%04x" % (int(time.time() * 1000), random.randint(0, 65535)), "url": u, "name": name, "group": group,
+                               "kind": kind, "sid": it.get("sid", ""), "logo": it.get("logo", ""), "season": se, "ep": ep, "file": fn,
+                               "st": "queue", "err": "", "bytes": 0, "total": 0, "t": int(time.time() * 1000)})
+            n += 1
+        dl_save(c)
+    if n: DL["paused"] = False
+    return n
+
+def dl_worker(c):
+    while True:
+        try:
+            if DL["paused"] or time.time() < DL["pause_until"]: time.sleep(2); continue
+            with DL_LOCK: d = next((x for x in DL["list"] if x["st"] in ("queue", "run")), None)
+            if not d: time.sleep(3); continue
+            DL["cur"] = d["id"]; DL["stop"] = False; d["st"] = "run"; d["err"] = ""
+            tries = 0; last_have = -1
+            while not DL["stop"] and not DL["paused"]:
+                if time.time() < DL["pause_until"]: d["err"] = "em espera: estás a ver TV"; time.sleep(2); continue
+                have = os.path.getsize(d["file"]) if os.path.exists(d["file"]) else 0
+                if have > last_have: tries = 0; last_have = have
+                try:
+                    if dl_fetch(c, d) == "yield": continue
+                    break
+                except Exception as e:
+                    if DL["stop"] or DL["paused"]: break
+                    tries += 1; m = str(e)
+                    hard = isinstance(e, ValueError)
+                    ylog("transferência «%s»: falha aos %d MB: %s · tentativa %d" % (d["name"], d["bytes"] // 1048576, m, tries))
+                    if (hard and tries >= 3) or tries >= 40: d["st"] = "fail"; d["err"] = m; break
+                    w = min(60, 4 * tries); d["err"] = "a tentar de novo daqui a %d s · %s" % (w, m)
+                    for _ in range(w):
+                        if DL["stop"] or DL["paused"]: break
+                        time.sleep(1)
+            if d["st"] == "run" and (DL["stop"] or DL["paused"]): d["st"] = "pause" if d in DL["list"] else d["st"]
+            DL["cur"] = None
+            with DL_LOCK: dl_save(c)
+        except Exception as e:
+            ylog("transferências: erro %s" % e); time.sleep(5)
+
+def dl_fetch(c, d):
+    os.makedirs(os.path.dirname(d["file"]), exist_ok=True)
+    have = os.path.getsize(d["file"]) if os.path.exists(d["file"]) else 0
+    if d.get("total") and have >= d["total"]: d["st"] = "done"; d["bytes"] = have; return
+    h = {"User-Agent": UA_DL}
+    if have: h["Range"] = "bytes=%d-" % have
+    code, hd, r = http(d["url"], h, timeout=45)
+    if code == 416 and have: r.close(); d["st"] = "done"; d["bytes"] = have; return
+    if code in (404, 410): r.close(); raise ValueError("HTTP %d (o título já não está no servidor)" % code)
+    if code not in (200, 206): r.close(); raise IOError("HTTP %d%s" % (code, " (limite de ligações da conta)" if code in (403, 429, 458, 503, 509) else ""))
+    append = code == 206 and have > 0
+    if not append: have = 0
+    ln = int(hd.get("Content-Length") or 0)
+    cr = hd.get("Content-Range") or ""
+    if "/" in cr:
+        try: d["total"] = int(cr.rsplit("/", 1)[1])
+        except ValueError: pass
+    elif ln: d["total"] = have + ln
+    free = shutil.disk_usage(os.path.dirname(d["file"])).free
+    if ln and ln > free: r.close(); raise ValueError("sem espaço no disco da box")
+    d["bytes"] = have; t0 = time.time(); b0 = have
+    with open(d["file"], "ab" if append else "wb") as f:
+        while True:
+            if DL["stop"] or DL["paused"] or time.time() < DL["pause_until"]:
+                r.close()
+                if time.time() < DL["pause_until"]: d["err"] = "em espera: estás a ver TV"; return "yield"
+                return None
+            b = r.read(262144)
+            if not b: break
+            f.write(b); d["bytes"] += len(b)
+            if time.time() - t0 > 2: d["spd"] = int((d["bytes"] - b0) / (time.time() - t0)); t0 = time.time(); b0 = d["bytes"]
+    r.close()
+    if d.get("total") and d["bytes"] < d["total"]: raise IOError("ligação cortada aos %d%%" % (d["bytes"] * 100 // d["total"]))
+    d["st"] = "done"; d["err"] = ""; d["total"] = d.get("total") or d["bytes"]
+    ylog("transferência acabou: %s (%d MB)" % (d["name"], d["bytes"] // 1048576))
+
+def recordings(c):
+    out = []
+    for base in ("/media/hdd/movie", "/media/usb/movie"):
+        try:
+            for fn in sorted(os.listdir(base)):
+                if not fn.endswith(".ts"): continue
+                p = os.path.join(base, fn); title = fn[:-3]; desc = ""
+                try:
+                    with open(p + ".meta", encoding="utf-8", errors="replace") as m:
+                        lines = m.read().split("\n"); title = lines[1] or title; desc = lines[2] if len(lines) > 2 else ""
+                except Exception: pass
+                st = os.stat(p); out.append({"file": p, "name": title, "desc": desc, "size": st.st_size, "t": int(st.st_mtime * 1000)})
+        except Exception: pass
+    return sorted(out, key=lambda x: -x["t"])
+
+def lan_server(c):
+    code = c.get("codigo", "").strip()
+    port = int(c.get("porta", "8099") or 8099)
+    roots = [os.path.realpath(dl_dir(c)), "/media/hdd/movie", "/media/usb/movie"]
+    class H(_hs.BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+        def log_message(self, *a): pass
+        def _j(self, o, st=200):
+            b = json.dumps(o, ensure_ascii=False).encode()
+            self.send_response(st); self.send_header("Content-Type", "application/json; charset=utf-8"); self.send_header("Content-Length", str(len(b)))
+            self.send_header("Access-Control-Allow-Origin", "*"); self.end_headers(); self.wfile.write(b)
+        def do_POST(self): self.do_GET()
+        def do_HEAD(self): self.do_GET(head=True)
+        def do_GET(self, head=False):
+            u = urllib.parse.urlsplit(self.path); q = dict(urllib.parse.parse_qsl(u.query))
+            if not code or q.get("k") != code: return self._j({"ok": False, "motivo": "código errado"}, 403)
+            p = u.path
+            if p == "/api/info":
+                du = shutil.disk_usage(dl_dir(c))
+                return self._j({"ok": True, "app": "cockpit-box", "versao": VERSION, "pasta": dl_dir(c), "livre": du.free, "total": du.total, "pausa": DL["paused"]})
+            if p == "/api/dl":
+                return self._j({"ok": True, "paused": DL["paused"], "espera": max(0, int(DL["pause_until"] - time.time())), "list": DL["list"]})
+            if p == "/api/dl/add":
+                ln = int(self.headers.get("Content-Length") or 0)
+                body = self.rfile.read(ln) if ln else b"[]"
+                try: items = json.loads(body.decode("utf-8") or "[]")
+                except Exception: items = []
+                return self._j({"ok": True, "n": dl_add(c, items)})
+            if p in ("/api/dl/pause", "/api/dl/resume", "/api/dl/del"):
+                i = q.get("id", "")
+                with DL_LOCK:
+                    d = next((x for x in DL["list"] if x["id"] == i), None)
+                    if d:
+                        if p.endswith("pause") and d["st"] != "done":
+                            d["st"] = "pause"
+                            if DL["cur"] == i: DL["stop"] = True
+                        elif p.endswith("resume") and d["st"] != "done": d["st"] = "queue"; d["err"] = ""; DL["paused"] = False
+                        elif p.endswith("del"):
+                            if DL["cur"] == i: DL["stop"] = True; time.sleep(0.5)
+                            DL["list"].remove(d)
+                            try: os.remove(d["file"])
+                            except Exception: pass
+                    dl_save(c)
+                return self._j({"ok": bool(d)})
+            if p == "/api/dl/all":
+                if q.get("a") == "pause": DL["paused"] = True; DL["stop"] = True
+                else:
+                    DL["paused"] = False
+                    with DL_LOCK:
+                        for d in DL["list"]:
+                            if d["st"] in ("pause", "fail"): d["st"] = "queue"; d["err"] = ""
+                        dl_save(c)
+                return self._j({"ok": True})
+            if p == "/api/pausa":
+                DL["pause_until"] = time.time() + min(120, int(q.get("seg") or 15)); return self._j({"ok": True})
+            if p == "/api/gravacoes": return self._j({"ok": True, "list": recordings(c)})
+            if p == "/f":
+                f = os.path.realpath(q.get("p", ""))
+                if not any(f.startswith(r + "/") for r in roots) or not os.path.isfile(f): return self._j({"ok": False}, 404)
+                size = os.path.getsize(f); a, b = 0, size - 1; st = 200
+                m = re.match(r"bytes=(\d*)-(\d*)", self.headers.get("Range") or "")
+                if m:
+                    st = 206
+                    if m.group(1): a = int(m.group(1)); b = int(m.group(2)) if m.group(2) else size - 1
+                    else: a = max(0, size - int(m.group(2))); b = size - 1
+                    if a >= size: self.send_response(416); self.send_header("Content-Range", "bytes */%d" % size); self.send_header("Content-Length", "0"); self.end_headers(); return
+                    b = min(b, size - 1)
+                ext = f.rsplit(".", 1)[-1].lower()
+                self.send_response(st)
+                self.send_header("Content-Type", {"mp4": "video/mp4", "m4v": "video/mp4", "mkv": "video/x-matroska", "ts": "video/mp2t", "avi": "video/x-msvideo", "webm": "video/webm"}.get(ext, "application/octet-stream"))
+                self.send_header("Accept-Ranges", "bytes"); self.send_header("Content-Length", str(b - a + 1))
+                if st == 206: self.send_header("Content-Range", "bytes %d-%d/%d" % (a, b, size))
+                self.end_headers()
+                if head: return
+                with open(f, "rb") as fh:
+                    fh.seek(a); left = b - a + 1
+                    while left > 0:
+                        chunk = fh.read(min(262144, left))
+                        if not chunk: break
+                        try: self.wfile.write(chunk)
+                        except Exception: break
+                        left -= len(chunk)
+                return
+            return self._j({"ok": False, "motivo": "não encontrado"}, 404)
+    class S(socketserver.ThreadingMixIn, _hs.HTTPServer):
+        daemon_threads = True; allow_reuse_address = True
+    srv = S(("0.0.0.0", port), H)
+    ylog("disco da box: servidor na rede de casa na porta %d · pasta %s" % (port, dl_dir(c)))
+    srv.serve_forever()
+
+def start_box_disk():
+    c = read_conf()
+    if not c.get("codigo"): ylog("disco da box: sem código em %s (corre o instalador outra vez)" % CONF); return
+    dl_load(c)
+    threading.Thread(target=dl_worker, args=(c,), daemon=True).start()
+    threading.Thread(target=lan_server, args=(c,), daemon=True).start()
+
 # ------------------------------------------------------------------ principal
 def run():
     c = read_conf()
@@ -507,6 +748,8 @@ def run():
     if not sec or not rb:
         ylog("Configuração em falta: edita %s (proxy=https://cockpit-proxy.<conta>.workers.dev e chave=…)" % CONF)
         sys.exit(2)
+    try: start_box_disk()
+    except Exception as e: ylog("disco da box: %s" % e)
     bid, tok = keys(sec)
     url = rb.replace("https://", "wss://", 1) + "/ws/" + bid + "?tok=" + tok
     ylog("Cockpit YouTube na box v%s · relay %s · id %s" % (VERSION, rb.replace("https://", ""), bid))
