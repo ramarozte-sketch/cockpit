@@ -15,14 +15,22 @@ fi
 [ -n "$(ls /etc/ssl/certs 2>/dev/null)" ] || opkg install ca-certificates >/dev/null 2>&1
 mkdir -p "$D"
 dl "$URL/cockpit_yt_box.py" "$D/cockpit_yt_box.py.new" && [ -s "$D/cockpit_yt_box.py.new" ] && mv "$D/cockpit_yt_box.py.new" "$D/cockpit_yt_box.py" || { echo "Não consegui descarregar o programa."; exit 1; }
-if [ ! -s "$CONF" ] || [ "$1" = "reconfigurar" ]; then
-  echo ""
-  echo "Endereço do Worker do Cockpit (o mesmo da app Cockpit Cast), ex.: https://cockpit-proxy.aminhaconta.workers.dev"
-  printf "Endereço: "; read P </dev/tty
-  echo "Chave do Cockpit (a mesma da app; deixa vazio se na app também está vazia)"
-  printf "Chave: "; read K </dev/tty
-  printf "proxy=%s\nchave=%s\n" "$P" "$K" > "$CONF"; chmod 600 "$CONF"
-fi
+# pede sempre os parâmetros (na reinstalação mostra os atuais: Enter mantém-nos)
+OP=""; OK=""
+[ -s "$CONF" ] && { OP=$(sed -n 's/^proxy=//p' "$CONF"); OK=$(sed -n 's/^chave=//p' "$CONF"); }
+echo ""
+echo "Endereço do Worker do Cockpit (o mesmo da app Cockpit Cast), ex.: https://cockpit-proxy.aminhaconta.workers.dev"
+[ -n "$OP" ] && echo "Atual: $OP  (Enter para manter)"
+printf "Endereço: "; read P </dev/tty
+[ -z "$P" ] && P="$OP"
+echo "Chave do Cockpit (a mesma da app; vazio se na app também está vazia)"
+[ -n "$OK" ] && echo "Já há uma chave guardada (Enter para manter; escreve - para a apagar)"
+printf "Chave: "; read K </dev/tty
+[ -z "$K" ] && K="$OK"
+[ "$K" = "-" ] && K=""
+P=$(echo "$P" | tr -d ' \r'); K=$(echo "$K" | tr -d '\r')
+case "$P" in https://*.workers.dev|https://*.workers.dev/) ;; *) echo "Aviso: o endereço devia ser https://….workers.dev";; esac
+printf "proxy=%s\nchave=%s\n" "$P" "$K" > "$CONF"; chmod 600 "$CONF"
 cat > /etc/init.d/cockpit-yt <<'EOT'
 #!/bin/sh
 # Cockpit · YouTube na box
