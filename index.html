@@ -3648,7 +3648,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v660";
+const APP_VERSION = "v661";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -7745,7 +7745,7 @@ async function ytPlayPhone(v, opt){
   $("ytFrame").innerHTML = "";
   try{ window.__chanSr = [null, null]; for(const k of [0, 1]){ const vv = $("vid" + k); if(vv) vv._chanSr = 0; } if(window.__amp) window.__amp.chanSr = 0; }catch(e){}
   const start = opt.start != null ? opt.start : (j.live ? 0 : ytPos.get(v.id));
-  const info = {v, id:v.id, h:j.height || h, a:j.audio || a, qualidades:j.qualidades || [], audios:j.audios || [], seconds:j.seconds || 0, live:!!j.live};
+  const info = {v, id:v.id, h:j.height || h, a:j.audio || a, qualidades:j.qualidades || [], audios:j.audios || [], seconds:j.seconds || 0, live:!!j.live, via:j.via || "", provas:j.diag || [], logUrl:b + "/t/" + K.tok + "/ylog"};
   const c = {name:j.title || v.title || "YouTube", url, kind:j.live ? "live" : "movie", logo:j.thumb || v.thumb || "", group:"YouTube", free:true, yt:true, ytInfo:info, id:"yt:" + v.id};
   YTP.cur = info;
   try{ show("tv"); }catch(e){}
@@ -7757,6 +7757,16 @@ async function ytPlayPhone(v, opt){
   return true;
 }
 /* guarda a posição dos vídeos do YouTube; mostra o botão «⚙ YouTube» quando o canal atual é um vídeo do YouTube */
+/* v661: vigia dos vídeos do YouTube: se a imagem parar (tempo sem avançar 8 s), regista o estado e o registo do telemóvel */
+setInterval(() => { try{ const c = lastPlayed[tvTarget], vv = $("vid" + tvTarget); if(!(c && c.yt && c.ytInfo && vv)) return; const I = c.ytInfo;
+  if(vv.paused || I.live){ I._lt = vv.currentTime; I._since = Date.now(); return; }
+  if(I._lt == null || Math.abs(vv.currentTime - I._lt) > 0.3){ I._lt = vv.currentTime; I._since = Date.now(); I._told = false; return; }
+  if(!I._told && Date.now() - I._since > 8000){ I._told = true;
+    let buf = ""; try{ for(let i = 0; i < vv.buffered.length; i++) buf += vv.buffered.start(i).toFixed(1) + "-" + vv.buffered.end(i).toFixed(1) + " "; }catch(e){}
+    const st = {id:I.id, tempo:+vv.currentTime.toFixed(1), buffer:buf.trim(), via:I.via, provas:I.provas, pronto:vv.readyState, rede:vv.networkState, erro:vv.error ? vv.error.code : ""};
+    try{ LZ.log("youtube: parou", st); }catch(e){}
+    ytFetchT(I.logUrl, 8000).then(r => r.json()).then(a2 => { try{ LZ.log("youtube: registo do telemóvel (parou)", {linhas:(a2 || []).slice(-60)}); }catch(e){} }).catch(e => { try{ LZ.log("youtube: telemóvel não respondeu (parou)", {erro:String(e && e.message || e).slice(0, 100)}); }catch(x){} });
+  } }catch(e){} }, 2000);
 setInterval(() => { try{ const c = lastPlayed[tvTarget], vv = $("vid" + tvTarget), yt = !!(c && c.yt && c.ytInfo);
   const btn = $("ytOpts"); if(btn) btn.hidden = !yt;
   if(yt && vv && !vv.paused && !c.ytInfo.live) ytPos.save(c.ytInfo.id, vv.currentTime, vv.duration || c.ytInfo.seconds, c.name); }catch(e){} }, 3000);
