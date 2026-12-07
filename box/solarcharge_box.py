@@ -175,8 +175,8 @@ class Inverter:
 
     @staticmethod
     def _w(hi, lo, scale):
-        """32 bits (palavra alta primeiro) × escala; 0xFFFF na palavra baixa com a alta a 0 é a falha de registo (6553 W)."""
-        if hi == 0 and lo == 0xFFFF: return None
+        """32 bits (palavra alta primeiro) × escala; 0xFFF0-0xFFFF na palavra baixa com a alta a 0 é a falha de registo (6553 W)."""
+        if hi == 0 and lo >= 0xFFF0: return None
         return ((hi << 16) | lo) * scale
 
     def read(self):
