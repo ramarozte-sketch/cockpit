@@ -3648,7 +3648,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v658";
+const APP_VERSION = "v659";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -7741,6 +7741,7 @@ async function ytPlayPhone(v, opt){
   if(!j || !j.ok || !(j.hls || j.mp4)){ toast("O telemóvel não conseguiu abrir o vídeo: " + ((j && (j.motivo || j.status)) || "?"), true); try{ LZ.log("youtube: telemóvel recusado", {id:v.id, status:j && j.status, motivo:j && j.motivo}); }catch(x){} return "fail"; }
   const url = b + (j.hls || j.mp4);
   try{ LZ.log("youtube: a tocar pelo telemóvel", {id:v.id, altura:j.height, pedida:h, audio:j.audio || "", faixas:(j.audios || []).length, qualidades:j.qualidades, direto:j.live, hls:!!j.hls, via:j.via||"", provas:j.diag||[]}); }catch(x){}
+  if(j.via === "ios-dash") setTimeout(() => toast("Aviso: o YouTube não deu ao telemóvel um caminho completo para este vídeo — pode parar ao fim de ~25 s.", true), 2500);
   $("ytFrame").innerHTML = "";
   try{ window.__chanSr = [null, null]; for(const k of [0, 1]){ const vv = $("vid" + k); if(vv) vv._chanSr = 0; } if(window.__amp) window.__amp.chanSr = 0; }catch(e){}
   const start = opt.start != null ? opt.start : (j.live ? 0 : ytPos.get(v.id));
