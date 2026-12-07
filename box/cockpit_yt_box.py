@@ -1,0 +1,546 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+Cockpit · YouTube na box Enigma2 (OpenPLi / OpenATV, Python 3)
+
+Faz na box de casa o que a app Cockpit Cast faz no telemóvel: liga-se ao relay da tua Cloudflare
+(Worker «cockpit-relay»), recebe os pedidos do Cockpit no Tesla, vai buscar o vídeo ao YouTube pela
+internet de casa e devolve-o como HLS (vídeo e som em pedaços fMP4).
+
+Usa só a biblioteca padrão do Python. Configuração em /etc/cockpit-yt.conf:
+    proxy=https://cockpit-proxy.<conta>.workers.dev
+    chave=<a mesma chave do Cockpit; vazio = usa o endereço do proxy>
+"""
+import base64, collections, hashlib, json, os, random, re, socket, ssl, struct, sys, threading, time
+import urllib.error, urllib.parse, urllib.request
+
+VERSION = "1.0"
+CONF = os.environ.get("COCKPIT_YT_CONF", "/etc/cockpit-yt.conf")
+ALPH = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+MAXH = 480
+
+UA_IOS = "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)"
+UA_VR = "com.google.android.apps.youtube.vr.oculus/1.65.10 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip"
+UA_SAFARI = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Safari/605.1.15,gzip(gfe)"
+UA_VISION = "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15"
+CLIENT_NAMES = {0: "IOS", 1: "ANDROID_VR", 4: "VISIONOS"}
+
+# ------------------------------------------------------------------ registo
+LOG = collections.deque(maxlen=400)
+def ylog(s):
+    line = time.strftime("%H:%M:%S") + " " + s
+    LOG.append(line)
+    try: print(line, flush=True)
+    except Exception: pass
+
+# ------------------------------------------------------------------ configuração e chaves (iguais às do Cockpit)
+def read_conf():
+    c = {}
+    try:
+        with open(CONF, encoding="utf-8") as f:
+            for l in f:
+                l = l.strip()
+                if not l or l.startswith("#") or "=" not in l: continue
+                k, v = l.split("=", 1); c[k.strip()] = v.strip()
+    except FileNotFoundError: pass
+    return c
+
+def keys(sec):
+    h = hashlib.sha256(("cockpit-yt|" + sec).encode()).digest()
+    tok = "".join("%02x" % b for b in h[8:20])
+    hb = hashlib.sha256(("cockpit-yt-box|" + sec).encode()).digest()
+    bid = "".join(ALPH[b % 32] for b in hb[:6])
+    return bid, tok
+
+def relay_base(proxy):
+    m = re.match(r"^https://[^./]+\.([^./]+)\.workers\.dev/*$", proxy.strip(), re.I)
+    return ("https://cockpit-relay." + m.group(1) + ".workers.dev") if m else None
+
+# ------------------------------------------------------------------ HTTP
+CTX = ssl.create_default_context()
+try:
+    import certifi  # noqa
+    CTX.load_verify_locations(certifi.where())
+except Exception:
+    pass
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    pass
+OPENER = urllib.request.build_opener(urllib.request.HTTPSHandler(context=CTX))
+
+def http(url, headers=None, data=None, method=None, timeout=20):
+    """Devolve (código, cabeçalhos, resposta aberta) — a resposta tem de ser lida/fechada por quem chama."""
+    req = urllib.request.Request(url, data=data, headers=headers or {}, method=method)
+    try:
+        r = OPENER.open(req, timeout=timeout)
+        return r.status, r.headers, r
+    except urllib.error.HTTPError as e:
+        return e.code, e.headers, e
+
+def get_bytes(url, ua, a=None, b=None, timeout=20, tries=3):
+    last = None
+    for i in range(tries):
+        try:
+            h = {"User-Agent": ua}
+            if a is not None: h["Range"] = "bytes=%d-%d" % (a, b)
+            code, hd, r = http(url, h, timeout=timeout)
+            d = r.read(); r.close()
+            if code not in (200, 206): raise IOError("HTTP %d" % code)
+            if a is not None and len(d) < b - a + 1: raise IOError("resposta curta")
+            return d
+        except Exception as e:
+            last = e; time.sleep(0.3 * (i + 1))
+    raise last
+
+# ------------------------------------------------------------------ YouTube
+_vdata = [None, 0]
+def visitor_data():
+    if _vdata[0] and time.time() - _vdata[1] < 6 * 3600: return _vdata[0]
+    try:
+        t = get_bytes("https://www.youtube.com/sw.js_data", UA_SAFARI, tries=1).decode("utf-8", "replace")
+        if t.startswith(")]}'"): t = t[4:]
+        v = json.loads(t)[0][2][0][0][13]
+        if v and len(v) > 10: _vdata[0], _vdata[1] = v, time.time(); return v
+    except Exception as e:
+        ylog("visitorData (sw.js_data): %s" % e)
+    try:
+        code, hd, r = http("https://www.youtube.com/?hl=pt", {"User-Agent": UA_SAFARI, "Cookie": "SOCS=CAI; CONSENT=YES+"}, timeout=15)
+        t = r.read().decode("utf-8", "replace"); r.close()
+        m = re.search(r'"(?:visitorData|VISITOR_DATA)":"([^"]+)"', t)
+        if m: _vdata[0], _vdata[1] = m.group(1), time.time(); return m.group(1)
+    except Exception as e:
+        ylog("visitorData (página): %s" % e)
+    return None
+
+def ua_of(cli): return UA_VISION if cli == 4 else UA_VR if cli == 1 else UA_IOS
+
+def player(vid, cli):
+    if cli == 4:
+        client = {"clientName": "VISIONOS", "clientVersion": "1.02", "deviceMake": "Apple", "deviceModel": "RealityDevice17,1",
+                  "userAgent": UA_VISION, "osName": "visionOS", "osVersion": "26.5.23O471"}
+        cname, cver = "101", "1.02"
+    elif cli == 1:
+        client = {"clientName": "ANDROID_VR", "clientVersion": "1.65.10", "deviceMake": "Oculus", "deviceModel": "Quest 3",
+                  "androidSdkVersion": 32, "osName": "Android", "osVersion": "12L"}
+        cname, cver = "28", "1.65.10"
+    else:
+        client = {"clientName": "IOS", "clientVersion": "20.10.4", "deviceMake": "Apple", "deviceModel": "iPhone16,2",
+                  "osName": "iPhone", "osVersion": "18.3.2.22D82"}
+        cname, cver = "5", "20.10.4"
+    client.update({"hl": "pt", "gl": "PT"})
+    vd = visitor_data()
+    if vd: client["visitorData"] = vd
+    body = json.dumps({"context": {"client": client}, "videoId": vid, "contentCheckOk": True, "racyCheckOk": True}).encode()
+    h = {"Content-Type": "application/json", "User-Agent": ua_of(cli), "X-YouTube-Client-Name": cname,
+         "X-YouTube-Client-Version": cver, "Origin": "https://www.youtube.com"}
+    if vd: h["X-Goog-Visitor-Id"] = vd
+    code, hd, r = http("https://www.youtube.com/youtubei/v1/player?prettyPrint=false", h, data=body, method="POST", timeout=20)
+    t = r.read(); r.close()
+    if code >= 400: raise IOError("YouTube HTTP %d" % code)
+    return json.loads(t.decode("utf-8", "replace"))
+
+def status(j):
+    ps = (j or {}).get("playabilityStatus") or {}
+    s = ps.get("status", "?")
+    return s + (" (%s)" % ps["reason"] if ps.get("reason") else "")
+def okj(j): return status(j).startswith("OK")
+
+def u32(b, p): return struct.unpack(">I", b[p:p + 4])[0]
+def u64(b, p): return struct.unpack(">Q", b[p:p + 8])[0]
+
+def sidx(b, anchor):
+    p = 0
+    while p + 8 <= len(b):
+        sz = u32(b, p)
+        if b[p + 4:p + 8] == b"sidx": break
+        if sz < 8: raise IOError("sidx inválido")
+        p += sz
+    if p + 8 > len(b): raise IOError("sem sidx")
+    box_end = p + u32(b, p)
+    ver = b[p + 8]
+    q = p + 16
+    ts = u32(b, q); q += 4
+    if ver == 0: fo = u32(b, q + 4); q += 8
+    else: fo = u64(b, q + 8); q += 16
+    q += 2
+    cnt = struct.unpack(">H", b[q:q + 2])[0]; q += 2
+    off = anchor + (box_end - len(b)) + fo
+    out = []
+    for _ in range(cnt):
+        if q + 12 > len(b): break
+        size = u32(b, q) & 0x7fffffff; dur = u32(b, q + 4)
+        out.append((off, size, dur * 1000 // ts if ts else 5000))
+        off += size; q += 12
+    if not out: raise IOError("sidx vazio")
+    return out
+
+def playlist(f, seg, ua):
+    i0, i1 = int(f["initRange"]["start"]), int(f["initRange"]["end"])
+    x0, x1 = int(f["indexRange"]["start"]), int(f["indexRange"]["end"])
+    L = sidx(get_bytes(f["url"], ua, x0, x1), x1 + 1)
+    mx = max(1, max((s[2] + 999) // 1000 for s in L))
+    o = ["#EXTM3U", "#EXT-X-VERSION:7", "#EXT-X-TARGETDURATION:%d" % mx, "#EXT-X-PLAYLIST-TYPE:VOD",
+         "#EXT-X-MEDIA-SEQUENCE:0", "#EXT-X-INDEPENDENT-SEGMENTS", '#EXT-X-MAP:URI="%s",BYTERANGE="%d@%d"' % (seg, i1 - i0 + 1, i0)]
+    for s in L:
+        o += ["#EXTINF:%.3f," % (s[2] / 1000.0), "#EXT-X-BYTERANGE:%d@%d" % (s[1], s[0]), seg]
+    o.append("#EXT-X-ENDLIST")
+    return "\n".join(o) + "\n"
+
+def codecs(f):
+    m = re.search(r'codecs="([^"]+)"', f.get("mimeType", ""))
+    return m.group(1) if m else ""
+
+SESS = {}
+def put(s):
+    sid = "".join(random.choice("abcdefghijklmnopqrstuvwxyz0123456789") for _ in range(12))
+    SESS[sid] = s
+    if len(SESS) > 30:
+        for k in sorted(SESS, key=lambda k: SESS[k].get("t", 0))[:len(SESS) - 30]: SESS.pop(k, None)
+    s["t"] = time.time()
+    return sid
+
+def dash(j, vid, tp, maxh, aud_id, cli):
+    sd = j.get("streamingData") or {}; vd = j.get("videoDetails") or {}
+    r = {"ok": True, "id": vid, "title": vd.get("title", ""), "author": vd.get("author", ""),
+         "seconds": int(vd.get("lengthSeconds") or 0), "live": bool(vd.get("isLive"))}
+    th = ((vd.get("thumbnail") or {}).get("thumbnails") or [])
+    if th: r["thumb"] = th[-1].get("url", "")
+    if vd.get("isLive") and sd.get("hlsManifestUrl"):
+        r["hls"] = tp + "/yl/live.m3u8?url=" + urllib.parse.quote(sd["hlsManifestUrl"], safe="")
+        return r
+    bv = None; aud = collections.OrderedDict(); hs = set()
+    for f in sd.get("adaptiveFormats") or []:
+        if "url" not in f or "indexRange" not in f or "initRange" not in f: continue
+        m = f.get("mimeType", "")
+        if m.startswith("video/mp4") and "avc1" in m:
+            hs.add(f.get("height", 0))
+            h, fps = f.get("height", 0), f.get("fps", 30)
+            if h > maxh: continue
+            if bv is None: bv = f; continue
+            bh, bf = bv.get("height", 0), bv.get("fps", 30)
+            if h > bh or (h == bh and bf > 30 and fps <= 30): bv = f
+        elif m.startswith("audio/mp4") and "mp4a" in m and not f.get("isDrc"):
+            at = f.get("audioTrack") or {}; aid = at.get("id", "")
+            cur = aud.get(aid)
+            if cur is None or (f.get("bitrate", 0) > cur.get("bitrate", 0) and f.get("bitrate", 0) <= 200000): aud[aid] = f
+    ba = None
+    for aid, f in aud.items():
+        at = f.get("audioTrack") or {}
+        if aud_id and aud_id == aid: ba = f; break
+        if ba is None or at.get("audioIsDefault"): ba = f
+    r["qualidades"] = sorted(h for h in hs if h > 0)
+    r["audios"] = [{"id": aid, "nome": (f.get("audioTrack") or {}).get("displayName", "Original"), "def": (f.get("audioTrack") or {}).get("audioIsDefault", True)} for aid, f in aud.items()]
+    s = {"id": vid, "cli": cli, "ua": ua_of(cli), "maxh": maxh, "aud": aud_id}
+    if bv and ba:
+        r["_vlen"] = int(bv.get("contentLength") or 0)
+        s.update(v=bv["url"], a=ba["url"], vi=bv.get("itag"), ai=ba.get("itag"))
+        s["vpl"] = playlist(bv, "v.mp4", s["ua"]); s["apl"] = playlist(ba, "a.mp4", s["ua"])
+        vc, ac = codecs(bv), codecs(ba)
+        s["master"] = ("#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-INDEPENDENT-SEGMENTS\n"
+                       '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",NAME="Áudio",DEFAULT=YES,AUTOSELECT=YES,URI="a.m3u8"\n'
+                       "#EXT-X-STREAM-INF:BANDWIDTH=%d,RESOLUTION=%dx%d%s,AUDIO=\"a\"\nv.m3u8\n" % (
+                           bv.get("bitrate", 1500000) + ba.get("bitrate", 128000), bv.get("width", 0), bv.get("height", 0),
+                           (',CODECS="%s%s"' % (vc, "," + ac if ac else "")) if vc else ""))
+        sid = put(s)
+        r.update(hls=tp + "/yh/" + sid + "/master.m3u8", height=bv.get("height", 0), audio=(ba.get("audioTrack") or {}).get("id", ""))
+        return r
+    best = None
+    for f in sd.get("formats") or []:
+        if "url" in f and (best is None or f.get("height", 0) > best.get("height", 0)): best = f
+    if best:
+        s.update(m=best["url"], mi=best.get("itag")); r["_vlen"] = int(best.get("contentLength") or 0)
+        sid = put(s)
+        r.update(mp4=tp + "/yh/" + sid + "/m.mp4", height=best.get("height", 0))
+        return r
+    return {"ok": False, "status": "SEM_FORMATOS", "motivo": "sem formatos com endereço"}
+
+def renew(s):
+    try:
+        j = player(s["id"], s["cli"])
+        if not okj(j): return False
+        sd = j.get("streamingData") or {}
+        by = {f.get("itag"): f for f in (sd.get("adaptiveFormats") or []) + (sd.get("formats") or []) if "url" in f}
+        ok = False
+        for k, ik in (("v", "vi"), ("a", "ai"), ("m", "mi")):
+            if s.get(ik) in by: s[k] = by[s[ik]]["url"]; ok = True
+        return ok
+    except Exception as e:
+        ylog("renovar: %s" % e); return False
+
+def probe(url, length, ua):
+    off = int(length * 0.7) if length > 0 else 6000000
+    try:
+        code, hd, r = http(url, {"User-Agent": ua, "Range": "bytes=%d-%d" % (off, off + 2047)}, timeout=10)
+        try: r.read(4096)
+        except Exception: pass
+        r.close()
+        if code in (200, 206) or (code == 416 and length <= 0): return None
+        return "HTTP %d aos %d MB" % (code, off // 1048576)
+    except Exception as e:
+        return str(e)
+
+def open_video(vid, tp, maxh, aud_id):
+    if maxh < 144: maxh = MAXH
+    diag = ["box Enigma2 v" + VERSION]
+    diag.append("visitorData: ok" if visitor_data() else "visitorData: não obtida")
+    first = None
+    for cli in (4, 1, 0):
+        name = CLIENT_NAMES[cli]
+        try:
+            j = player(vid, cli); diag.append("%s: %s" % (name, status(j)))
+            if not okj(j): continue
+            if first is None: first = (j, cli)
+            if (j.get("videoDetails") or {}).get("isLive"):
+                r = dash(j, vid, tp, maxh, aud_id, cli); r["via"] = "box-" + name.lower(); r["diag"] = diag; return r
+            r = dash(j, vid, tp, maxh, aud_id, cli)
+            if not r.get("ok"): diag.append("%s: %s" % (name, r.get("motivo"))); continue
+            m = re.search(r"/yh/([a-z0-9]+)/", r.get("hls") or r.get("mp4") or "")
+            s = SESS.get(m.group(1)) if m else None
+            pe = probe(s.get("v") or s.get("m"), r.get("_vlen", 0), s["ua"]) if s else "sem sessão"
+            diag.append("%s: %s" % (name, "passou na prova" if pe is None else "recusado (%s)" % pe))
+            if pe is None or cli == 0:
+                r["via"] = "box-" + name.lower(); r["diag"] = diag
+                for d in diag: ylog("youtube: " + d)
+                return r
+        except Exception as e:
+            diag.append("%s: erro %s" % (name, e))
+    for d in diag: ylog("youtube: " + d)
+    return {"ok": False, "status": "ERRO", "motivo": " · ".join(diag), "diag": diag}
+
+# ------------------------------------------------------------------ respostas (pelo relay)
+class Resp:
+    """Liga as respostas às tramas do relay: [id:4][tipo:1][dados] — 1 cabeçalho JSON, 2 bytes, 3 fim, 4 erro."""
+    def __init__(self, ws, rid): self.ws, self.rid = ws, rid
+    def _f(self, t, d=b""): self.ws.send_bin(struct.pack(">IB", self.rid, t) + d)
+    def head(self, code, h): self._f(1, json.dumps({"s": code, "h": h}).encode())
+    def data(self, d):
+        for i in range(0, len(d), 65536): self._f(2, d[i:i + 65536])
+    def end(self): self._f(3)
+    def error(self, why): self._f(4, str(why).encode()[:500])
+    def full(self, code, ctype, body):
+        if isinstance(body, str): body = body.encode()
+        self.head(code, {"content-type": ctype, "content-length": str(len(body))}); self.data(body); self.end()
+
+M3U = "application/vnd.apple.mpegurl"
+
+def rewrite_m3u8(text, base):
+    out = []
+    for l in text.split("\n"):
+        t = l.strip()
+        if t and not t.startswith("#"):
+            out.append("x?url=" + urllib.parse.quote(urllib.parse.urljoin(base, t), safe=""))
+        elif 'URI="' in t:
+            out.append(re.sub(r'URI="([^"]+)"', lambda m: 'URI="x?url=' + urllib.parse.quote(urllib.parse.urljoin(base, m.group(1)), safe="") + '"', l))
+        else: out.append(l)
+    return "\n".join(out)
+
+def proxy_any(resp, url, ua, rng):
+    h = {"User-Agent": ua}
+    if rng: h["Range"] = rng
+    code, hd, r = http(url, h, timeout=25)
+    ct = hd.get("Content-Type", "") if hd else ""
+    if code < 400 and (".m3u8" in url.split("?")[0] or "/hls_playlist/" in url or "mpegurl" in ct.lower()):
+        t = r.read().decode("utf-8", "replace"); r.close()
+        resp.full(200, M3U, rewrite_m3u8(t, r.geturl() if hasattr(r, "geturl") else url)); return
+    hh = {"content-type": ct or "application/octet-stream"}
+    for k in ("Content-Length", "Content-Range", "Accept-Ranges"):
+        if hd and hd.get(k): hh[k.lower()] = hd.get(k)
+    resp.head(code, hh)
+    while True:
+        d = r.read(65536)
+        if not d: break
+        resp.data(d)
+    r.close(); resp.end()
+
+def yt_bytes(resp, method, s, f, rng):
+    code, hd, r = 0, None, None
+    for att in range(3):
+        u = s.get({"v.mp4": "v", "a.mp4": "a"}.get(f, "m"))
+        if not u: resp.full(404, "text/plain", "nao encontrado"); return
+        h = {"User-Agent": s["ua"]}
+        if rng: h["Range"] = rng
+        code, hd, r = http(u, h, method="HEAD" if method == "HEAD" else None, timeout=25)
+        if code not in (403, 410): break
+        try: r.close()
+        except Exception: pass
+        ok = renew(s)
+        ylog("YouTube %d em %s %s: endereço renovado %s" % (code, f, rng, "(ok, %s)" % CLIENT_NAMES.get(s["cli"]) if ok else "(falhou)"))
+        if not ok: r = None; break
+    if r is None or code in (403, 410):
+        resp.full(502, "text/plain", "YouTube %d" % code); return
+    hh = {"content-type": "audio/mp4" if f.startswith("a") else "video/mp4"}
+    for k in ("Content-Length", "Content-Range", "Accept-Ranges"):
+        if hd.get(k): hh[k.lower()] = hd.get(k)
+    t0 = time.time(); n = 0
+    resp.head(code, hh)
+    if method != "HEAD":
+        while True:
+            d = r.read(65536)
+            if not d: break
+            resp.data(d); n += len(d)
+    r.close(); resp.end()
+    ylog("fim %s %s em %d ms · HTTP %d, %d bytes" % (f, rng, (time.time() - t0) * 1000, code, n))
+
+def serve(ws, q, tok):
+    resp = Resp(ws, int(q.get("id", 0)))
+    try:
+        method = q.get("m", "GET"); path = q.get("p", "/"); rng = (q.get("h") or {}).get("range", "")
+        u = urllib.parse.urlsplit(path); qs = dict(urllib.parse.parse_qsl(u.query))
+        parts = u.path.split("/")
+        if len(parts) < 4 or parts[1] != "t" or parts[2] != tok:
+            resp.full(403, "text/plain", "Token errado."); return
+        tp, route = "/t/" + tok, parts[3]
+        if route == "ylog":
+            resp.full(200, "application/json; charset=utf-8", json.dumps(list(LOG), ensure_ascii=False)); return
+        if route == "yt":
+            vid = qs.get("id")
+            if not vid: r = {"ok": True, "app": "cockpit-cast", "v": 1, "box": True, "versao": VERSION}
+            elif not re.match(r"^[A-Za-z0-9_-]{11}$", vid): r = {"ok": False, "motivo": "id invalido"}
+            else:
+                t1 = time.time()
+                try: mh = int(qs.get("h") or 0)
+                except ValueError: mh = 0
+                try: r = open_video(vid, tp, mh, qs.get("a") or "")
+                except Exception as e: r = {"ok": False, "status": "ERRO", "motivo": str(e)}
+                ylog("abrir %s em %d ms · %s" % (vid, (time.time() - t1) * 1000, ("ok %sp %s" % (r.get("height"), r.get("via"))) if r.get("ok") else r.get("motivo")))
+            resp.full(200, "application/json; charset=utf-8", json.dumps(r, ensure_ascii=False)); return
+        if route == "yh" and len(parts) >= 6:
+            s = SESS.get(parts[4])
+            if not s: resp.full(410, "text/plain", "Sessao expirada; abre o video outra vez."); return
+            s["t"] = time.time(); f = parts[5]
+            pl = {"master.m3u8": s.get("master"), "v.m3u8": s.get("vpl"), "a.m3u8": s.get("apl")}.get(f)
+            if pl: resp.full(200, M3U, pl); return
+            if f == "x" and qs.get("url"): proxy_any(resp, qs["url"], s["ua"], rng); return
+            if f in ("v.mp4", "a.mp4", "m.mp4"): yt_bytes(resp, method, s, f, rng); return
+            resp.full(404, "text/plain", "nao encontrado"); return
+        if route == "yl" and qs.get("url"):
+            proxy_any(resp, qs["url"], UA_IOS, rng); return
+        resp.full(404, "text/plain", "nao encontrado")
+    except Exception as e:
+        ylog("erro em %s: %s" % (q.get("p"), e))
+        try: resp.error(e)
+        except Exception: pass
+
+# ------------------------------------------------------------------ WebSocket (só biblioteca padrão)
+class WS:
+    def __init__(self, url):
+        self.url = url; self.sock = None; self.lock = threading.Lock(); self.alive = False; self.pending = b""
+
+    def connect(self):
+        u = urllib.parse.urlsplit(self.url)
+        host = u.hostname; port = u.port or (443 if u.scheme == "wss" else 80)
+        raw = socket.create_connection((host, port), timeout=20)
+        s = CTX.wrap_socket(raw, server_hostname=host) if u.scheme == "wss" else raw
+        key = base64.b64encode(os.urandom(16)).decode()
+        path = u.path + ("?" + u.query if u.query else "")
+        s.sendall(("GET %s HTTP/1.1\r\nHost: %s\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+                   "Sec-WebSocket-Key: %s\r\nSec-WebSocket-Version: 13\r\nUser-Agent: cockpit-yt-box/%s\r\n\r\n" % (path, host, key, VERSION)).encode())
+        buf = b""
+        while b"\r\n\r\n" not in buf:
+            d = s.recv(4096)
+            if not d: raise IOError("relay fechou a ligação")
+            buf += d
+        head, rest = buf.split(b"\r\n\r\n", 1)
+        first = head.split(b"\r\n")[0].decode("latin-1")
+        if " 101 " not in first + " ":
+            body = rest.decode("utf-8", "replace")[:200]
+            raise IOError("%s %s" % (first, body))
+        s.settimeout(None)
+        self.sock = s; self.pending = rest; self.alive = True
+
+    def _send(self, op, payload):
+        n = len(payload)
+        hdr = bytes([0x80 | op])
+        if n < 126: hdr += bytes([0x80 | n])
+        elif n < 65536: hdr += bytes([0x80 | 126]) + struct.pack(">H", n)
+        else: hdr += bytes([0x80 | 127]) + struct.pack(">Q", n)
+        mask = os.urandom(4)
+        if n:
+            mk = (mask * (n // 4 + 1))[:n]
+            payload = (int.from_bytes(payload, "big") ^ int.from_bytes(mk, "big")).to_bytes(n, "big")
+        with self.lock:
+            self.sock.sendall(hdr + mask + payload)
+
+    def send_bin(self, b): self._send(0x2, b)
+    def send_text(self, t): self._send(0x1, t.encode())
+
+    def _read(self, n):
+        out = b""
+        if self.pending:
+            out, self.pending = self.pending[:n], self.pending[n:]
+        while len(out) < n:
+            d = self.sock.recv(max(65536, n - len(out)))
+            if not d: raise IOError("ligação fechada")
+            need = n - len(out)
+            out += d[:need]
+            if len(d) > need: self.pending = d[need:] + self.pending
+        return out
+
+    def recv(self):
+        """Devolve (opcode, dados) de uma mensagem completa."""
+        data = b""; op0 = None
+        while True:
+            b0, b1 = self._read(2)
+            fin, op = b0 & 0x80, b0 & 0x0F
+            n = b1 & 0x7F
+            if n == 126: n = struct.unpack(">H", self._read(2))[0]
+            elif n == 127: n = struct.unpack(">Q", self._read(8))[0]
+            mk = self._read(4) if b1 & 0x80 else None
+            d = self._read(n) if n else b""
+            if mk: d = bytes(c ^ mk[i % 4] for i, c in enumerate(d))
+            if op >= 8: return op, d   # controlo
+            if op != 0: op0 = op
+            data += d
+            if fin: return op0, data
+
+    def close(self):
+        self.alive = False
+        try: self.sock.close()
+        except Exception: pass
+
+# ------------------------------------------------------------------ principal
+def run():
+    c = read_conf()
+    proxy = c.get("proxy", "").strip().rstrip("/")
+    sec = c.get("chave", "").strip() or proxy
+    rb = c.get("relay", "").strip().rstrip("/") or relay_base(proxy)
+    if not sec or not rb:
+        ylog("Configuração em falta: edita %s (proxy=https://cockpit-proxy.<conta>.workers.dev e chave=…)" % CONF)
+        sys.exit(2)
+    bid, tok = keys(sec)
+    url = rb.replace("https://", "wss://", 1) + "/ws/" + bid + "?tok=" + tok
+    ylog("Cockpit YouTube na box v%s · relay %s · id %s" % (VERSION, rb.replace("https://", ""), bid))
+    wait = 2
+    while True:
+        ws = WS(url)
+        try:
+            ws.connect(); wait = 2
+            ylog("ligado ao relay")
+            def keep():
+                while ws.alive:
+                    time.sleep(20)
+                    try: ws.send_text("k")
+                    except Exception: break
+            threading.Thread(target=keep, daemon=True).start()
+            while True:
+                op, d = ws.recv()
+                if op == 0x9: ws._send(0xA, d); continue
+                if op == 0x8: raise IOError("relay fechou (%s)" % (d[2:].decode("utf-8", "replace") if len(d) > 2 else ""))
+                if op == 0x1:
+                    try: q = json.loads(d.decode("utf-8"))
+                    except Exception: continue
+                    threading.Thread(target=serve, args=(ws, q, tok), daemon=True).start()
+        except Exception as e:
+            ylog("relay em baixo: %s · nova tentativa em %d s" % (e, wait))
+            if "403" in str(e): ylog("O relay recusou este identificador: confirma a chave em %s" % CONF)
+        finally:
+            ws.close()
+        time.sleep(wait); wait = min(wait * 2, 60)
+
+if __name__ == "__main__":
+    if len(sys.argv) > 1 and sys.argv[1] == "teste":
+        vid = sys.argv[2] if len(sys.argv) > 2 else "aqz-KE-bpKQ"
+        r = open_video(vid, "/t/x", MAXH, "")
+        print(json.dumps({k: v for k, v in r.items() if k != "_vlen"}, ensure_ascii=False, indent=1))
+    else:
+        run()

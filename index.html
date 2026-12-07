@@ -3648,7 +3648,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v663";
+const APP_VERSION = "v664";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -7701,7 +7701,9 @@ function ytPhoneKeys(){
   const h = VC.sha256(new TextEncoder().encode("cockpit-yt|" + sec)), A = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
   let id = ""; for(let i = 0; i < 6; i++) id += A[h[i] % 32];
   let tok = ""; for(let i = 8; i < 20; i++) tok += h[i].toString(16).padStart(2, "0");
-  return {id, tok, port:20000 + (((h[20] << 8) | h[21]) % 40000)};
+  /* v664: a box Enigma2 de casa liga-se ao mesmo relay com outro identificador (o token é o mesmo) */
+  const hb = VC.sha256(new TextEncoder().encode("cockpit-yt-box|" + sec)); let idBox = ""; for(let i = 0; i < 6; i++) idBox += A[hb[i] % 32];
+  return {id, idBox, tok, port:20000 + (((h[20] << 8) | h[21]) % 40000)};
 }
 async function ytFetchT(u, ms){
   const ac = new AbortController(), t = setTimeout(() => ac.abort(), ms);
@@ -7721,9 +7723,12 @@ async function ytPhoneBase(force){
   if(!force && YTP.base && Date.now() - YTP.at < 120000) return YTP.base;
   const rb = ytRelayBase(), why = {id:K.id, relay:rb || "(sem endereço: o Worker não é *.workers.dev)"};
   if(rb){
+    /* 1.º a box de casa (internet de casa, sem gastar dados do telemóvel); depois o telemóvel */
+    try{ const bb = rb + "/r/" + K.idBox; const r = await ytFetchT(bb + "/t/" + K.tok + "/yt", 4000); why.box = r.status; const j = await r.json().catch(() => null);
+      if(j && j.ok && j.box){ YTP.base = bb; YTP.at = Date.now(); YTP.box = true; return bb; } }catch(e){ why.boxErro = String(e && e.message || e).slice(0, 60); }
     const b = rb + "/r/" + K.id;
     try{ const r = await ytFetchT(b + "/t/" + K.tok + "/yt", 8000); why.ping = r.status; const t = await r.text(); let j = null; try{ j = JSON.parse(t); }catch(x){ why.pingTxt = t.slice(0, 120); }
-      if(j && j.ok && j.app === "cockpit-cast"){ YTP.base = b; YTP.at = Date.now(); return b; } }catch(e){ why.pingErro = String(e && e.message || e).slice(0, 80); }
+      if(j && j.ok && j.app === "cockpit-cast"){ YTP.base = b; YTP.at = Date.now(); YTP.box = false; return b; } }catch(e){ why.pingErro = String(e && e.message || e).slice(0, 80); }
   }
   try{ LZ.log("youtube: telemóvel não encontrado", why); }catch(e){}
   YTP.why = why; YTP.base = null; return null;
@@ -7742,7 +7747,7 @@ async function ytPlayPhone(v, opt){
   catch(e){ YTP.base = null; try{ LZ.log("youtube: telemóvel não respondeu", {erro:String(e && e.message || e).slice(0, 120)}); }catch(x){} return false; }
   if(!j || !j.ok || !(j.hls || j.mp4)){ toast("O telemóvel não conseguiu abrir o vídeo: " + ((j && (j.motivo || j.status)) || "?"), true); try{ LZ.log("youtube: telemóvel recusado", {id:v.id, status:j && j.status, motivo:j && j.motivo}); }catch(x){} return "fail"; }
   const url = b + (j.hls || j.mp4);
-  try{ LZ.log("youtube: a tocar pelo telemóvel", {id:v.id, altura:j.height, pedida:h, audio:j.audio || "", faixas:(j.audios || []).length, qualidades:j.qualidades, direto:j.live, hls:!!j.hls, via:j.via||"", provas:j.diag||[]}); }catch(x){}
+  try{ LZ.log("youtube: a tocar pelo telemóvel", {origem:YTP.box ? "box" : "telemóvel", id:v.id, altura:j.height, pedida:h, audio:j.audio || "", faixas:(j.audios || []).length, qualidades:j.qualidades, direto:j.live, hls:!!j.hls, via:j.via||"", provas:j.diag||[]}); }catch(x){}
   if(j.via === "ios-dash") setTimeout(() => toast("Aviso: o YouTube não deu ao telemóvel um caminho completo para este vídeo — pode parar ao fim de ~25 s.", true), 2500);
   $("ytFrame").innerHTML = "";
   try{ window.__chanSr = [null, null]; for(const k of [0, 1]){ const vv = $("vid" + k); if(vv) vv._chanSr = 0; } if(window.__amp) window.__amp.chanSr = 0; }catch(e){}
