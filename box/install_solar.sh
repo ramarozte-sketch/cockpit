@@ -41,6 +41,23 @@ ask() { # ask CHAVE "pergunta" [valor-por-omissão]   (Enter mantém o atual)
   [ -z "$ans" ] && ans="$cur"
   ans=$(echo "$ans" | tr -d '\r'); setk "$1" "$ans"
 }
+# Parâmetros já preparados: a app SolarCharge (Definições › Box) gera o comando completo com SC_TOKEN, SC_VIN, SC_IP, SC_JANELA,
+# SC_ALVO, SC_MARGEM, SC_PROXY, SC_CHAVE (e SC_CONTROLO=1 para já controlar). Com SC_TOKEN presente não há perguntas.
+AUTO=""
+if [ -n "$SC_TOKEN" ]; then
+  AUTO=1
+  setk tessie_token "$SC_TOKEN"
+  [ -n "$SC_VIN" ] && setk vin "$SC_VIN"
+  [ -n "$SC_IP" ] && setk inversor "$SC_IP"
+  [ -n "$SC_JANELA" ] && setk janela "$SC_JANELA"
+  [ -n "$SC_ALVO" ] && setk alvo_pct "$SC_ALVO"
+  [ -n "$SC_MARGEM" ] && setk margem "$SC_MARGEM"
+  [ -n "$SC_AMPS" ] && setk amps_max "$SC_AMPS"
+  [ -n "$SC_PROXY" ] && setk proxy "$SC_PROXY"
+  [ -n "$SC_CHAVE" ] && setk chave "$SC_CHAVE"
+  echo "Parâmetros recebidos da app: sem perguntas."
+fi
+if [ -z "$AUTO" ]; then
 echo ""
 echo "Responde a cada pergunta (Enter mantém o valor entre parênteses rectos)."
 # 1) Tessie
@@ -68,13 +85,16 @@ ask vin "VIN do carro"
 ask inversor "Endereço IP do inversor Growatt (o mesmo da app)" "192.168.1.71"
 ask janela "Horário solar (HH:MM-HH:MM)" "09:00-18:00"
 ask amps_max "Corrente máxima do carregador (A)" "32"
+fi
 # 4) relay do Cockpit: por omissão, o mesmo Worker e chave do serviço do YouTube
 if [ -s /etc/cockpit-yt.conf ]; then
   [ -z "$(getk proxy)" ] && setk proxy "$(sed -n 's/^proxy=//p' /etc/cockpit-yt.conf | tail -n 1)"
   [ -z "$(getk chave)" ] && setk chave "$(sed -n 's/^chave=//p' /etc/cockpit-yt.conf | tail -n 1)"
 fi
+if [ -z "$AUTO" ]; then
 ask proxy "Endereço do Worker do Cockpit (para ver o estado no Cockpit)"
 ask chave "Chave do Cockpit (a mesma da app; vazio se na app também está vazia)"
+fi
 chmod 600 "$CONF"
 # 5) serviço
 cat > /etc/init.d/solarcharge <<'EOT'
@@ -102,7 +122,7 @@ echo ""
 echo "A testar a ligação ao inversor e ao carro…"
 python3 "$D/solarcharge_box.py" teste
 echo ""
-printf "Começar já a controlar o carro? (s/N): "; read ans </dev/tty
+if [ -n "$AUTO" ]; then ans="$SC_CONTROLO"; [ "$ans" = "1" ] && ans=s; else printf "Começar já a controlar o carro? (s/N): "; read ans </dev/tty; fi
 case "$ans" in s|S|sim|SIM) setk controlo 1; echo "Controlo ATIVO. Desliga o controlo automático na app SolarCharge se ainda não a atualizaste." ;; *) setk controlo 0; echo "Só observação: a box calcula e regista o que faria, sem enviar comandos. Para passar ao controlo real:  /etc/init.d/solarcharge ativar" ;; esac
 /etc/init.d/solarcharge restart
 sleep 8
