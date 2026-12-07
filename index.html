@@ -2177,6 +2177,15 @@ body.layout-atv .rail{display:none}
           <div id="stoList" style="display:flex;flex-direction:column;gap:6px"></div>
           <div class="row" style="margin-top:8px"><button class="btn" id="stoRefresh" type="button">⟳ Medir outra vez</button></div>
         </div>
+      <div class="panel setcard" id="dadosCard">
+          <h2>Dados gastos</h2>
+          <p class="small muted setsub" style="margin:0">MB descarregados por este browser: YouTube, canais em direto, filmes e séries, listas e guia. Útil para saber quanto gastas da rede móvel do carro.</p>
+          <div class="row" style="margin:6px 0;gap:6px;flex-wrap:wrap" id="dadosPer"><button class="btn" type="button" data-p="1">Hoje</button><button class="btn" type="button" data-p="7">7 dias</button><button class="btn" type="button" data-p="30">30 dias</button><button class="btn" type="button" data-p="0">Tudo</button></div>
+          <div id="dadosTotal" class="small" style="margin:4px 0 6px"></div>
+          <div id="dadosList" style="display:flex;flex-direction:column;gap:8px"></div>
+          <div id="dadosDias" class="small muted" style="margin-top:8px"></div>
+          <div class="row" style="margin-top:8px"><button class="btn" id="dadosReset" type="button">Apagar estatística</button></div>
+        </div>
       <div class="panel setcard">
           <h2>Cópia de segurança</h2>
           <p class="small muted setsub" style="margin:0">Exporta ou importa as definições e as notas.</p>
@@ -3648,7 +3657,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v664";
+const APP_VERSION = "v665";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -7747,7 +7756,7 @@ async function ytPlayPhone(v, opt){
   catch(e){ YTP.base = null; try{ LZ.log("youtube: telemóvel não respondeu", {erro:String(e && e.message || e).slice(0, 120)}); }catch(x){} return false; }
   if(!j || !j.ok || !(j.hls || j.mp4)){ toast("O telemóvel não conseguiu abrir o vídeo: " + ((j && (j.motivo || j.status)) || "?"), true); try{ LZ.log("youtube: telemóvel recusado", {id:v.id, status:j && j.status, motivo:j && j.motivo}); }catch(x){} return "fail"; }
   const url = b + (j.hls || j.mp4);
-  try{ LZ.log("youtube: a tocar pelo telemóvel", {origem:YTP.box ? "box" : "telemóvel", id:v.id, altura:j.height, pedida:h, audio:j.audio || "", faixas:(j.audios || []).length, qualidades:j.qualidades, direto:j.live, hls:!!j.hls, via:j.via||"", provas:j.diag||[]}); }catch(x){}
+  try{ LZ.log(YTP.box ? "youtube: a tocar pela box" : "youtube: a tocar pelo telemóvel", {origem:YTP.box ? "box" : "telemóvel", id:v.id, altura:j.height, pedida:h, audio:j.audio || "", faixas:(j.audios || []).length, qualidades:j.qualidades, direto:j.live, hls:!!j.hls, via:j.via||"", provas:j.diag||[]}); }catch(x){}
   if(j.via === "ios-dash") setTimeout(() => toast("Aviso: o YouTube não deu ao telemóvel um caminho completo para este vídeo — pode parar ao fim de ~25 s.", true), 2500);
   $("ytFrame").innerHTML = "";
   try{ window.__chanSr = [null, null]; for(const k of [0, 1]){ const vv = $("vid" + k); if(vv) vv._chanSr = 0; } if(window.__amp) window.__amp.chanSr = 0; }catch(e){}
@@ -22871,6 +22880,100 @@ html.nightUi #ambient{filter:brightness(.75)}
   let tm = 0; q.addEventListener("input", () => { clearTimeout(tm); tm = setTimeout(run, 150); });
   q.addEventListener("keydown", e => { if(e.key === "Escape"){ q.value = ""; run(); } });
   x.onclick = () => { q.value = ""; run(); q.focus(); };
+})();
+</script>
+<script>
+/* v665: estatística dos dados gastos (MB) por tipo: YouTube, canais, filmes e séries, listas e guia, outros.
+   Conta os bytes que chegam por fetch e XHR (hls.js, leitor .ts, listas, guia) e, nos filmes abertos diretamente no
+   elemento de vídeo (sem MSE), os bytes que o elemento descodificou. Guarda por dia (62 dias) neste browser. */
+(function(){
+  if(window.__dataMeter) return; window.__dataMeter = true;
+  const KEY = "dados", CATS = [["yt","YouTube","▶"],["canais","Canais em direto","📺"],["vod","Filmes e séries","🎬"],["listas","Listas e guia","📋"],["outros","Outros","🌐"]];
+  let acc = {}; const day = () => { const d = new Date(); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
+  const playingKind = () => { try{ for(const s of [typeof tvTarget !== "undefined" ? tvTarget : 0, 0, 1]){ const c = lastPlayed && lastPlayed[s], v = document.getElementById("vid" + s); if(c && v && (v.src || v.currentSrc)) return c.yt ? "yt" : c.kind === "live" ? "canais" : "vod"; } }catch(e){} return null; };
+  const isMedia = u => /\.(ts|m3u8|mp4|m4s|m4a|mkv|aac|webm|avi|mov|flv)(\?|#|$)|videoplayback|\/yh\/|\/yl\/|\/live\/|\/movie\/|\/series\/|\/timeshift\/|\/hls\//i.test(u);
+  const isList = u => /player_api|get\.php|xmltv|epg|\.xml(\.gz)?(\?|$)|action=get_|m3u(\?|$)|\/lista/i.test(u);
+  function catOf(u){
+    u = String(u || ""); try{ if(/%2F/i.test(u)) u = decodeURIComponent(u); }catch(e){}
+    if(/googlevideo|\/yh\/|\/yl\/|cockpit-relay/i.test(u)) return "yt";
+    if(isMedia(u)){ const k = playingKind(); if(k) return k; return /\/movie\/|\/series\//i.test(u) ? "vod" : "canais"; }
+    if(isList(u)) return "listas";
+    return "outros";
+  }
+  function add(cat, n){ if(!(n > 0)) return; acc[cat] = (acc[cat] || 0) + n; }
+  window.__dataAdd = (u, n) => add(catOf(u), n);
+  /* fetch: conta enquanto o corpo é lido (não duplica o fluxo) */
+  try{
+    const _f = window.fetch;
+    window.fetch = async function(input, init){
+      const url = typeof input === "string" ? input : (input && input.url) || "";
+      const r = await _f.apply(this, arguments);
+      try{
+        if(!r || !r.body || r.type === "opaque") return r;
+        const cat = catOf(url);
+        const ts = new TransformStream({transform(ch, ctl){ try{ add(cat, ch.byteLength || ch.length || 0); }catch(e){} ctl.enqueue(ch); }});
+        const nr = new Response(r.body.pipeThrough(ts), {status:r.status, statusText:r.statusText, headers:r.headers});
+        try{ Object.defineProperty(nr, "url", {value:r.url}); Object.defineProperty(nr, "redirected", {value:r.redirected}); Object.defineProperty(nr, "type", {value:r.type}); }catch(e){}
+        return nr;
+      }catch(e){ return r; }
+    };
+  }catch(e){}
+  /* XHR (hls.js): conta pelo progresso, para pedaços cancelados também contarem */
+  try{
+    const XO = XMLHttpRequest.prototype.open, XS = XMLHttpRequest.prototype.send;
+    XMLHttpRequest.prototype.open = function(m, u){ this.__du = u; return XO.apply(this, arguments); };
+    XMLHttpRequest.prototype.send = function(){
+      try{ let last = 0; const cat = catOf(this.__du);
+        const on = e => { try{ const n = e.loaded || 0; if(n > last){ add(cat, n - last); last = n; } }catch(x){} };
+        this.addEventListener("progress", on); this.addEventListener("loadend", on);
+      }catch(e){}
+      return XS.apply(this, arguments);
+    };
+  }catch(e){}
+  /* filmes no elemento de vídeo sem MSE (ficheiro direto): bytes descodificados */
+  const elLast = {};
+  setInterval(() => { for(const s of [0, 1]){ try{ const v = document.getElementById("vid" + s); if(!v) continue; const src = v.currentSrc || v.src || "";
+    if(!src || src.startsWith("blob:")){ elLast[s] = null; continue; }
+    const n = (v.webkitVideoDecodedByteCount || 0) + (v.webkitAudioDecodedByteCount || 0), L = elLast[s];
+    if(L && L.src === src && n >= L.n) add(catOf(src), n - L.n);
+    elLast[s] = {src, n}; }catch(e){} } }, 5000);
+  /* guarda a cada 10 s */
+  function flush(){
+    const k = Object.keys(acc); if(!k.length) return;
+    try{ const D = LS.get(KEY, {}) || {}, d = day(), cur = D[d] || (D[d] = {});
+      for(const c of k) cur[c] = (cur[c] || 0) + acc[c]; acc = {};
+      const days = Object.keys(D).sort(); while(days.length > 62) delete D[days.shift()];
+      LS.set(KEY, D); }catch(e){}
+  }
+  setInterval(flush, 10000); window.addEventListener("pagehide", flush); document.addEventListener("visibilitychange", () => { if(document.hidden) flush(); });
+  /* cartão nas Definições */
+  const fmt = b => b >= 1073741824 ? (b / 1073741824).toFixed(2).replace(".", ",") + " GB" : b >= 1048576 ? (b / 1048576).toFixed(b < 10485760 ? 1 : 0).replace(".", ",") + " MB" : Math.round(b / 1024) + " kB";
+  let per = +LS.get("dadosPer", 1) || 0;
+  function render(){
+    flush();
+    const box = document.getElementById("dadosList"); if(!box) return;
+    const D = LS.get(KEY, {}) || {}, days = Object.keys(D).sort(), today = day();
+    const lim = per > 0 ? new Date(Date.now() - (per - 1) * 864e5) : null, limS = lim ? lim.getFullYear() + "-" + String(lim.getMonth() + 1).padStart(2, "0") + "-" + String(lim.getDate()).padStart(2, "0") : "";
+    const sel = days.filter(d => !lim || d >= limS), sum = {}; let tot = 0;
+    for(const d of sel) for(const c in D[d]){ sum[c] = (sum[c] || 0) + D[d][c]; tot += D[d][c]; }
+    document.querySelectorAll("#dadosPer [data-p]").forEach(b => b.classList.toggle("primary", +b.dataset.p === per));
+    document.getElementById("dadosTotal").innerHTML = "<b>" + fmt(tot) + "</b> " + (per === 1 ? "hoje" : per ? "nos últimos " + per + " dias" : "desde " + (days[0] ? days[0].split("-").reverse().join("/") : "hoje"));
+    const mx = Math.max(1, ...CATS.map(c => sum[c[0]] || 0));
+    box.innerHTML = CATS.map(([k, n, ic]) => { const v = sum[k] || 0, pc = tot ? Math.round(v * 100 / tot) : 0;
+      return '<div><div style="display:flex;justify-content:space-between;gap:8px"><span>' + ic + " " + n + '</span><span class="mono">' + fmt(v) + (tot ? ' · ' + pc + '%' : '') + '</span></div>' +
+        '<div style="height:6px;border-radius:3px;background:var(--panel-2);overflow:hidden;margin-top:3px"><div style="height:100%;width:' + (v * 100 / mx).toFixed(1) + '%;background:var(--accent)"></div></div></div>'; }).join("");
+    const last = days.slice(-7).reverse().map(d => { let t = 0; for(const c in D[d]) t += D[d][c]; return (d === today ? "hoje" : d.slice(8) + "/" + d.slice(5, 7)) + ": " + fmt(t); });
+    document.getElementById("dadosDias").textContent = last.length > 1 ? "Por dia — " + last.join(" · ") : "";
+  }
+  window.dadosRender = render;
+  function wire(){
+    const c = document.getElementById("dadosCard"); if(!c) return;
+    c.querySelectorAll("#dadosPer [data-p]").forEach(b => b.onclick = () => { per = +b.dataset.p; LS.set("dadosPer", per); render(); });
+    document.getElementById("dadosReset").onclick = () => { if(!confirm("Apagar a estatística de dados gastos?")) return; acc = {}; LS.set(KEY, {}); render(); };
+    render(); setInterval(() => { const v = document.getElementById("v-settings"); if(v && !v.hidden) render(); }, 15000);
+    try{ const v = document.getElementById("v-settings"); new MutationObserver(() => { if(!v.hidden) render(); }).observe(v, {attributes:true, attributeFilter:["hidden"]}); }catch(e){}
+  }
+  if(document.readyState === "loading") document.addEventListener("DOMContentLoaded", wire); else wire();
 })();
 </script>
 </body>
