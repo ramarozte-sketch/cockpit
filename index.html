@@ -3648,7 +3648,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v662";
+const APP_VERSION = "v663";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -4555,6 +4555,8 @@ function playChannel(c, slot=tvTarget, auto=false){
         /* v286: no direto, as atualizações da lista voltam a pedir-se ao endereço original (o hls.js passava a usar o IP do redirecionamento e esses pedidos falhavam ao fim de ~30 s: status 0 e depois 509) */
         ...(live && !viaProxy ? {pLoader: class extends Hls.DefaultConfig.loader { load(context, config, callbacks){ try{ const o = window.__plOrig && window.__plOrig[slot]; if(o && context && (context.type === "level" || context.type === "manifest") && /^https?:\/\/\d{1,3}(\.\d{1,3}){3}(:\d+)?\//i.test(context.url) && /^https?:\/\/[^\/\d]/i.test(o)){ try{ window.__dbgEv && !window.__plOrigLog && (window.__plOrigLog = 1, window.__dbgEv(slot, "lista: pedido ao endereço original", {de:String(context.url).replace(/\/live\/[^\/]+\/[^\/]+\//, "/live/•••/•••/")})); }catch(e){} context.url = o; } }catch(e){} super.load(context, config, callbacks); } }} : {}),
         enableWorker:true, lowLatencyMode:false, startLevel:-1, capLevelToPlayerSize:true, capLevelOnFPSDrop:true,
+        /* v663: retomar um vídeo (YouTube) já no ponto certo: sem carregar o início e saltar depois, o leitor da imagem em andamento ficava ~30 s atrás do som */
+        ...(!live && c.startAt > 2 ? {startPosition:c.startAt} : {}),
         maxBufferLength:20, maxMaxBufferLength:40, backBufferLength: window.__TESLA ? (live ? 20 : 60) : 90, maxBufferSize:40*1000*1000,
         ...(window.__TESLA ? {maxBufferHole:1, nudgeMaxRetry:6, startFragPrefetch:true, abrEwmaDefaultEstimate: Math.max(5e5, Math.min(8e6, +LS.get("bwEst", 0) || 25e5)),
           manifestLoadingTimeOut:live ? 4000 : 8000, levelLoadingTimeOut:live ? 4500 : 9000, fragLoadingTimeOut:25000} : {}),
@@ -7746,7 +7748,7 @@ async function ytPlayPhone(v, opt){
   try{ window.__chanSr = [null, null]; for(const k of [0, 1]){ const vv = $("vid" + k); if(vv) vv._chanSr = 0; } if(window.__amp) window.__amp.chanSr = 0; }catch(e){}
   const start = opt.start != null ? opt.start : (j.live ? 0 : ytPos.get(v.id));
   const info = {v, id:v.id, h:j.height || h, a:j.audio || a, qualidades:j.qualidades || [], audios:j.audios || [], seconds:j.seconds || 0, live:!!j.live, via:j.via || "", provas:j.diag || [], logUrl:b + "/t/" + K.tok + "/ylog"};
-  const c = {name:j.title || v.title || "YouTube", url, kind:j.live ? "live" : "movie", logo:j.thumb || v.thumb || "", group:"YouTube", free:true, yt:true, ytInfo:info, id:"yt:" + v.id};
+  const c = {name:j.title || v.title || "YouTube", url, kind:j.live ? "live" : "movie", logo:j.thumb || v.thumb || "", group:"YouTube", free:true, yt:true, ytInfo:info, id:"yt:" + v.id, startAt:start > 2 ? start : 0};
   YTP.cur = info;
   try{ show("tv"); }catch(e){}
   setTimeout(() => { try{ playChannel(c); }catch(e){ toast("Não consegui abrir o vídeo: " + e.message, true); return; }
