@@ -14,7 +14,7 @@ Usa só a biblioteca padrão do Python. Configuração em /etc/cockpit-yt.conf:
 import base64, collections, hashlib, json, os, random, re, socket, ssl, struct, sys, threading, time
 import urllib.error, urllib.parse, urllib.request
 
-VERSION = "1.1"
+VERSION = "1.2"
 CONF = os.environ.get("COCKPIT_YT_CONF", "/etc/cockpit-yt.conf")
 ALPH = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 MAXH = 480
@@ -627,6 +627,98 @@ def dl_fetch(c, d):
     d["st"] = "done"; d["err"] = ""; d["total"] = d.get("total") or d["bytes"]
     ylog("transferência acabou: %s (%d MB)" % (d["name"], d["bytes"] // 1048576))
 
+
+# ------------------------------------------------------------------ gravações de canais em direto para o disco da box
+REC_LOCK = threading.Lock()
+REC = {"list": [], "running": {}}
+def rec_dir(c):
+    d = c.get("gravacoes", "").strip() or "/media/hdd/movie"
+    try: os.makedirs(d, exist_ok=True)
+    except Exception: pass
+    return d
+def rec_state_file(c): return os.path.join(dl_dir(c), ".cockpit-gravacoes.json")
+def rec_load(c):
+    try:
+        with open(rec_state_file(c), encoding="utf-8") as f: REC["list"] = json.load(f)
+    except Exception: REC["list"] = []
+    now = time.time() * 1000
+    for r in REC["list"]:
+        if r.get("st") == "rec": r["st"] = "sched" if now < r["end"] + r.get("post", 0) else ("done" if r.get("bytes", 0) > 200000 else "fail")
+def rec_save(c):
+    try:
+        tmp = rec_state_file(c) + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f: json.dump(REC["list"], f, ensure_ascii=False)
+        os.replace(tmp, rec_state_file(c))
+    except Exception as e: ylog("gravações: não guardei o estado: %s" % e)
+def rec_url(u):
+    """Canais Xtream em .m3u8 gravam-se pelo .ts (um só fluxo contínuo)."""
+    return re.sub(r"(?i)\.m3u8(\?.*)?$", ".ts", u) if "/live/" in u else u
+
+def rec_add(c, o):
+    with REC_LOCK:
+        rid = o.get("id") or "%x" % int(time.time() * 1000)
+        REC["list"] = [r for r in REC["list"] if r["id"] != rid]
+        start, end = int(o.get("start") or 0), int(o.get("end") or 0)
+        t = time.strftime("%Y%m%d %H%M", time.localtime(max(start - int(o.get("pre") or 0), time.time() * 1000) / 1000))
+        fn = os.path.join(rec_dir(c), "%s - %s - %s.ts" % (t, safe_name(o.get("ch", "Canal")), safe_name(o.get("title", "Gravação"))))
+        r = {"id": rid, "ch": o.get("ch", ""), "url": o.get("url", ""), "title": o.get("title", ""), "start": start, "end": end,
+             "pre": int(o.get("pre") or 0), "post": int(o.get("post") or 0), "st": "sched", "file": fn, "err": "", "bytes": 0}
+        REC["list"].append(r); rec_save(c)
+    ylog("gravação agendada: %s · %s · %s–%s" % (r["ch"], r["title"], time.strftime("%d/%m %H:%M", time.localtime(start / 1000)), time.strftime("%H:%M", time.localtime(end / 1000))))
+    return r
+
+def rec_meta(r):
+    """Ficheiro .meta do Enigma2: a gravação aparece com nome e descrição na lista de gravações da box."""
+    try:
+        with open(r["file"] + ".meta", "w", encoding="utf-8") as m:
+            m.write("1:0:0:0:0:0:0:0:0:0:%s\n%s\n%s\n%d\n\n%d\n\n" % (urllib.parse.quote(r["url"], safe=""), r["title"] or r["ch"], r["ch"], int(r["start"] / 1000), int(r["end"] / 1000)))
+    except Exception: pass
+
+def rec_run(c, r):
+    REC["running"][r["id"]] = True
+    r["st"] = "rec"; r["err"] = ""
+    with REC_LOCK: rec_save(c)
+    rec_meta(r)
+    until = (r["end"] + r["post"]) / 1000.0
+    ylog("a gravar: %s · %s até %s" % (r["ch"], r["title"], time.strftime("%H:%M", time.localtime(until))))
+    os.makedirs(os.path.dirname(r["file"]), exist_ok=True)
+    fails = 0
+    with open(r["file"], "ab") as f:
+        while time.time() < until and REC["running"].get(r["id"]):
+            DL["pause_until"] = max(DL["pause_until"], time.time() + 20)   # as transferências esperam (a conta só tem 1 ligação)
+            try:
+                code, hd, resp = http(rec_url(r["url"]), {"User-Agent": UA_DL}, timeout=20)
+                if code != 200: resp.close(); raise IOError("HTTP %d" % code)
+                fails = 0; last = time.time()
+                while time.time() < until and REC["running"].get(r["id"]):
+                    b = resp.read(131072)
+                    if not b: raise IOError("o canal fechou a ligação")
+                    f.write(b); r["bytes"] += len(b)
+                    if time.time() - last > 15: DL["pause_until"] = max(DL["pause_until"], time.time() + 20); last = time.time()
+                resp.close()
+            except Exception as e:
+                fails += 1; r["err"] = "%s (a repetir)" % e
+                if fails in (1, 5, 20): ylog("gravação %s: %s · tentativa %d" % (r["title"], e, fails))
+                time.sleep(min(10, 2 * fails))
+    r["st"] = "done" if r["bytes"] > 200000 else "fail"
+    if r["st"] == "fail" and not r["err"]: r["err"] = "o canal não enviou vídeo"
+    if r["st"] == "done": r["err"] = ""
+    REC["running"].pop(r["id"], None)
+    with REC_LOCK: rec_save(c)
+    ylog("gravação %s: %s (%d MB)" % ("acabou" if r["st"] == "done" else "falhou", r["title"], r["bytes"] // 1048576))
+
+def rec_worker(c):
+    while True:
+        try:
+            now = time.time() * 1000
+            for r in list(REC["list"]):
+                if r["st"] == "sched":
+                    if now > r["end"] + r["post"]: r["st"] = "fail"; r["err"] = "o programa já acabou"; continue
+                    if now >= r["start"] - r["pre"] and r["id"] not in REC["running"]:
+                        threading.Thread(target=rec_run, args=(c, r), daemon=True).start()
+        except Exception as e: ylog("gravações: %s" % e)
+        time.sleep(2)
+
 def recordings(c):
     out = []
     for base in ("/media/hdd/movie", "/media/usb/movie"):
@@ -645,7 +737,7 @@ def recordings(c):
 def lan_server(c):
     code = c.get("codigo", "").strip()
     port = int(c.get("porta", "8099") or 8099)
-    roots = [os.path.realpath(dl_dir(c)), "/media/hdd/movie", "/media/usb/movie"]
+    roots = [os.path.realpath(dl_dir(c)), os.path.realpath(rec_dir(c)), "/media/hdd/movie", "/media/usb/movie"]
     class H(_hs.BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
         def log_message(self, *a): pass
@@ -698,6 +790,27 @@ def lan_server(c):
             if p == "/api/pausa":
                 DL["pause_until"] = time.time() + min(120, int(q.get("seg") or 15)); return self._j({"ok": True})
             if p == "/api/gravacoes": return self._j({"ok": True, "list": recordings(c)})
+            if p == "/api/rec": return self._j({"ok": True, "agora": int(time.time() * 1000), "list": REC["list"]})
+            if p == "/api/rec/add":
+                ln = int(self.headers.get("Content-Length") or 0)
+                try: o = json.loads((self.rfile.read(ln) if ln else b"{}").decode("utf-8"))
+                except Exception: o = {}
+                if not o.get("url"): return self._j({"ok": False, "motivo": "sem canal"}, 400)
+                return self._j({"ok": True, "rec": rec_add(c, o)})
+            if p in ("/api/rec/stop", "/api/rec/del"):
+                i = q.get("id", "")
+                if i in REC["running"]: REC["running"][i] = False   # o fio da gravação vê e fecha o ficheiro
+                with REC_LOCK:
+                    r = next((x for x in REC["list"] if x["id"] == i), None)
+                    if r and p.endswith("stop") and r["st"] == "sched": r["st"] = "fail"; r["err"] = "cancelada"
+                    if r and p.endswith("del"):
+                        REC["list"].remove(r)
+                        if q.get("f") == "1":
+                            for fx in (r["file"], r["file"] + ".meta", r["file"] + ".ap", r["file"] + ".sc", r["file"] + ".cuts"):
+                                try: os.remove(fx)
+                                except Exception: pass
+                    rec_save(c)
+                return self._j({"ok": bool(r)})
             if p == "/f":
                 f = os.path.realpath(q.get("p", ""))
                 if not any(f.startswith(r + "/") for r in roots) or not os.path.isfile(f): return self._j({"ok": False}, 404)
@@ -735,8 +848,9 @@ def lan_server(c):
 def start_box_disk():
     c = read_conf()
     if not c.get("codigo"): ylog("disco da box: sem código em %s (corre o instalador outra vez)" % CONF); return
-    dl_load(c)
+    dl_load(c); rec_load(c)
     threading.Thread(target=dl_worker, args=(c,), daemon=True).start()
+    threading.Thread(target=rec_worker, args=(c,), daemon=True).start()
     threading.Thread(target=lan_server, args=(c,), daemon=True).start()
 
 # ------------------------------------------------------------------ principal
