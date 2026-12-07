@@ -3648,7 +3648,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v661";
+const APP_VERSION = "v662";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -17929,7 +17929,9 @@ body.ahStuck #v-tvinicio .ahFsHint{display:none}
     const a = DBG.cur[slot]; if(!a) return; const v = $("vid" + slot), el = performance.now() - a.t0;
     if(!lastPlayed[slot]){ if(el > 2000) finish(slot, a.ev.some(x => x.e === "aviso") ? "falhou" : "parado"); return; }
     const q = v.getVideoPlaybackQuality ? v.getVideoPlaybackQuality() : null;
-    const svOk = !!(window.__sv && window.__sv.frames(slot) > 5);
+    /* v662: em andamento a imagem sai do descodificador por software (espelho), não do <video>: conta essas imagens também.
+       Sem isto, canais a dar bem eram dados como «falhou» aos 25 s e enviavam registos automáticos. */
+    const svOk = !!(window.__sv && window.__sv.frames(slot) > 5) || !!(typeof MIR !== "undefined" && MIR[slot] && (MIR[slot].frames || 0) > 5 && !MIR[slot].err);
     if((v.videoWidth > 0 || svOk) && v.currentTime > 0.5 && !v.paused && (!q || q.totalVideoFrames > 5 || svOk)){ if(!a.okAt){ a.okAt = Math.round(el); ev(slot, "a dar", svOk ? Object.assign({modo:"imagem por software"}, window.__sv.size(slot)) : {w:v.videoWidth, h:v.videoHeight}); } if(el > a.okAt + 4000) finish(slot, "ok"); }
     else if(el > 25000) finish(slot, "falhou");
   }); }, 1000);
