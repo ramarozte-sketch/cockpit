@@ -113,7 +113,8 @@ case "$1" in
   ativar) sed -i 's/^controlo=.*/controlo=1/' $CONF; echo "Controlo ativo. Na app SolarCharge o controlo passa a ficar parado quando a box responde." ;;
   observar) sed -i 's/^controlo=.*/controlo=0/' $CONF; echo "Só observação: a box deixou de enviar comandos." ;;
   teste) python3 /usr/lib/solarcharge/solarcharge_box.py teste ;;
-  *) echo "uso: $0 {start|stop|restart|status|ativar|observar|teste}" ;;
+  detetar) python3 /usr/lib/solarcharge/solarcharge_box.py detetar "$2" ;;
+  *) echo "uso: $0 {start|stop|restart|status|ativar|observar|teste|detetar [gravar]}" ;;
 esac
 EOT
 chmod 755 /etc/init.d/solarcharge

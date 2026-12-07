@@ -748,6 +748,58 @@ def teste():
     p = Solar(c, io, None).params()
     print("Hora da box: %s · janela %s-%s · %s" % (time.strftime("%d/%m/%Y %H:%M"), fmt_hm(p["win"][0]), fmt_hm(p["win"][1]), "controlo ATIVO" if p["live"] else "só observação"))
 
+def detetar():
+    """Procura o inversor na rede local: testa a porta Modbus (502) em todos os endereços da sub-rede e tenta ler o PV."""
+    c = Conf(CONF)
+    try:
+        u = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); u.connect(("192.168.1.1", 9)); me = u.getsockname()[0]; u.close()
+    except Exception: me = c.s("inversor") or "192.168.1.2"
+    base = os.environ.get("SC_REDE") or ".".join(me.split(".")[:3])
+    porta, unit, fn = c.i("inversor_porta", 502), c.i("inversor_unidade", 1), c.i("inversor_funcao", 4)
+    print("A procurar na rede %s.0/24 (porta %d)... demora ~20 s" % (base, porta))
+    achados, lock = [], threading.Lock()
+    def sonda(ip):
+        try: s = socket.create_connection((ip, porta), timeout=1.2)
+        except Exception: return
+        info = "porta aberta"
+        try:
+            s.settimeout(2)
+            for un in (unit, 1, 0, 255):
+                for f in (fn, 3, 4):
+                    try:
+                        p = Inverter._regs(s, 1, un, f, 1, 2)
+                        w = Inverter._w(p[0], p[1], c.x("inversor_escala", 0.1))
+                        info = "Modbus OK (unidade %d, função %d) · PV %s W" % (un, f, "?" if w is None else int(w))
+                        raise StopIteration
+                    except StopIteration: raise
+                    except Exception:
+                        try: s.close(); s = socket.create_connection((ip, porta), timeout=1.2); s.settimeout(2)
+                        except Exception: raise StopIteration
+        except StopIteration: pass
+        finally:
+            try: s.close()
+            except Exception: pass
+        with lock: achados.append((ip, info))
+    th = []
+    for i in range(1, 255):
+        t = threading.Thread(target=sonda, args=("%s.%d" % (base, i),)); t.daemon = True; t.start(); th.append(t)
+        if len(th) % 60 == 0: time.sleep(0.4)
+    for t in th: t.join(8)
+    achados.sort(key=lambda a: tuple(int(x) for x in a[0].split(".")))
+    if not achados:
+        print("Nenhum aparelho com a porta %d aberta. O dongle do inversor provavelmente não tem Modbus TCP (ou está desligado)." % porta); return
+    for ip, info in achados: print("  %s  %s" % (ip, info))
+    bons = [a for a in achados if a[1].startswith("Modbus OK")]
+    if len(bons) == 1:
+        print("\nInversor encontrado: %s" % bons[0][0])
+        if len(sys.argv) > 2 and sys.argv[2] == "gravar":
+            txt = open(CONF).read() if os.path.exists(CONF) else ""
+            if re.search(r"(?m)^inversor\s*=", txt): txt = re.sub(r"(?m)^inversor\s*=.*$", "inversor=" + bons[0][0], txt)
+            else: txt += "\ninversor=" + bons[0][0] + "\n"
+            open(CONF, "w").write(txt); print("Gravado em %s. Faz: /etc/init.d/solarcharge restart" % CONF)
+        else: print("Para gravar na configuração: /etc/init.d/solarcharge detetar gravar")
+
 if __name__ == "__main__":
     if len(sys.argv) > 1 and sys.argv[1] == "teste": teste()
+    elif len(sys.argv) > 1 and sys.argv[1] == "detetar": detetar()
     else: run()
