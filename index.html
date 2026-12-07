@@ -933,6 +933,7 @@ body.layout-atv .rail{display:none}
     <button class="tsonly tslock" id="tsLockBtn" aria-label="Trancar ou destrancar o carro"></button><span class="tsonly tsbat" id="tsTopBat">--</span>
     <div class="clock" id="clock">--:--</div><span class="tsonly tsout" id="tsOut"></span>
     <span class="chip" id="chipCar"><i class="dot"></i><span>Carro</span></span>
+    <span class="chip" id="chipSolar" hidden title="SolarCharge na box de casa (toca para ver o detalhe)"><i class="dot"></i><span>Solar</span></span>
     <span class="chip" id="chipDrive" hidden><i class="dot"></i><span>Parado</span></span>
     <span class="chip" id="chipNet"><i class="dot"></i><span>Rede</span></span>
     <button class="lockbtn" id="atvHome" aria-label="Início">🏠 Início</button>
@@ -3657,7 +3658,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v665";
+const APP_VERSION = "v666";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -13753,6 +13754,59 @@ function renderNet(){
   $("netInfo").innerHTML = rows.map(([k,v])=>`<dt>${k}</dt><dd>${esc(v)}</dd>`).join("");
 }
 function netChip(){ setChip("chipNet", navigator.onLine?"ok":"bad", navigator.onLine?"Online":"Offline"); if(currentView==="net") renderNet(); }
+/* v666: estado da SolarCharge a correr na box Enigma2 de casa (excedente solar → corrente de carga do Tesla).
+   A box liga-se ao mesmo relay do YouTube com outro identificador («cockpit-sc-box|chave»); o token sai da chave, como no YouTube.
+   O indicador só aparece quando a box responde. */
+const SOL = {j:null, fails:0, at:0, timer:null};
+function solKeys(){
+  const sec = String(cfg.pkey || "").trim() || String(cfg.proxy || "").trim().replace(/\/+$/, ""); if(!sec) return null;
+  const A = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789", h = VC.sha256(new TextEncoder().encode("cockpit-sc|" + sec)), hb = VC.sha256(new TextEncoder().encode("cockpit-sc-box|" + sec));
+  let id = ""; for(let i = 0; i < 6; i++) id += A[hb[i] % 32];
+  let tok = ""; for(let i = 8; i < 20; i++) tok += h[i].toString(16).padStart(2, "0");
+  return {id, tok};
+}
+const solKw = w => (Math.abs(w) / 1000).toFixed(1).replace(".", ",") + " kW";
+function solPaint(){
+  const c = $("chipSolar"); if(!c) return;
+  const j = SOL.j; if(!j || Date.now() - SOL.at > 180000){ c.hidden = true; return; }
+  c.hidden = false;
+  const car = j.carro || {}, on = (car.kw || 0) > 0.3 && j.amps > 0;
+  let cls = "warn", txt;
+  if(!j.ativo) txt = "Solar · só observação";
+  else if(j.codigo === "token" || j.codigo === "erro") { cls = "bad"; txt = "Solar · " + j.estado; }
+  else if(on){ cls = "ok"; txt = "☀ " + solKw(j.pv_w) + " → carro " + j.amps + " A"; }
+  else txt = "☀ " + solKw(j.pv_w) + " · " + (j.codigo === "sem_excedente" ? "sem excedente" : j.codigo === "fora_janela" ? "fora do horário" : j.codigo === "desligado" ? "carro sem cabo" : j.codigo === "completo" ? "carga completa" : j.estado);
+  setChip("chipSolar", cls, txt);
+}
+async function solPoll(){
+  const K = solKeys(), rb = (typeof ytRelayBase === "function") ? ytRelayBase() : ""; if(!K || !rb) return;
+  try{
+    const r = await ytFetchT(rb + "/r/" + K.id + "/t/" + K.tok + "/sc", 6000);
+    if(!r.ok) throw new Error("HTTP " + r.status);
+    const j = await r.json(); if(!j || j.app !== "solarcharge-box") throw new Error("resposta inesperada");
+    SOL.j = j; SOL.at = Date.now(); SOL.fails = 0;
+  }catch(e){ if(++SOL.fails >= 3) SOL.j = null; }
+  solPaint();
+}
+function solSchedule(){
+  clearTimeout(SOL.timer);
+  const next = SOL.j ? 30000 : (SOL.fails >= 3 ? 300000 : 30000);      /* box em baixo: tenta de 5 em 5 minutos */
+  SOL.timer = setTimeout(async () => { if(!document.hidden) await solPoll(); solSchedule(); }, next);
+}
+(function(){
+  const c = $("chipSolar"); if(!c) return;
+  c.onclick = () => {
+    const j = SOL.j; if(!j){ toast("A box não responde (SolarCharge)."); return; }
+    const car = j.carro || {}, h = j.hoje || {}, n = x => (x == null ? "—" : String(x).replace(".", ","));
+    toast("SolarCharge (box) · " + j.estado + " · solar " + solKw(j.pv_w) + " · casa " + (j.casa_w == null ? "—" : solKw(j.casa_w)) + " · excedente " + solKw(Math.max(j.excedente_w, 0)) +
+      " · carro " + (car.bateria >= 0 ? car.bateria + "%" : "—") + " " + (car.kw ? solKw(car.kw * 1000) + " " : "") + (j.amps ? j.amps + " A " : "") +
+      "· rede " + (j.rede_w == null ? "—" : (j.rede_w > 0 ? "importa " : "exporta ") + Math.abs(j.rede_w) + " W") +
+      " · hoje: carro " + n(h.car) + " kWh (" + n(h.car_solar) + " solares), importou " + n(h.imp) + " e exportou " + n(h.exp) + " kWh, saldo " + n(h.rede_eur) + " €" +
+      (j.ativo ? "" : " · a box só observa (a app é que controla)"));
+    clearTimeout(toast._t); toast._t = setTimeout(() => $("toast").hidden = true, 12000);
+  };
+  setTimeout(async () => { await solPoll(); solSchedule(); }, 6000);
+})();
 window.addEventListener("online", netChip); window.addEventListener("offline", netChip);
 $("btnIp").onclick = async ()=>{ try{ const r=await fetch("https://api.ipify.org?format=json"); const j=await r.json(); toast("IP público: "+j.ip); }catch(e){ toast("Não consegui obter o IP.", true); } };
 let testing=false;
