@@ -636,6 +636,19 @@ def serve(ws, q, tok):
             resp.full(403, "text/plain", "Token errado."); return
         route = parts[3]
         if route == "sc": resp.full(200, "application/json; charset=utf-8", STATUS["json"]); return
+        if route == "scctl":                                  # liga/desliga o controlo (app): scctl?v=1 ou v=0
+            v = qs.get("v", "")
+            if v not in ("0", "1"): resp.full(400, "text/plain", "v=0 ou v=1"); return
+            try: txt = open(CONF, encoding="utf-8").read()
+            except FileNotFoundError: txt = ""
+            if re.search(r"(?m)^controlo\s*=", txt): txt = re.sub(r"(?m)^controlo\s*=.*$", "controlo=" + v, txt)
+            else: txt += ("" if txt.endswith("\n") or not txt else "\n") + "controlo=" + v + "\n"
+            with open(CONF, "w", encoding="utf-8") as f: f.write(txt)
+            try:
+                j = json.loads(STATUS["json"]); j["ativo"] = (v == "1"); STATUS["json"] = json.dumps(j, ensure_ascii=False)
+            except Exception: pass
+            slog("Controlo %s pela app" % ("ATIVADO" if v == "1" else "desativado (só observação)"))
+            resp.full(200, "application/json; charset=utf-8", json.dumps({"ok": True, "ativo": v == "1"})); return
         if route == "sclog": resp.full(200, "application/json; charset=utf-8", json.dumps(list(LOG), ensure_ascii=False)); return
         resp.full(404, "text/plain", "nao encontrado")
     except Exception as e:
