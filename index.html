@@ -7756,6 +7756,10 @@ async function ytPhoneBase(force){
   const K = ytPhoneKeys(); if(!K) return null;
   if(!force && YTP.base && Date.now() - YTP.at < 120000) return YTP.base;
   const rb = ytRelayBase(), why = {id:K.id, relay:rb || "(sem endereço: o Worker não é *.workers.dev)"};
+  /* 0.º acesso direto à box por HTTPS (sem relay): ramaro.ddns.net, com certificado Let's Encrypt renovado pela própria box */
+  const dir = String(LS.get("ytBoxDir", "") || "https://ramaro.ddns.net").trim().replace(/\/+$/, "");
+  try{ const r = await ytFetchT(dir + "/t/" + K.tok + "/yt", 4000); why.direta = r.status; const j = await r.json().catch(() => null);
+    if(j && j.ok && j.box){ YTP.base = dir; YTP.at = Date.now(); YTP.box = true; return dir; } }catch(e){ why.diretaErro = String(e && e.message || e).slice(0, 60); }
   if(rb){
     /* 1.º a box de casa (internet de casa, sem gastar dados do telemóvel); depois o telemóvel */
     try{ const bb = rb + "/r/" + K.idBox; const r = await ytFetchT(bb + "/t/" + K.tok + "/yt", 4000); why.box = r.status; const j = await r.json().catch(() => null);

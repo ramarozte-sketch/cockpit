@@ -419,8 +419,7 @@ def tc_serve(resp, src, sid, hh, fps, kb):
         try: resp.end()
         except Exception: pass
 
-def serve(ws, q, tok):
-    resp = Resp(ws, int(q.get("id", 0)))
+def _route(resp, q, tok):
     try:
         method = q.get("m", "GET"); path = q.get("p", "/"); rng = (q.get("h") or {}).get("range", "")
         u = urllib.parse.urlsplit(path); qs = dict(urllib.parse.parse_qsl(u.query))
@@ -462,6 +461,27 @@ def serve(ws, q, tok):
         ylog("erro em %s: %s" % (q.get("p"), e))
         try: resp.error(e)
         except Exception: pass
+
+def serve(ws, q, tok):
+    _route(Resp(ws, int(q.get("id", 0))), q, tok)
+
+class HResp:
+    """Mesma interface que Resp, mas escreve na ligação HTTP direta (https://ramaro.ddns.net/t/<tok>/…)."""
+    def __init__(self, h): self.h = h
+    def head(self, code, hd):
+        self.h.send_response(code)
+        for k, v in hd.items(): self.h.send_header(k, v)
+        if "content-length" not in {k.lower() for k in hd}:
+            self.h.send_header("Connection", "close"); self.h.close_connection = True
+        self.h.send_header("Access-Control-Allow-Origin", "*")
+        self.h.end_headers()
+    def data(self, d):
+        if self.h.command != "HEAD": self.h.wfile.write(d)
+    def end(self): pass
+    def error(self, why): self.full(500, "text/plain", str(why)[:500])
+    def full(self, code, ctype, body):
+        if isinstance(body, str): body = body.encode()
+        self.head(code, {"content-type": ctype, "content-length": str(len(body))}); self.data(body)
 
 # ------------------------------------------------------------------ WebSocket (só biblioteca padrão)
 class WS:
@@ -928,6 +948,7 @@ def recordings(c):
 
 def lan_server(c):
     code = c.get("codigo", "").strip()
+    _bid, TOK = keys(c.get("chave", "").strip() or c.get("proxy", "").strip().rstrip("/"))
     port = int(c.get("porta", "8099") or 8099)
     roots = [os.path.realpath(dl_dir(c)), os.path.realpath(rec_dir(c)), "/media/hdd/movie", "/media/usb/movie"]
     class H(_hs.BaseHTTPRequestHandler):
@@ -939,8 +960,15 @@ def lan_server(c):
             self.send_header("Access-Control-Allow-Origin", "*"); self.end_headers(); self.wfile.write(b)
         def do_POST(self): self.do_GET()
         def do_HEAD(self): self.do_GET(head=True)
+        def do_OPTIONS(self):
+            self.send_response(204)
+            self.send_header("Access-Control-Allow-Origin", "*"); self.send_header("Access-Control-Allow-Headers", "Range, Content-Type")
+            self.send_header("Access-Control-Allow-Methods", "GET, HEAD, POST, OPTIONS"); self.send_header("Content-Length", "0"); self.end_headers()
         def do_GET(self, head=False):
             u = urllib.parse.urlsplit(self.path); q = dict(urllib.parse.parse_qsl(u.query))
+            if u.path.startswith("/t/"):
+                # acesso direto (Cockpit web e app Cast): o token do caminho é a autorização, como no relay
+                return _route(HResp(self), {"id": 0, "m": self.command, "p": self.path, "h": {"range": self.headers.get("Range", "")}}, TOK)
             if not code or q.get("k") != code: return self._j({"ok": False, "motivo": "código errado"}, 403)
             p = u.path
             if p == "/api/conf":

@@ -42,7 +42,9 @@ cat > /etc/init.d/cockpit-yt <<'EOT'
 PID=/var/run/cockpit-yt.pid
 LOG=/tmp/cockpit-yt.log
 case "$1" in
-  start) start-stop-daemon -S -b -m -p $PID -x /bin/sh -- -c "exec python3 -u /usr/lib/cockpit-yt/cockpit_yt_box.py >>$LOG 2>&1" ;;
+  start) PAS=$(sed -n 's/^pasta=//p' /etc/cockpit-yt.conf); M=$(echo "$PAS" | cut -d/ -f1-3)
+         case "$M" in /media/*) for i in $(seq 1 30); do grep -q " $M " /proc/mounts && break; sleep 2; done ;; esac
+         start-stop-daemon -S -b -m -p $PID -x /bin/sh -- -c "exec python3 -u /usr/lib/cockpit-yt/cockpit_yt_box.py >>$LOG 2>&1" ;;
   stop) start-stop-daemon -K -p $PID >/dev/null 2>&1; rm -f $PID ;;
   restart) $0 stop; sleep 1; $0 start ;;
   status) if [ -f $PID ] && kill -0 $(cat $PID) 2>/dev/null; then echo "a correr"; else echo "parado"; fi; tail -n 15 $LOG 2>/dev/null ;;
