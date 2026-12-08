@@ -14,7 +14,7 @@ Usa só a biblioteca padrão do Python. Configuração em /etc/cockpit-yt.conf:
 import base64, collections, hashlib, json, os, random, re, socket, ssl, struct, sys, threading, time
 import urllib.error, urllib.parse, urllib.request
 
-VERSION = "1.4"
+VERSION = "1.5"
 CONF = os.environ.get("COCKPIT_YT_CONF", "/etc/cockpit-yt.conf")
 ALPH = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 MAXH = 480
@@ -792,25 +792,50 @@ def transcode_test(url, width=854, height=480, kbps=1000):
     rep["hardware"] = hw
     time.sleep(3)
     ff = shutil.which("ffmpeg")
-    sw = {"ffmpeg": bool(ff)}
+    sw = {"ffmpeg": bool(ff), "perfis": []}
     if ff:
-        try:
-            t0 = time.time()
-            p = subprocess.run([ff, "-hide_banner", "-nostats", "-t", "10", "-user_agent", UA_DL, "-i", u, "-vf", "scale=-2:%d" % height,
-                                "-c:v", "libx264", "-preset", "ultrafast", "-b:v", "%dk" % kbps, "-c:a", "aac", "-b:a", "96k", "-f", "mpegts", "-y", "/tmp/cockpit-tc.ts"],
-                               capture_output=True, timeout=90)
-            dt = time.time() - t0; sz = os.path.getsize("/tmp/cockpit-tc.ts") if os.path.exists("/tmp/cockpit-tc.ts") else 0
-            sw.update({"ok": p.returncode == 0 and sz > 100000, "segundos_para_10s": round(dt, 1), "tempo_real": dt <= 11.5, "mbps": round(sz * 8 / 10 / 1e6, 2),
-                       "motivo": "" if p.returncode == 0 else p.stderr.decode("utf-8", "replace")[-200:]})
-            try: os.remove("/tmp/cockpit-tc.ts")
-            except Exception: pass
-        except Exception as e: sw.update({"ok": False, "motivo": str(e)})
+        # perfis do mais pesado ao mais leve; o descodificador salta o filtro de blocos (a parte mais cara em software)
+        perfis = [("480p 25 img/s", height, 25, kbps), ("480p 15 img/s", height, 15, kbps * 3 // 4), ("360p 15 img/s", 360, 15, kbps // 2)]
+        for nome, hh, fps, kb in perfis:
+            try:
+                t0 = time.time()
+                cmd = [ff, "-hide_banner", "-nostats", "-threads", "0", "-skip_loop_filter", "all", "-t", "10", "-user_agent", UA_DL, "-i", u,
+                       "-vf", "fps=%d,scale=-2:%d:flags=fast_bilinear" % (fps, hh), "-c:v", "libx264", "-preset", "ultrafast", "-tune", "zerolatency",
+                       "-b:v", "%dk" % kb, "-maxrate", "%dk" % kb, "-bufsize", "%dk" % (kb * 2), "-g", str(fps * 2), "-c:a", "aac", "-b:a", "64k", "-ac", "2",
+                       "-f", "mpegts", "-y", "/tmp/cockpit-tc.ts"]
+                p = subprocess.run(cmd, capture_output=True, timeout=90)
+                dt = time.time() - t0; sz = os.path.getsize("/tmp/cockpit-tc.ts") if os.path.exists("/tmp/cockpit-tc.ts") else 0
+                pr = {"perfil": nome, "ok": p.returncode == 0 and sz > 100000, "segundos_para_10s": round(dt, 1), "tempo_real": dt <= 11.0, "mbps": round(sz * 8 / 10 / 1e6, 2)}
+                if p.returncode != 0: pr["motivo"] = p.stderr.decode("utf-8", "replace")[-160:]
+                sw["perfis"].append(pr)
+                ylog("transcodificação %s: %.1f s para 10 s · %.2f Mb/s" % (nome, dt, pr["mbps"]))
+                if pr["ok"] and pr["tempo_real"]: break
+                time.sleep(3)
+            except Exception as e: sw["perfis"].append({"perfil": nome, "ok": False, "motivo": str(e)})
+        try: os.remove("/tmp/cockpit-tc.ts")
+        except Exception: pass
+        best = next((x for x in sw["perfis"] if x.get("ok") and x.get("tempo_real")), None) or (min((x for x in sw["perfis"] if x.get("ok")), key=lambda x: x["segundos_para_10s"], default=None))
+        if best: sw.update({"ok": True, "segundos_para_10s": best["segundos_para_10s"], "tempo_real": best["tempo_real"], "mbps": best["mbps"], "perfil": best["perfil"]})
+        else: sw.update({"ok": False, "motivo": (sw["perfis"][-1].get("motivo") if sw["perfis"] else "")})
+    # codificador de vídeo por hardware: dispositivos que o Enigma2 usa para transcodificar
+    import glob
+    hw["dispositivos"] = sorted(set(glob.glob("/dev/encoder*") + glob.glob("/dev/bcm_enc*") + glob.glob("/dev/hi_venc*") + glob.glob("/dev/venc*") + glob.glob("/proc/stb/encoder/*")))[:12]
+    hw["instalados"] = []
+    try:
+        st = subprocess.run(["opkg", "list-installed"], capture_output=True, timeout=30).stdout.decode("utf-8", "replace")
+        hw["instalados"] = sorted({l.split(" - ")[0] for l in st.splitlines() if re.search(r"transcod|streamproxy", l, re.I)})
+    except Exception: pass
+    # pacotes de transcodificação por hardware disponíveis na imagem (não instala nada)
+    try:
+        out = subprocess.run(["opkg", "list"], capture_output=True, timeout=60).stdout.decode("utf-8", "replace")
+        hw["pacotes"] = sorted({l.split(" - ")[0] for l in out.splitlines() if re.search(r"transcod|streamproxy", l, re.I)})[:8]
+    except Exception: pass
     rep["software"] = sw
     o = rep["origem"].get("mbps") or 0
     if hw.get("ok") and hw.get("ts") and hw.get("mbps", 0) > 0.2:
         rep["conclusao"] = "Funciona por hardware: %.1f Mb/s → %.1f Mb/s (%d%% menos dados)." % (o, hw["mbps"], max(0, 100 - hw["mbps"] * 100 / o) if o else 0)
     elif sw.get("ok") and sw.get("tempo_real"):
-        rep["conclusao"] = "Não há transcodificação por hardware para canais IPTV, mas o processador consegue em tempo real (%.1f → %.1f Mb/s)." % (o, sw["mbps"])
+        rep["conclusao"] = "Dá por software em %s: %.1f → %.1f Mb/s (%d%% menos dados)." % (sw.get("perfil", ""), o, sw["mbps"], max(0, 100 - sw["mbps"] * 100 / o) if o else 0)
     elif sw.get("ok"):
         rep["conclusao"] = "Por software a box é lenta demais: 10 s de vídeo levaram %.0f s. Sem hardware, não dá em tempo real." % sw["segundos_para_10s"]
     else:
@@ -890,6 +915,13 @@ def lan_server(c):
             if p == "/api/pausa":
                 DL["pause_until"] = time.time() + min(120, int(q.get("seg") or 15)); return self._j({"ok": True})
             if p == "/api/gravacoes": return self._j({"ok": True, "list": recordings(c)})
+            if p == "/api/transcode-instalar":
+                pk = q.get("pkg", "")
+                if not re.match(r"^[a-z0-9.+-]*(transcod|streamproxy)[a-z0-9.+-]*$", pk, re.I): return self._j({"ok": False, "motivo": "pacote não permitido"}, 400)
+                r = subprocess.run(["opkg", "install", pk], capture_output=True, timeout=300)
+                out = (r.stdout + r.stderr).decode("utf-8", "replace")[-400:]
+                ylog("transcodificação: opkg install %s → %d" % (pk, r.returncode))
+                return self._j({"ok": r.returncode == 0, "saida": out, "porta8002": port_open(8002)})
             if p == "/api/transcode-teste":
                 if not q.get("url"): return self._j({"ok": False, "motivo": "falta o canal"}, 400)
                 return self._j(dict(ok=True, **transcode_test(q["url"], int(q.get("w") or 854), int(q.get("h") or 480), int(q.get("kbps") or 1000))))
