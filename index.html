@@ -2169,6 +2169,18 @@ body.layout-atv .rail{display:none}
           <button class="btn" id="btnSaveApis">Guardar YouTube e Email</button>
         </div>
       </div>
+      <h3 class="setgrp">Canais pela box</h3>
+      <div class="setcards">
+      <div class="panel setcard" id="tcCard">
+          <h2>Canais transcodificados pela box</h2>
+          <p class="small muted setsub" style="margin:0">A box recebe o canal do IPTV, reduz a qualidade e envia-o ao carro pelo relay. Gasta menos dados móveis, mas só um canal de cada vez e usa o processador da box.</p>
+          <label class="row" style="margin:8px 0;gap:8px"><input type="checkbox" id="tcOn"> Usar a box nos canais em direto</label>
+          <label class="row" style="gap:8px">Perfil <select id="tcH"><option value="1080">1080p</option><option value="720">720p</option><option value="480">480p</option></select></label>
+          <label class="row" style="gap:8px;margin-top:6px">Imagens por segundo <select id="tcFps"><option value="15">15</option><option value="25">25</option><option value="30">30</option></select></label>
+          <p class="small muted" style="margin:6px 0 0">Precisa da box ligada à internet de casa e do relay configurado.</p>
+          <script>document.addEventListener("DOMContentLoaded",function(){var on=document.getElementById("tcOn"),h=document.getElementById("tcH"),f=document.getElementById("tcFps");if(!on)return;on.checked=LS.get("tcOn","0")==="1";h.value=String(LS.get("tcH",720));f.value=String(LS.get("tcFps",25));on.onchange=function(){LS.set("tcOn",on.checked?"1":"0")};h.onchange=function(){LS.set("tcH",+h.value)};f.onchange=function(){LS.set("tcFps",+f.value)};});</script>
+        </div>
+      </div>
       <h3 class="setgrp">Dados e cópias</h3>
       <div class="setcards">
       <div class="panel setcard" id="stoCard">
@@ -4412,6 +4424,18 @@ function playChannel(c, slot=tvTarget, auto=false){
   /* v614: sem rede não se tenta abrir canais (nem as reaberturas automáticas): avisa uma vez e espera pelo regresso da ligação */
   if(navigator.onLine === false){ try{ toast("Sem ligação à internet. Os canais voltam quando o Wi-Fi ou os dados regressarem.", true); }catch(e){} return; }
   if(!c) return;
+  /* canais pela box (transcodificados): a box recebe o canal do IPTV e envia-o ao carro pelo relay; os YouTube não passam por aqui */
+  if(c.kind==="live" && !c.__tc && LS.get("tcOn","0")==="1" && ytPhoneKeys()){
+    ytPhoneBase().then(b => {
+      if(b && YTP.box){ const K = ytPhoneKeys(), sid = "s" + Date.now().toString(36), h = +LS.get("tcH", 720) || 720, fps = +LS.get("tcFps", 25) || 25;
+        const kb = h >= 1080 ? 4000 : h >= 720 ? 2000 : 1000;
+        window.__tcLast = {base:b, tok:K.tok, sid};
+        playChannel(Object.assign({}, c, {__tc:true, url: b + "/t/" + K.tok + "/tc.ts?u=" + encodeURIComponent(c.url) + "&s=" + sid + "&h=" + h + "&fps=" + fps + "&kbps=" + kb}), slot, auto); }
+      else playChannel(Object.assign({}, c, {__tc:true}), slot, auto);
+    });
+    return;
+  }
+  if(window.__tcLast && !c.__tc){ const t = window.__tcLast; window.__tcLast = null; fetch(t.base + "/t/" + t.tok + "/tcstop?s=" + t.sid, {cache:"no-store"}).catch(() => {}); }
   if(tvBlocked(c)){ toast("Vídeo só com o carro parado.", true); tvLockUi(); return; }
   /* o leitor (hls.js) ainda está a carregar: espera por ele em vez de falhar com «código 4» */
   if(!window.Hls && !window.__hlsDone && window.__hlsP && !window.ANDROID){

@@ -381,6 +381,44 @@ def yt_bytes(resp, method, s, f, rng):
     r.close(); resp.end()
     ylog("fim %s %s em %d ms · HTTP %d, %d bytes" % (f, rng, (time.time() - t0) * 1000, code, n))
 
+# ------------------------------------------------------------------ canal do IPTV transcodificado (pelo relay)
+# Só um canal de cada vez: um novo pedido fecha o anterior. A app manda /tcstop quando sai; há também um limite de 4 h.
+TC = {"proc": None, "sid": None}
+TC_LOCK = threading.Lock()
+
+def tc_stop(sid=None):
+    with TC_LOCK:
+        if sid and TC.get("sid") != sid: return
+        p = TC.get("proc")
+        if p and p.poll() is None:
+            try: p.kill()
+            except Exception: pass
+        TC["proc"] = None; TC["sid"] = None
+
+def tc_serve(resp, src, sid, hh, fps, kb):
+    ff = shutil.which("ffmpeg")
+    if not ff: resp.full(500, "text/plain", "sem ffmpeg na box"); return
+    tc_stop()
+    cmd = [ff, "-hide_banner", "-loglevel", "error", "-threads", "0", "-skip_loop_filter", "all", "-user_agent", UA_DL, "-i", src,
+           "-vf", "fps=%d,scale=-2:%d:flags=fast_bilinear" % (fps, hh), "-c:v", "libx264", "-preset", "ultrafast", "-tune", "zerolatency",
+           "-b:v", "%dk" % kb, "-maxrate", "%dk" % kb, "-bufsize", "%dk" % (kb * 2), "-g", str(fps * 2), "-c:a", "aac", "-b:a", "64k", "-ac", "2",
+           "-f", "mpegts", "pipe:1"]
+    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    with TC_LOCK: TC["proc"] = p; TC["sid"] = sid
+    ylog("canal transcodificado: %dp %d img/s %d kbps" % (hh, fps, kb))
+    resp.head(200, {"content-type": "video/mp2t"})
+    t_fim = time.time() + 4 * 3600
+    try:
+        while time.time() < t_fim:
+            b = p.stdout.read(65536)
+            if not b: break
+            resp.data(b)
+    except Exception: pass
+    finally:
+        tc_stop(sid)
+        try: resp.end()
+        except Exception: pass
+
 def serve(ws, q, tok):
     resp = Resp(ws, int(q.get("id", 0)))
     try:
@@ -413,6 +451,10 @@ def serve(ws, q, tok):
             if f == "x" and qs.get("url"): proxy_any(resp, qs["url"], s["ua"], rng); return
             if f in ("v.mp4", "a.mp4", "m.mp4"): yt_bytes(resp, method, s, f, rng); return
             resp.full(404, "text/plain", "nao encontrado"); return
+        if route in ("tc", "tc.ts") and qs.get("u", "").startswith("http"):
+            tc_serve(resp, qs["u"], qs.get("s", ""), int(qs.get("h") or 480), int(qs.get("fps") or 25), int(qs.get("kbps") or 1500)); return
+        if route == "tcstop":
+            tc_stop(qs.get("s") or None); resp.full(200, "application/json; charset=utf-8", '{"ok": true}'); return
         if route == "yl" and qs.get("url"):
             proxy_any(resp, qs["url"], UA_IOS, rng); return
         resp.full(404, "text/plain", "nao encontrado")
@@ -972,6 +1014,29 @@ def lan_server(c):
                                 except Exception: pass
                     rec_save(c)
                 return self._j({"ok": bool(r)})
+            if p == "/tc":
+                # canal do IPTV transcodificado pela box e entregue ao carro (fluxo MPEG-TS, termina quando o cliente sai)
+                src = q.get("u", "")
+                if not src.startswith("http"): return self._j({"ok": False, "motivo": "sem canal"}, 400)
+                ff = shutil.which("ffmpeg")
+                if not ff: return self._j({"ok": False, "motivo": "sem ffmpeg na box"}, 500)
+                hh = int(q.get("h") or 480); fps = int(q.get("fps") or 25); kb = int(q.get("kbps") or 1500)
+                cmd = [ff, "-hide_banner", "-loglevel", "error", "-threads", "0", "-skip_loop_filter", "all", "-user_agent", UA_DL, "-i", src,
+                       "-vf", "fps=%d,scale=-2:%d:flags=fast_bilinear" % (fps, hh), "-c:v", "libx264", "-preset", "ultrafast", "-tune", "zerolatency",
+                       "-b:v", "%dk" % kb, "-maxrate", "%dk" % kb, "-bufsize", "%dk" % (kb * 2), "-g", str(fps * 2), "-c:a", "aac", "-b:a", "64k", "-ac", "2",
+                       "-f", "mpegts", "pipe:1"]
+                self.send_response(200); self.send_header("Content-Type", "video/mp2t"); self.send_header("Connection", "close"); self.end_headers()
+                self.close_connection = True
+                pr = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+                try:
+                    while True:
+                        b = pr.stdout.read(65536)
+                        if not b: break
+                        self.wfile.write(b)
+                except Exception: pass
+                finally:
+                    pr.kill(); pr.wait()
+                return
             if p == "/f":
                 f = os.path.realpath(q.get("p", ""))
                 if not any(f.startswith(r + "/") for r in roots) or not os.path.isfile(f): return self._j({"ok": False}, 404)
