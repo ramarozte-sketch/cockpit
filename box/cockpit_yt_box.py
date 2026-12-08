@@ -14,7 +14,7 @@ Usa só a biblioteca padrão do Python. Configuração em /etc/cockpit-yt.conf:
 import base64, collections, hashlib, json, os, random, re, socket, ssl, struct, sys, threading, time
 import urllib.error, urllib.parse, urllib.request
 
-VERSION = "1.7"
+VERSION = "1.8"
 CONF = os.environ.get("COCKPIT_YT_CONF", "/etc/cockpit-yt.conf")
 ALPH = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 MAXH = 480
@@ -1147,6 +1147,27 @@ def lan_server(c):
             if p == "/f":
                 f = os.path.realpath(q.get("p", ""))
                 if not any(f.startswith(r + "/") for r in roots) or not os.path.isfile(f): return self._j({"ok": False}, 404)
+                if q.get("remux") == "1":
+                    # gravação da box limpa para leitores exigentes: só imagem e o 1.º som, som em AAC, imagem copiada (quase sem CPU)
+                    ff = shutil.which("ffmpeg")
+                    if not ff: return self._j({"ok": False, "motivo": "sem ffmpeg"}, 500)
+                    ss = int(float(q.get("ss") or 0))
+                    cmd = [ff, "-hide_banner", "-loglevel", "error"] + (["-ss", str(ss)] if ss else []) + ["-i", f, "-map", "0:v:0", "-map", "0:a:0?",
+                           "-c:v", "copy", "-c:a", "aac", "-b:a", "160k", "-ac", "2", "-f", "mpegts", "pipe:1"]
+                    pr = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+                    self.send_response(200); self.send_header("Content-Type", "video/mp2t"); self.send_header("Connection", "close"); self.end_headers()
+                    self.close_connection = True
+                    try:
+                        if not head:
+                            while True:
+                                chunk = pr.stdout.read(262144)
+                                if not chunk: break
+                                self.wfile.write(chunk)
+                    except Exception: pass
+                    finally:
+                        try: pr.kill()
+                        except Exception: pass
+                    return
                 size = os.path.getsize(f); a, b = 0, size - 1; st = 200
                 rec = next((r for r in REC["list"] if r.get("file") == f and r.get("st") == "rec"), None)
                 rm = re.match(r"bytes=(\d*)-", self.headers.get("Range") or "")
