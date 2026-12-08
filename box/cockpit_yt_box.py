@@ -14,7 +14,7 @@ Usa só a biblioteca padrão do Python. Configuração em /etc/cockpit-yt.conf:
 import base64, collections, hashlib, json, os, random, re, socket, ssl, struct, sys, threading, time
 import urllib.error, urllib.parse, urllib.request
 
-VERSION = "1.5"
+VERSION = "1.6"
 CONF = os.environ.get("COCKPIT_YT_CONF", "/etc/cockpit-yt.conf")
 ALPH = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 MAXH = 480
@@ -770,10 +770,19 @@ def read_for(url, secs, ua=UA_DL, maxb=40_000_000):
     o.update(ts_info(head))
     return o
 
-def port_open(p):
+def lan_ip():
     try:
-        s = socket.create_connection(("127.0.0.1", p), timeout=2); s.close(); return True
-    except Exception: return False
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.connect(("8.8.8.8", 53)); ip = s.getsockname()[0]; s.close(); return ip
+    except Exception: return ""
+def port_host(p):
+    """Em que endereço responde a porta (o Enigma2 às vezes só escuta em IPv6 ou no IP da rede)."""
+    for h in ("127.0.0.1", lan_ip(), "::1"):
+        if not h: continue
+        try:
+            s = socket.create_connection((h, p), timeout=2); s.close(); return h
+        except Exception: pass
+    return None
+def port_open(p): return port_host(p) is not None
 
 def transcode_test(url, width=854, height=480, kbps=1000):
     DL["pause_until"] = max(DL["pause_until"], time.time() + 120)   # a conta só tem 1 ligação: as transferências esperam
@@ -783,12 +792,28 @@ def transcode_test(url, width=854, height=480, kbps=1000):
     rep["origem"] = read_for(u, 8)
     time.sleep(3)   # deixa o servidor fechar a ligação anterior
     ref = "4097:0:1:0:0:0:0:0:0:0:" + urllib.parse.quote(u, safe="") + ":Cockpit teste"
-    hw = {"porta8002": port_open(8002), "porta8001": port_open(8001)}
-    if hw["porta8002"]:
-        q = "?bitrate=%d&width=%d&height=%d&aspectratio=2&interlaced=0" % (kbps * 1000, width, height)
-        hw.update(read_for("http://127.0.0.1:8002/" + urllib.parse.quote(ref, safe=":") + q, 12, ua="Mozilla/5.0"))
-    else:
-        hw["ok"] = False; hw["motivo"] = "a box não tem o serviço de transcodificação (porta 8002) ligado"
+    h2, h1 = port_host(8002), port_host(8001)
+    hw = {"porta8002": bool(h2), "porta8001": bool(h1)}
+    try:
+        with open("/etc/enigma2/settings", encoding="utf-8", errors="replace") as fs:
+            hw["definicoes"] = [l.strip() for l in fs if re.search(r"transcod|streaming|encoder", l, re.I)][:12]
+    except Exception: pass
+    q = "?bitrate=%d&width=%d&height=%d&aspectratio=2&interlaced=0" % (kbps * 1000, width, height)
+    tries = []
+    for host, port in ((h2, 8002), (h1, 8001)):
+        if not host: continue
+        hh = "[%s]" % host if ":" in host else host
+        res = read_for("http://%s:%d/" % (hh, port) + urllib.parse.quote(ref, safe=":") + q, 12, ua="Mozilla/5.0")
+        res["porta"] = port; tries.append(res)
+        o0 = rep["origem"].get("mbps") or 0
+        if res.get("ok") and res.get("ts") and res.get("video") and (not o0 or res.get("mbps", 99) < o0 * 0.6):
+            hw.update(res); hw["ok"] = True; break
+        time.sleep(3)
+    hw["tentativas"] = tries
+    if not hw.get("ok"):
+        hw["ok"] = False
+        hw["motivo"] = ("a porta 8002 não responde: liga a transcodificação no menu da box (Plugins › Multi Transcoding Setup)" if not h2
+                        else "a box respondeu mas não reduziu o canal (o codificador pode não aceitar canais IPTV)")
     rep["hardware"] = hw
     time.sleep(3)
     ff = shutil.which("ffmpeg")
@@ -828,7 +853,7 @@ def transcode_test(url, width=854, height=480, kbps=1000):
     # pacotes de transcodificação por hardware disponíveis na imagem (não instala nada)
     try:
         out = subprocess.run(["opkg", "list"], capture_output=True, timeout=60).stdout.decode("utf-8", "replace")
-        hw["pacotes"] = sorted({l.split(" - ")[0] for l in out.splitlines() if re.search(r"transcod|streamproxy", l, re.I)})[:8]
+        hw["pacotes"] = sorted({l.split(" - ")[0].strip() for l in out.splitlines() if re.match(r"^[a-z0-9][a-z0-9.+-]+ - ", l) and re.search(r"transcod|streamproxy", l.split(" - ")[0], re.I)})[:8]
     except Exception: pass
     rep["software"] = sw
     o = rep["origem"].get("mbps") or 0
