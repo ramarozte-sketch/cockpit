@@ -14,7 +14,7 @@ Usa só a biblioteca padrão do Python. Configuração em /etc/cockpit-yt.conf:
 import base64, collections, hashlib, json, os, random, re, socket, ssl, struct, sys, threading, time
 import urllib.error, urllib.parse, urllib.request
 
-VERSION = "1.2"
+VERSION = "1.3"
 CONF = os.environ.get("COCKPIT_YT_CONF", "/etc/cockpit-yt.conf")
 ALPH = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 MAXH = 480
@@ -815,6 +815,30 @@ def lan_server(c):
                 f = os.path.realpath(q.get("p", ""))
                 if not any(f.startswith(r + "/") for r in roots) or not os.path.isfile(f): return self._j({"ok": False}, 404)
                 size = os.path.getsize(f); a, b = 0, size - 1; st = 200
+                rec = next((r for r in REC["list"] if r.get("file") == f and r.get("st") == "rec"), None)
+                rm = re.match(r"bytes=(\d*)-", self.headers.get("Range") or "")
+                if rec and (not rm or not rm.group(1) or int(rm.group(1)) == 0):
+                    # gravação a decorrer: envia o ficheiro e continua a enviar o que vai sendo gravado (sem tamanho fixo),
+                    # senão o leitor parava quando chegava ao tamanho que o ficheiro tinha ao abrir
+                    self.send_response(200); self.send_header("Content-Type", "video/mp2t"); self.send_header("Connection", "close"); self.end_headers()
+                    self.close_connection = True
+                    if head: return
+                    with open(f, "rb") as fh:
+                        if q.get("live") == "1":   # ver o canal em direto a partir da gravação: começa perto do fim (≈ 3 MB atrás)
+                            off = max(0, os.path.getsize(f) - 3 * 1024 * 1024); fh.seek(off - off % 188)
+                        idle = 0
+                        while True:
+                            chunk = fh.read(262144)
+                            if chunk:
+                                idle = 0
+                                try: self.wfile.write(chunk)
+                                except Exception: break
+                                continue
+                            if rec.get("st") != "rec": break
+                            idle += 1
+                            if idle > 120: break   # 1 min sem nada novo
+                            time.sleep(0.5)
+                    return
                 m = re.match(r"bytes=(\d*)-(\d*)", self.headers.get("Range") or "")
                 if m:
                     st = 206
