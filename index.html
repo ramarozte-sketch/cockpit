@@ -4430,7 +4430,7 @@ function playChannel(c, slot=tvTarget, auto=false){
       if(b && YTP.box){ const K = ytPhoneKeys(), sid = "s" + Date.now().toString(36), h = +LS.get("tcH", 720) || 720, fps = +LS.get("tcFps", 25) || 25;
         const kb = h >= 1080 ? 4000 : h >= 720 ? 2000 : 1000;
         window.__tcLast = {base:b, tok:K.tok, sid};
-        playChannel(Object.assign({}, c, {__tc:true, url: b + "/t/" + K.tok + "/tc.ts?u=" + encodeURIComponent(c.url) + "&s=" + sid + "&h=" + h + "&fps=" + fps + "&kbps=" + kb}), slot, auto); }
+        playChannel(Object.assign({}, c, {__tc:true, url: b + "/t/" + K.tok + "/tc.ts?u=" + encodeURIComponent(canalOrigem(c.url)) + "&s=" + sid + "&h=" + h + "&fps=" + fps + "&kbps=" + kb}), slot, auto); }
       else playChannel(Object.assign({}, c, {__tc:true}), slot, auto);
     });
     return;
@@ -7752,6 +7752,8 @@ function ytRelayBase(){
   const m = p.match(/^https:\/\/[^./]+\.([^./]+)\.workers\.dev$/i);
   return m ? "https://cockpit-relay." + m[1] + ".workers.dev" : "";
 }
+/* o canal original do IPTV: se o endereço já é um pedido de transcodificação (relay ou box), tira-se a camada, para a box nunca receber o relay como origem */
+function canalOrigem(u){ u = String(u || ""); for(let i = 0; i < 4; i++){ const m = /\/tc\.ts\?u=([^&]+)/.exec(u); if(!m) break; try{ u = decodeURIComponent(m[1]); }catch(e){ break; } } return u; }
 async function ytPhoneBase(force){
   const K = ytPhoneKeys(); if(!K) return null;
   if(!force && YTP.base && Date.now() - YTP.at < 120000) return YTP.base;
