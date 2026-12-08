@@ -853,7 +853,7 @@ def transcode_test(url, width=854, height=480, kbps=1000):
     # pacotes de transcodificação por hardware disponíveis na imagem (não instala nada)
     try:
         out = subprocess.run(["opkg", "list"], capture_output=True, timeout=60).stdout.decode("utf-8", "replace")
-        hw["pacotes"] = sorted({l.split(" - ")[0].strip() for l in out.splitlines() if re.match(r"^[a-z0-9][a-z0-9.+-]+ - ", l) and re.search(r"transcod|streamproxy", l.split(" - ")[0], re.I)})[:8]
+        hw["pacotes"] = sorted({l.split(" - ")[0].strip() for l in out.splitlines() if re.match(r"^[a-z0-9][a-z0-9.+-]+ - ", l) and re.search(r"transcod|streamproxy", l.split(" - ")[0], re.I) and not l.startswith("gstreamer")})[:8]
     except Exception: pass
     rep["software"] = sw
     o = rep["origem"].get("mbps") or 0
@@ -943,6 +943,7 @@ def lan_server(c):
             if p == "/api/transcode-instalar":
                 pk = q.get("pkg", "")
                 if not re.match(r"^[a-z0-9.+-]*(transcod|streamproxy)[a-z0-9.+-]*$", pk, re.I): return self._j({"ok": False, "motivo": "pacote não permitido"}, 400)
+                subprocess.run(["opkg", "update"], capture_output=True, timeout=180)
                 r = subprocess.run(["opkg", "install", pk], capture_output=True, timeout=300)
                 out = (r.stdout + r.stderr).decode("utf-8", "replace")[-400:]
                 ylog("transcodificação: opkg install %s → %d" % (pk, r.returncode))
