@@ -14,7 +14,7 @@ Usa só a biblioteca padrão do Python. Configuração em /etc/cockpit-yt.conf:
 import base64, collections, hashlib, json, os, random, re, socket, ssl, struct, sys, threading, time
 import urllib.error, urllib.parse, urllib.request
 
-VERSION = "1.6"
+VERSION = "1.7"
 CONF = os.environ.get("COCKPIT_YT_CONF", "/etc/cockpit-yt.conf")
 ALPH = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 MAXH = 480
@@ -395,11 +395,11 @@ def tc_stop(sid=None):
             except Exception: pass
         TC["proc"] = None; TC["sid"] = None
 
-def tc_serve(resp, src, sid, hh, fps, kb):
+def tc_serve(resp, src, sid, hh, fps, kb, ss=0):
     ff = shutil.which("ffmpeg")
     if not ff: resp.full(500, "text/plain", "sem ffmpeg na box"); return
     tc_stop()
-    cmd = [ff, "-hide_banner", "-loglevel", "error", "-threads", "0", "-skip_loop_filter", "all", "-user_agent", UA_DL, "-i", src,
+    cmd = [ff, "-hide_banner", "-loglevel", "error", "-threads", "0", "-skip_loop_filter", "all"] + (["-user_agent", UA_DL] if src.startswith("http") else ["-re"]) + (["-ss", str(int(ss))] if ss else []) + ["-i", src,
            "-vf", "fps=%d,scale=-2:%d:flags=fast_bilinear" % (fps, hh), "-c:v", "libx264", "-preset", "ultrafast", "-tune", "zerolatency",
            "-b:v", "%dk" % kb, "-maxrate", "%dk" % kb, "-bufsize", "%dk" % (kb * 2), "-g", str(fps * 2), "-c:a", "aac", "-b:a", "64k", "-ac", "2",
            "-f", "mpegts", "pipe:1"]
@@ -418,6 +418,52 @@ def tc_serve(resp, src, sid, hh, fps, kb):
         tc_stop(sid)
         try: resp.end()
         except Exception: pass
+
+# ---------------------------------------------------------------- disco da box visto de fora (Cockpit no carro)
+CTYPE = {"mp4": "video/mp4", "m4v": "video/mp4", "mkv": "video/x-matroska", "ts": "video/mp2t", "avi": "video/x-msvideo", "webm": "video/webm", "mov": "video/quicktime"}
+
+def disk_roots(c):
+    return [os.path.realpath(dl_dir(c)), os.path.realpath(rec_dir(c)), "/media/hdd/movie", "/media/usb/movie"]
+
+def disk_file(c, p):
+    f = os.path.realpath(p or "")
+    return f if any(f.startswith(r + "/") for r in disk_roots(c)) and os.path.isfile(f) else None
+
+def disk_list(c):
+    out, seen = [], set()
+    for d in list(DL["list"]):
+        f = d.get("file", "")
+        if d.get("st") != "done" or not os.path.isfile(f): continue
+        seen.add(os.path.realpath(f)); st = os.stat(f)
+        nm = d.get("name") or os.path.basename(f)
+        if d.get("kind") == "episode" and d.get("group"): nm = "%s · T%dE%02d · %s" % (d["group"], d.get("season", 0), d.get("ep", 0), nm)
+        out.append({"file": f, "name": nm, "tipo": "transferência", "logo": d.get("logo", ""), "size": st.st_size, "t": int(st.st_mtime * 1000)})
+    for r in recordings(c):
+        if os.path.realpath(r["file"]) in seen: continue
+        out.append({"file": r["file"], "name": r["name"], "desc": r.get("desc", ""), "tipo": "gravação", "logo": "", "size": r["size"], "t": r["t"]})
+    for x in out: x["ext"] = (os.path.splitext(x["file"])[1][1:] or "ts").lower()
+    return sorted(out, key=lambda x: -x["t"])
+
+def serve_file(resp, f, rng, method):
+    size = os.path.getsize(f); a, b, code = 0, size - 1, 200
+    m = re.match(r"bytes=(\d*)-(\d*)", rng or "")
+    if m and (m.group(1) or m.group(2)):
+        if m.group(1): a = int(m.group(1)); b = int(m.group(2)) if m.group(2) else size - 1
+        else: a = max(0, size - int(m.group(2)))
+        b = min(b, size - 1)
+        if a > b: resp.full(416, "text/plain", "fora do ficheiro"); return
+        code = 206
+    hd = {"content-type": CTYPE.get(os.path.splitext(f)[1][1:].lower(), "application/octet-stream"), "accept-ranges": "bytes", "content-length": str(b - a + 1)}
+    if code == 206: hd["content-range"] = "bytes %d-%d/%d" % (a, b, size)
+    resp.head(code, hd)
+    if method != "HEAD":
+        with open(f, "rb") as fh:
+            fh.seek(a); left = b - a + 1
+            while left > 0:
+                chunk = fh.read(min(262144, left))
+                if not chunk: break
+                resp.data(chunk); left -= len(chunk)
+    resp.end()
 
 def _route(resp, q, tok):
     try:
@@ -452,6 +498,16 @@ def _route(resp, q, tok):
             resp.full(404, "text/plain", "nao encontrado"); return
         if route in ("tc", "tc.ts") and qs.get("u", "").startswith("http"):
             tc_serve(resp, qs["u"], qs.get("s", ""), int(qs.get("h") or 480), int(qs.get("fps") or 25), int(qs.get("kbps") or 1500)); return
+        if route == "disco":
+            resp.full(200, "application/json; charset=utf-8", json.dumps({"ok": True, "list": disk_list(read_conf())}, ensure_ascii=False)); return
+        if route == "df":
+            f = disk_file(read_conf(), qs.get("p"))
+            if not f: resp.full(404, "text/plain", "ficheiro não encontrado"); return
+            serve_file(resp, f, rng, method); return
+        if route == "dftc.ts":
+            f = disk_file(read_conf(), qs.get("p"))
+            if not f: resp.full(404, "text/plain", "ficheiro não encontrado"); return
+            tc_serve(resp, f, qs.get("s", ""), int(qs.get("h") or 480), int(qs.get("fps") or 25), int(qs.get("kbps") or 1000), int(float(qs.get("ss") or 0))); return
         if route == "tcstop":
             tc_stop(qs.get("s") or None); resp.full(200, "application/json; charset=utf-8", '{"ok": true}'); return
         if route == "yl" and qs.get("url"):

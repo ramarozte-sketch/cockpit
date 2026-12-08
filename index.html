@@ -1240,6 +1240,7 @@ body.layout-atv .rail{display:none}
             <button class="tab" data-kind="fav" aria-selected="false" title="Favoritos"><i>★</i>Favs</button>
             <button class="tab" data-kind="free" aria-selected="false" title="Canais abertos portugueses"><i>📡</i>Abertos</button>
             <button class="tab" data-kind="intl" aria-selected="false" title="Canais internacionais gratuitos"><i>🌍</i>Mundo</button>
+            <button class="tab" data-kind="box" aria-selected="false" title="Gravações e transferências no disco da box"><i>🗄</i>Box</button>
           </div>
           <div class="tvfind">
             <label class="tvsearch"><span aria-hidden="true">🔎</span><input type="search" id="tvSearch" placeholder="Procurar canal, filme ou série" aria-label="Procurar"></label>
@@ -4177,6 +4178,7 @@ const hm = t => new Date(t).toLocaleTimeString("pt-PT",{hour:"2-digit",minute:"2
 /* Capas e logos: em páginas https os endereços http:// são bloqueados (conteúdo misto). Passa pelo proxy se existir, senão tenta https. */
 function imgSrc(u){ u = String(u||""); if(!/^http:/i.test(u) || PAGE_HTTP) return u; try{ return HASPX() ? px(u) : u.replace(/^http:/i,"https:"); }catch(e){ return u.replace(/^http:/i,"https:"); } }
 function fillGroups(){
+  if(tvKind==="box"){ $("tvGroup").innerHTML = ""; $("tvGroup").hidden = true; return; }
   if(tvKind==="free"){ $("tvGroup").innerHTML = ""; $("tvGroup").hidden = true; return; }
   if(tvKind==="intl"){ $("tvGroup").hidden = false; $("tvGroup").innerHTML = INTL_SETS.map(([k,l])=>`<option value="${k}"${k===intlSet?" selected":""}>${esc(l)}</option>`).join(""); return; }
   $("tvGroup").hidden = false;
@@ -4210,14 +4212,14 @@ function renderTvList(pre){
   const scoped = Array.isArray(pre); window.__tvScoped = scoped;
   if(!scoped && tvScope && q.length >= 2){ return renderTvScoped(q); }
   if(tvKind==="free") freeSportMerge();
-  let list = tvKind==="free" ? freeChans : tvKind==="intl" ? intlChans : channels.filter(c => tvKind==="fav" ? favs.has(c.url) : c.kind===tvKind);
+  let list = tvKind==="box" ? boxChans : tvKind==="free" ? freeChans : tvKind==="intl" ? intlChans : channels.filter(c => tvKind==="fav" ? favs.has(c.url) : c.kind===tvKind);
   if(tvKind==="free" || tvKind==="intl"){ $("freeTools").hidden = false; if($("hideDead").checked) list = list.filter(c=>hState(c)!=="dead"); list = [...list].sort((a,b)=>(hState(a)==="ok"?0:1)-(hState(b)==="ok"?0:1)); } else $("freeTools").hidden = true;
   if(tvKind==="fav") list = [...channels, ...freeChans].filter((c,i,a)=>favs.has(c.url) && a.findIndex(x=>x.url===c.url)===i);
   const isGen = !!g && g.startsWith("g:") && (tvKind === "movie" || tvKind === "series");
   if(isGen) list = genreIndex(tvKind).get(g.slice(2)) || [];
   else if(g && tvKind!=="free" && tvKind!=="intl") list = list.filter(c=>c.group===g);
   if(q) list = list.filter(c=>norm(c.name).includes(q));
-  list = orgChannels(list, orgKindNow(), tvKind==="fav" || isGen ? "x" : g);
+  if(tvKind!=="box") list = orgChannels(list, orgKindNow(), tvKind==="fav" || isGen ? "x" : g);
   if(scoped){ list = pre; $("freeTools").hidden = true; }
   const _k = (scoped ? "sc:" + tvScope : tvKind)+"|"+g+"|"+q; if(window.__tvK !== _k){ window.__tvK = _k; window.__tvLim = 25; }
   const paged = scoped ? tvScope !== "live" : tvKind==="movie" || tvKind==="series";
@@ -4227,6 +4229,7 @@ function renderTvList(pre){
     return `<div class="item" data-i="${i}"><button class="item" style="padding:0;min-height:0" data-play="${i}">${c.logo?`<img src="${esc(imgSrc(c.logo))}" alt="" loading="lazy" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'ph'}))">`:'<span class="ph"></span>'}<span class="t"><b>${(c.free?hBadge(c):"")}${esc(c.name)}</b><span>${window.__h265Tag&&window.__h265Tag(c)?'<i class="h265">H.265 · só parado</i> ':""}${nn?esc(hm(nn.now.start)+"–"+hm(nn.now.stop)+" "+nn.now.title):esc(c.group)}</span></span></button><button class="star ${favs.has(c.url)?"on":""}" data-fav="${i}" aria-label="Favorito">★</button></div>`;
   }).join("") || `<p class="muted small" style="margin:8px">Nada para mostrar.</p>`;
   if(tvKind==="intl" && !list.length) $("tvList").innerHTML = `<p class="muted small" style="margin:8px">${intlLoading ? "A carregar canais…" : esc(intlErr || "Nada para mostrar.")}</p>`;
+  if(tvKind==="box" && !list.length) $("tvList").innerHTML = `<p class="muted small" style="margin:8px">${boxLoading ? "A ler o disco da box…" : esc(boxErr || "Não há gravações nem transferências no disco da box.")}</p>`;
   if(tvKind==="free" && !list.length) $("tvList").innerHTML = `<p class="muted small" style="margin:8px">${freeLoading ? "A carregar canais…" : esc(freeErr || "Nada para mostrar.")}</p>`;
   $("tvCount").textContent = tvKind==="intl" && list.length ? `${list.length} canais gratuitos (${(INTL_SETS.find(x=>x[0]===intlSet)||[,""])[1]}). Listas públicas da comunidade: alguns estão em baixo ou bloqueados por país. Usa 🩺 Testar canais.` : tvKind==="free" && list.length ? `${list.length} canais públicos. 🌍 = pode só funcionar em Portugal. Alguns streams podem estar em baixo.` : list.length>300 ? `A mostrar 300 de ${list.length}. Usa a pesquisa ou as categorias.` : list.length ? `${list.length} entradas` : "";
   window.__tvFull = list;
@@ -4426,6 +4429,13 @@ function playChannel(c, slot=tvTarget, auto=false){
   if(navigator.onLine === false){ try{ toast("Sem ligação à internet. Os canais voltam quando o Wi-Fi ou os dados regressarem.", true); }catch(e){} return; }
   if(!c) return;
   /* canais pela box (transcodificados): a box recebe o canal do IPTV e envia-o ao carro pelo relay; os YouTube não passam por aqui */
+  if(c.__box && !c.__tc && LS.get("tcOn","0")==="1" && ytPhoneKeys()){   /* ficheiro do disco da box em versão leve (mesmas definições dos canais) */
+    const K = ytPhoneKeys(), sid = "s" + Date.now().toString(36), h = +LS.get("tcH", 720) || 720, fps = +LS.get("tcFps", 25) || 25;
+    const kb = (+LS.get("tcKbps", 0) || 0) || (h >= 1080 ? 4000 : h >= 720 ? 2000 : 1000);
+    window.__tcLast = {base:c.__base, tok:K.tok, sid};
+    playChannel(Object.assign({}, c, {__tc:true, kind:"live", url: c.__base + "/t/" + K.tok + "/dftc.ts?p=" + encodeURIComponent(c.__file) + "&s=" + sid + "&h=" + h + "&fps=" + fps + "&kbps=" + kb}), slot, auto);
+    return;
+  }
   if(c.kind==="live" && !c.__tc && LS.get("tcOn","0")==="1" && ytPhoneKeys()){
     ytPhoneBase().then(b => {
       if(b && YTP.box){ const K = ytPhoneKeys(), sid = "s" + Date.now().toString(36), h = +LS.get("tcH", 720) || 720, fps = +LS.get("tcFps", 25) || 25;
@@ -7624,7 +7634,7 @@ $("tvGroup").addEventListener("change", ()=>{ if(tvKind==="intl"){ intlSet = $("
 $("btnHealth").onclick = ()=> healthCheck((tvKind==="intl" ? intlChans : freeChans).slice());
 $("hideDead").onchange = renderTvList;
 intlSet = LS.get("intlSet", "gb") || "gb";
-document.querySelectorAll("[data-kind]").forEach(b=>b.onclick=()=>{ tvKind=b.dataset.kind; if(tvKind==="free") ensureFree(false); if(tvKind==="intl") ensureIntl(false); document.querySelectorAll("[data-kind]").forEach(x=>x.setAttribute("aria-selected", x===b)); fillGroups(); renderTvList(); });
+document.querySelectorAll("[data-kind]").forEach(b=>b.onclick=()=>{ tvKind=b.dataset.kind; if(tvKind==="box") ensureBox(); if(tvKind==="free") ensureFree(false); if(tvKind==="intl") ensureIntl(false); document.querySelectorAll("[data-kind]").forEach(x=>x.setAttribute("aria-selected", x===b)); fillGroups(); renderTvList(); });
 document.querySelectorAll("[data-mode]").forEach(b=>b.onclick=()=>{ $("stage").className="stage "+b.dataset.mode; document.querySelectorAll("[data-mode]").forEach(x=>x.setAttribute("aria-selected", x===b)); if(b.dataset.mode==="single") setTarget(0); try{ applyCaps(); }catch(e){} });
 function setTarget(t){ tvTarget=t; fmtDelay(); document.querySelectorAll("[data-target]").forEach(x=>x.setAttribute("aria-selected", +x.dataset.target===t)); document.querySelectorAll(".slot").forEach(s=>s.classList.toggle("active", +s.dataset.slot===t)); }
 document.querySelectorAll("[data-target]").forEach(b=>b.onclick=()=>{ setTarget(+b.dataset.target); updateCinemaBar(); });
@@ -7755,6 +7765,21 @@ function ytRelayBase(){
 }
 /* o canal original do IPTV: se o endereço já é um pedido de transcodificação (relay ou box), tira-se a camada, para a box nunca receber o relay como origem */
 function canalOrigem(u){ u = String(u || ""); for(let i = 0; i < 4; i++){ const m = /\/tc\.ts\?u=([^&]+)/.exec(u); if(!m) break; try{ u = decodeURIComponent(m[1]); }catch(e){ break; } } return u; }
+/* disco da box no carro: gravações e transferências, pelo acesso direto (ramaro.ddns.net) ou pelo relay */
+let boxChans = [], boxLoading = false, boxErr = "";
+const fmtGB = n => n >= 1e9 ? (n / 1e9).toFixed(1) + " GB" : Math.round(n / 1e6) + " MB";
+async function ensureBox(){
+  if(boxLoading) return; boxLoading = true; boxErr = ""; renderTvList();
+  try{
+    const K = ytPhoneKeys(); if(!K) throw new Error("Falta a chave do Cockpit nas definições.");
+    const b = await ytPhoneBase(); if(!b || !YTP.box) throw new Error("A box não está a responder.");
+    const r = await ytFetchT(b + "/t/" + K.tok + "/disco", 8000); const j = await r.json();
+    boxChans = (j.list || []).map(x => ({name:x.name, kind:"movie", logo:x.logo || "", __box:true, __base:b, __file:x.file, __ext:x.ext,
+      group:(x.tipo === "gravação" ? "⏺ Gravação" : "⬇ Transferência") + " · " + fmtGB(x.size) + " · " + new Date(x.t).toLocaleDateString("pt-PT"),
+      url: b + "/t/" + K.tok + "/df/f." + (x.ext || "ts") + "?p=" + encodeURIComponent(x.file)}));
+  }catch(e){ boxErr = String(e && e.message || e); boxChans = []; }
+  boxLoading = false; if(tvKind === "box") renderTvList();
+}
 async function ytPhoneBase(force){
   const K = ytPhoneKeys(); if(!K) return null;
   if(!force && YTP.base && Date.now() - YTP.at < 120000) return YTP.base;
