@@ -943,6 +943,25 @@ def lan_server(c):
             u = urllib.parse.urlsplit(self.path); q = dict(urllib.parse.parse_qsl(u.query))
             if not code or q.get("k") != code: return self._j({"ok": False, "motivo": "código errado"}, 403)
             p = u.path
+            if p == "/api/conf":
+                # muda o código, o endereço do Worker e a chave da box; só a partir da rede de casa e com o código atual
+                ip = self.client_address[0]
+                if self.command != "POST" or not re.match(r"^(192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.|127\.)", ip):
+                    return self._j({"ok": False, "motivo": "só POST da rede de casa"}, 403)
+                ln = int(self.headers.get("Content-Length") or 0)
+                try: o = json.loads((self.rfile.read(ln) if ln else b"{}").decode("utf-8"))
+                except Exception: return self._j({"ok": False, "motivo": "pedido inválido"}, 400)
+                cur = read_conf()
+                for kk in ("proxy", "chave", "codigo"):
+                    if isinstance(o.get(kk), str): cur[kk] = o[kk].strip()
+                if not re.match(r"^[A-Za-z0-9]{4,12}$", cur.get("codigo", "")):
+                    return self._j({"ok": False, "motivo": "código: 4 a 12 letras ou números"}, 400)
+                tmp = CONF + ".new"
+                with open(tmp, "w", encoding="utf-8") as fh: fh.write("".join("%s=%s\n" % (k2, v2) for k2, v2 in cur.items()))
+                os.chmod(tmp, 0o600); os.replace(tmp, CONF)
+                self._j({"ok": True, "reinicia": True})
+                subprocess.Popen(["sh", "-c", "sleep 2; /etc/init.d/cockpit-yt restart"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+                return
             if p == "/api/info":
                 du = shutil.disk_usage(dl_dir(c))
                 return self._j({"ok": True, "app": "cockpit-box", "versao": VERSION, "pasta": dl_dir(c), "livre": du.free, "total": du.total, "pausa": DL["paused"]})
