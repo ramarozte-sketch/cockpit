@@ -874,8 +874,7 @@ def transcode_test(url, width=854, height=480, kbps=1000):
     hw["tentativas"] = tries
     if not hw.get("ok"):
         hw["ok"] = False
-        hw["motivo"] = ("a porta 8002 não responde: liga a transcodificação no menu da box (Plugins › Multi Transcoding Setup)" if not h2
-                        else "a box respondeu mas não reduziu o canal (o codificador pode não aceitar canais IPTV)")
+        hw["motivo"] = "o codificador da box não aceita canais IPTV (só canais da antena); não há pacote que resolva isto"
     rep["hardware"] = hw
     time.sleep(3)
     ff = shutil.which("ffmpeg")
@@ -910,12 +909,12 @@ def transcode_test(url, width=854, height=480, kbps=1000):
     hw["instalados"] = []
     try:
         st = subprocess.run(["opkg", "list-installed"], capture_output=True, timeout=30).stdout.decode("utf-8", "replace")
-        hw["instalados"] = sorted({l.split(" - ")[0] for l in st.splitlines() if re.search(r"transcod|streamproxy", l, re.I)})
+        hw["instalados"] = sorted({l.split(" - ")[0] for l in st.splitlines() if l.startswith("enigma2-plugin-") and re.search(r"transcod|streamproxy", l, re.I)})
     except Exception: pass
     # pacotes de transcodificação por hardware disponíveis na imagem (não instala nada)
     try:
         out = subprocess.run(["opkg", "list"], capture_output=True, timeout=60).stdout.decode("utf-8", "replace")
-        hw["pacotes"] = sorted({l.split(" - ")[0].strip() for l in out.splitlines() if re.match(r"^[a-z0-9][a-z0-9.+-]+ - ", l) and re.search(r"transcod|streamproxy", l.split(" - ")[0], re.I) and not l.startswith("gstreamer")})[:8]
+        hw["pacotes"] = sorted({l.split(" - ")[0].strip() for l in out.splitlines() if re.match(r"^[a-z0-9][a-z0-9.+-]+ - ", l) and l.startswith("enigma2-plugin-") and re.search(r"transcod|streamproxy", l.split(" - ")[0], re.I)} - set(hw["instalados"]))[:8]
     except Exception: pass
     rep["software"] = sw
     o = rep["origem"].get("mbps") or 0
@@ -1031,7 +1030,7 @@ def lan_server(c):
             if p == "/api/gravacoes": return self._j({"ok": True, "list": recordings(c)})
             if p == "/api/transcode-instalar":
                 pk = q.get("pkg", "")
-                if not re.match(r"^[a-z0-9.+-]*(transcod|streamproxy)[a-z0-9.+-]*$", pk, re.I): return self._j({"ok": False, "motivo": "pacote não permitido"}, 400)
+                if not re.match(r"^enigma2-plugin-[a-z0-9.+-]*(transcod|streamproxy)[a-z0-9.+-]*$", pk, re.I): return self._j({"ok": False, "motivo": "pacote não permitido"}, 400)
                 subprocess.run(["opkg", "update"], capture_output=True, timeout=180)
                 r = subprocess.run(["opkg", "install", pk], capture_output=True, timeout=300)
                 out = (r.stdout + r.stderr).decode("utf-8", "replace")[-400:]
