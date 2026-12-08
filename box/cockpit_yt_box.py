@@ -403,7 +403,10 @@ def tc_serve(resp, src, sid, hh, fps, kb, ss=0):
            "-vf", "fps=%d,scale=-2:%d:flags=fast_bilinear" % (fps, hh), "-c:v", "libx264", "-preset", "ultrafast", "-tune", "zerolatency",
            "-b:v", "%dk" % kb, "-maxrate", "%dk" % kb, "-bufsize", "%dk" % (kb * 2), "-g", str(fps * 2), "-c:a", "aac", "-b:a", "64k", "-ac", "2",
            "-f", "mpegts", "pipe:1"]
-    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    err = []
+    threading.Thread(target=lambda: err.extend(p.stderr.read().decode("utf-8", "replace").strip().splitlines()[-3:]), daemon=True).start()
+    sent = 0
     with TC_LOCK: TC["proc"] = p; TC["sid"] = sid
     ylog("canal transcodificado: %dp %d img/s %d kbps" % (hh, fps, kb))
     resp.head(200, {"content-type": "video/mp2t"})
@@ -412,9 +415,11 @@ def tc_serve(resp, src, sid, hh, fps, kb, ss=0):
         while time.time() < t_fim:
             b = p.stdout.read(65536)
             if not b: break
-            resp.data(b)
+            resp.data(b); sent += len(b)
     except Exception: pass
     finally:
+        if not sent:
+            time.sleep(0.5); ylog("transcodificação sem imagem: %s" % (" | ".join(err) or "o ffmpeg não produziu nada")[-300:])
         tc_stop(sid)
         try: resp.end()
         except Exception: pass
