@@ -1112,7 +1112,47 @@ def lan_server(c):
         daemon_threads = True; allow_reuse_address = True
     srv = S(("0.0.0.0", port), H)
     ylog("disco da box: servidor na rede de casa na porta %d · pasta %s" % (port, dl_dir(c)))
+    threading.Thread(target=https_manager, args=(c, H, S), daemon=True).start()
     srv.serve_forever()
+
+# HTTPS na porta 443 com certificado Let's Encrypt obtido pela própria box (acme_tls.py).
+HTTPS = {"srv": None}
+
+def https_start(H, S, dominio):
+    import ssl
+    import acme_tls
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    ctx.load_cert_chain(acme_tls.FULLCHAIN, acme_tls.PRIVKEY)
+    s = S(("0.0.0.0", 443), H)
+    s.socket = ctx.wrap_socket(s.socket, server_side=True)
+    HTTPS["srv"] = s
+    threading.Thread(target=s.serve_forever, daemon=True).start()
+    ylog("https: a servir em https://%s (porta 443)" % dominio)
+
+def https_stop():
+    s = HTTPS["srv"]
+    if s is not None:
+        HTTPS["srv"] = None
+        s.shutdown(); s.server_close()
+
+def https_manager(c, H, S):
+    dominio = (c.get("dominio") or "").strip()
+    if not dominio:
+        ylog("https: sem dominio em %s (ex.: dominio=ramaro.ddns.net)" % CONF); return
+    try:
+        import acme_tls
+    except Exception as e:
+        ylog("https: módulo acme_tls em falta: %s" % e); return
+    while True:
+        try:
+            if acme_tls.precisa(dominio):
+                https_stop()
+                acme_tls.obter(dominio, c.get("email", ""), c.get("acme") == "staging", log=ylog)
+            if HTTPS["srv"] is None:
+                https_start(H, S, dominio)
+        except Exception as e:
+            ylog("https: %s" % e)
+        time.sleep(3600)
 
 def start_box_disk():
     c = read_conf()

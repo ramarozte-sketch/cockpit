@@ -15,6 +15,7 @@ fi
 [ -n "$(ls /etc/ssl/certs 2>/dev/null)" ] || opkg install ca-certificates >/dev/null 2>&1
 mkdir -p "$D"
 dl "$URL/cockpit_yt_box.py" "$D/cockpit_yt_box.py.new" && [ -s "$D/cockpit_yt_box.py.new" ] && mv "$D/cockpit_yt_box.py.new" "$D/cockpit_yt_box.py" || { echo "Não consegui descarregar o programa."; exit 1; }
+dl "$URL/acme_tls.py" "$D/acme_tls.py.new" && [ -s "$D/acme_tls.py.new" ] && mv "$D/acme_tls.py.new" "$D/acme_tls.py" || { echo "Não consegui descarregar o módulo de certificados."; exit 1; }
 # pede sempre os parâmetros (na reinstalação mostra os atuais: Enter mantém-nos)
 OP=""; OK=""
 [ -s "$CONF" ] && { OP=$(sed -n 's/^proxy=//p' "$CONF"); OK=$(sed -n 's/^chave=//p' "$CONF"); }
@@ -33,7 +34,8 @@ case "$P" in https://*.workers.dev|https://*.workers.dev/) ;; *) echo "Aviso: o 
 OC=$(sed -n 's/^codigo=//p' "$CONF" 2>/dev/null)
 [ -z "$OC" ] && OC=$(head -c 64 /dev/urandom | tr -dc 'A-HJ-NP-Z2-9' | head -c 6)
 OD=$(sed -n 's/^pasta=//p' "$CONF" 2>/dev/null); [ -z "$OD" ] && OD=/media/hdd/Transferencias
-printf "proxy=%s\nchave=%s\ncodigo=%s\npasta=%s\nporta=8099\n" "$P" "$K" "$OC" "$OD" > "$CONF"; chmod 600 "$CONF"
+OM=$(sed -n 's/^dominio=//p' "$CONF" 2>/dev/null); [ -z "$OM" ] && OM=ramaro.ddns.net
+printf "proxy=%s\nchave=%s\ncodigo=%s\npasta=%s\nporta=8099\ndominio=%s\n" "$P" "$K" "$OC" "$OD" "$OM" > "$CONF"; chmod 600 "$CONF"
 cat > /etc/init.d/cockpit-yt <<'EOT'
 #!/bin/sh
 # Cockpit · YouTube na box
