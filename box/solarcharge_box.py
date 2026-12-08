@@ -287,6 +287,8 @@ class Solar:
         p["fixed_margin"] = 0.0 if p["auto"] else max(-3000.0, min(3000.0, c.x("margem", 0.0)))
         p["live"] = c.b("controlo", False)          # False = só observa: calcula e regista, não envia comandos
         p["opt"] = c.b("otimizar_exportacao", True)
+        # modo escolhido na app: solar (predefinido), minpv (mínimo + solar), off (desligado); "fast" (rápido) é só da app
+        p["modo"] = c.s("modo", "solar").strip().lower() or "solar"
         return p
 
     def margin(self, p): return self.margin_w if p["auto"] else p["fixed_margin"]
@@ -463,6 +465,13 @@ class Solar:
         # 0) token recusado: nada a fazer além de avisar
         if self.auth_bad:
             self.idle_nocmd(); self.say("token", "Token da Tessie recusado"); return
+        # 0b) modo escolhido na app
+        if p["modo"] in ("off", "fast"):
+            if self.charging and (self.owned or p["manage"]) and t - self.last_stop > 120:
+                self.cmd(p, "stop_charging"); self.last_stop = t; self.charging = False
+            self.idle()
+            self.say("desligado" if p["modo"] == "off" else "manual", "Modo %s: a box não carrega nesta opção" % ("desligado" if p["modo"] == "off" else "rápido (só na app)"))
+            return
         # 1) sem cabo
         if self.state_ok and self.car_state == "Disconnected":
             self.idle(); self.say("desligado", "Tesla não está ligado à tomada"); return
@@ -490,6 +499,25 @@ class Solar:
                     self.cmd(p, "stop_charging"); self.last_stop = t
                 self.charging = False
             self.idle(); self.say("fora_janela", "Fora do horário (%s–%s)" % (fmt_hm(a), fmt_hm(b))); return
+
+        if p["modo"] == "minpv":
+            # mínimo + solar: dentro do horário carrega sempre, pelo menos ao mínimo (a diferença vem da rede), e sobe com o sol
+            real_base = max(100.0, min(self.base, 15000.0)) if load_known else None
+            base = real_base if real_base is not None else self.FALLBACK_BASE_W
+            tgt = min_a if not fresh_inv or self.pv <= 0 else int(max(min_a, min(max_a, math.floor((self.pv - base - self.margin(p)) / volts))))
+            self.tgt = tgt
+            if not self.charging:
+                if self.car_state == "Starting" and t - self.last_start < 90: self.say("a_esperar", "A aguardar o carro"); return
+                if self.start_tries >= 6 and t - self.last_start < 600: self.say("sem_arranque", "Arranque falhou: nova tentativa em 10 min"); return
+                self.cmd(p, "set_charging_amps?amps=%d" % tgt); self.cmd(p, "start_charging")
+                self.charging = True; self.set_owned(True); self.start_tries += 1; self.last_start = t
+                self.last_amps = tgt; self.last_amp_change = t
+                slog("Mínimo + solar: a iniciar a %d A" % tgt); self.say("a_iniciar", "A iniciar a %d A (mínimo + solar)" % tgt); return
+            if tgt != self.last_amps and (tgt < self.last_amps or t - self.last_amp_change > 60):
+                self.cmd(p, "set_charging_amps?amps=%d" % tgt); self.last_amps = tgt; self.last_amp_change = t
+            self.amps = self.last_amps
+            self.say("a_carregar", "Mínimo + solar: a carregar a %d A" % self.last_amps)
+            return
 
         real_base = max(100.0, min(self.base, 15000.0)) if load_known else None
         base = real_base if real_base is not None else self.FALLBACK_BASE_W
@@ -695,8 +723,8 @@ def serve(ws, q, tok):
             resp.full(200, "application/json; charset=utf-8", json.dumps({"ok": True, "ativo": v == "1"})); return
         if route == "scset":                                  # definições vindas da app: scset?k=v&...  (só chaves conhecidas)
             ok = {"janela", "alvo_pct", "margem", "amps_min", "amps_max", "atraso_arranque", "atraso_paragem",
-                  "otimizar_exportacao", "gerir_manual", "intervalo", "intervalo_noite"}
-            new_vals = {k: v.strip() for k, v in qs.items() if k in ok and re.fullmatch(r"[0-9A-Za-z:.,\-]{1,20}", v.strip() or "x")}
+                  "otimizar_exportacao", "gerir_manual", "intervalo", "intervalo_noite", "modo"}
+            new_vals = {k: v.strip() for k, v in qs.items() if k in ok and re.fullmatch(r"[0-9A-Za-z:.,\-]{1,20}", v.strip() or "x") and (k != "modo" or v.strip() in ("solar", "minpv", "off", "fast"))}
             if not new_vals: resp.full(400, "text/plain", "sem chaves válidas"); return
             if "janela" in new_vals and not re.fullmatch(r"\d{2}:\d{2}-\d{2}:\d{2}", new_vals["janela"]): resp.full(400, "text/plain", "janela inválida"); return
             try: txt = open(CONF, encoding="utf-8").read()
