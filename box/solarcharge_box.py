@@ -649,6 +649,20 @@ def serve(ws, q, tok):
             except Exception: pass
             slog("Controlo %s pela app" % ("ATIVADO" if v == "1" else "desativado (só observação)"))
             resp.full(200, "application/json; charset=utf-8", json.dumps({"ok": True, "ativo": v == "1"})); return
+        if route == "scset":                                  # definições vindas da app: scset?k=v&...  (só chaves conhecidas)
+            ok = {"janela", "alvo_pct", "margem", "amps_min", "amps_max", "atraso_arranque", "atraso_paragem",
+                  "otimizar_exportacao", "gerir_manual", "intervalo", "intervalo_noite"}
+            new_vals = {k: v.strip() for k, v in qs.items() if k in ok and re.fullmatch(r"[0-9A-Za-z:.,\-]{1,20}", v.strip() or "x")}
+            if not new_vals: resp.full(400, "text/plain", "sem chaves válidas"); return
+            if "janela" in new_vals and not re.fullmatch(r"\d{2}:\d{2}-\d{2}:\d{2}", new_vals["janela"]): resp.full(400, "text/plain", "janela inválida"); return
+            try: txt = open(CONF, encoding="utf-8").read()
+            except FileNotFoundError: txt = ""
+            for k, v in new_vals.items():
+                if re.search(r"(?m)^%s\s*=" % k, txt): txt = re.sub(r"(?m)^%s\s*=.*$" % k, "%s=%s" % (k, v), txt)
+                else: txt = txt.rstrip("\n") + ("\n" if txt.strip() else "") + "%s=%s\n" % (k, v)
+            with open(CONF, "w", encoding="utf-8") as f: f.write(txt)
+            slog("Definições atualizadas pela app: " + ", ".join("%s=%s" % kv for kv in sorted(new_vals.items())))
+            resp.full(200, "application/json; charset=utf-8", json.dumps({"ok": True, "aplicadas": sorted(new_vals)})); return
         if route == "sclog": resp.full(200, "application/json; charset=utf-8", json.dumps(list(LOG), ensure_ascii=False)); return
         resp.full(404, "text/plain", "nao encontrado")
     except Exception as e:
