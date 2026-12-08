@@ -820,7 +820,7 @@ def transcode_test(url, width=854, height=480, kbps=1000):
     sw = {"ffmpeg": bool(ff), "perfis": []}
     if ff:
         # perfis do mais pesado ao mais leve; o descodificador salta o filtro de blocos (a parte mais cara em software)
-        perfis = [("480p 25 img/s", height, 25, kbps), ("480p 15 img/s", height, 15, kbps * 3 // 4), ("360p 15 img/s", 360, 15, kbps // 2)]
+        perfis = [("720p 25 img/s", 720, 25, kbps * 2), ("480p 25 img/s", height, 25, kbps), ("480p 15 img/s", height, 15, kbps * 3 // 4), ("360p 15 img/s", 360, 15, kbps // 2)]
         for nome, hh, fps, kb in perfis:
             try:
                 t0 = time.time()
@@ -1079,9 +1079,18 @@ def run():
             ws.close()
         time.sleep(wait); wait = min(wait * 2, 60)
 
+def canal_atual():
+    # canal que a box tem sintonizado agora (API web do Enigma2) e o respetivo fluxo no relay da porta 8001
+    import re as _re, urllib.request as _ur
+    xml = _ur.urlopen("http://127.0.0.1/web/getcurrent", timeout=5).read().decode("utf-8", "replace")
+    m = _re.search(r"<e2servicereference>([^<]+)</e2servicereference>", xml)
+    if not m: raise RuntimeError("não encontrei o canal sintonizado")
+    return "http://127.0.0.1:8001/" + m.group(1)
+
 if __name__ == "__main__":
-    if len(sys.argv) > 2 and sys.argv[1] == "transcodificacao":
-        print(json.dumps(transcode_test(sys.argv[2]), ensure_ascii=False, indent=1)); sys.exit(0)
+    if len(sys.argv) > 1 and sys.argv[1] == "transcodificacao":
+        url = sys.argv[2] if len(sys.argv) > 2 and sys.argv[2] != "ultimo" else canal_atual()
+        print(json.dumps(transcode_test(url), ensure_ascii=False, indent=1)); sys.exit(0)
     if len(sys.argv) > 1 and sys.argv[1] == "teste":
         vid = sys.argv[2] if len(sys.argv) > 2 else "aqz-KE-bpKQ"
         r = open_video(vid, "/t/x", MAXH, "")
