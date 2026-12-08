@@ -2177,8 +2177,9 @@ body.layout-atv .rail{display:none}
           <label class="row" style="margin:8px 0;gap:8px"><input type="checkbox" id="tcOn"> Usar a box nos canais em direto</label>
           <label class="row" style="gap:8px">Perfil <select id="tcH"><option value="1080">1080p</option><option value="720">720p</option><option value="480">480p</option></select></label>
           <label class="row" style="gap:8px;margin-top:6px">Imagens por segundo <select id="tcFps"><option value="15">15</option><option value="25">25</option><option value="30">30</option></select></label>
+          <label class="row" style="gap:8px;margin-top:6px">Bitrate (kbps) <select id="tcKbps"><option value="0">automático (pelo perfil)</option><option value="500">500</option><option value="800">800</option><option value="1000">1000</option><option value="1500">1500</option><option value="2000">2000</option><option value="3000">3000</option><option value="4000">4000</option></select></label>
           <p class="small muted" style="margin:6px 0 0">Precisa da box ligada à internet de casa e do relay configurado.</p>
-          <script>document.addEventListener("DOMContentLoaded",function(){var on=document.getElementById("tcOn"),h=document.getElementById("tcH"),f=document.getElementById("tcFps");if(!on)return;on.checked=LS.get("tcOn","0")==="1";h.value=String(LS.get("tcH",720));f.value=String(LS.get("tcFps",25));on.onchange=function(){LS.set("tcOn",on.checked?"1":"0")};h.onchange=function(){LS.set("tcH",+h.value)};f.onchange=function(){LS.set("tcFps",+f.value)};});</script>
+          <script>document.addEventListener("DOMContentLoaded",function(){var on=document.getElementById("tcOn"),h=document.getElementById("tcH"),f=document.getElementById("tcFps"),k=document.getElementById("tcKbps");if(!on)return;k.value=String(LS.get("tcKbps",0));k.onchange=function(){LS.set("tcKbps",+k.value)};on.checked=LS.get("tcOn","0")==="1";h.value=String(LS.get("tcH",720));f.value=String(LS.get("tcFps",25));on.onchange=function(){LS.set("tcOn",on.checked?"1":"0")};h.onchange=function(){LS.set("tcH",+h.value)};f.onchange=function(){LS.set("tcFps",+f.value)};});</script>
         </div>
       </div>
       <h3 class="setgrp">Dados e cópias</h3>
@@ -4428,7 +4429,7 @@ function playChannel(c, slot=tvTarget, auto=false){
   if(c.kind==="live" && !c.__tc && LS.get("tcOn","0")==="1" && ytPhoneKeys()){
     ytPhoneBase().then(b => {
       if(b && YTP.box){ const K = ytPhoneKeys(), sid = "s" + Date.now().toString(36), h = +LS.get("tcH", 720) || 720, fps = +LS.get("tcFps", 25) || 25;
-        const kb = h >= 1080 ? 4000 : h >= 720 ? 2000 : 1000;
+        const kb = (+LS.get("tcKbps", 0) || 0) || (h >= 1080 ? 4000 : h >= 720 ? 2000 : 1000);
         window.__tcLast = {base:b, tok:K.tok, sid};
         playChannel(Object.assign({}, c, {__tc:true, url: b + "/t/" + K.tok + "/tc.ts?u=" + encodeURIComponent(canalOrigem(c.url)) + "&s=" + sid + "&h=" + h + "&fps=" + fps + "&kbps=" + kb}), slot, auto); }
       else playChannel(Object.assign({}, c, {__tc:true}), slot, auto);
