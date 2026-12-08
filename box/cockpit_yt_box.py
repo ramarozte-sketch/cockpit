@@ -14,7 +14,7 @@ Usa só a biblioteca padrão do Python. Configuração em /etc/cockpit-yt.conf:
 import base64, collections, hashlib, json, os, random, re, socket, ssl, struct, sys, threading, time
 import urllib.error, urllib.parse, urllib.request
 
-VERSION = "1.3"
+VERSION = "1.4"
 CONF = os.environ.get("COCKPIT_YT_CONF", "/etc/cockpit-yt.conf")
 ALPH = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 MAXH = 480
@@ -719,6 +719,106 @@ def rec_worker(c):
         except Exception as e: ylog("gravações: %s" % e)
         time.sleep(2)
 
+
+# ------------------------------------------------------------------ teste de transcodificação (gastar menos dados no carro)
+import subprocess
+def ts_info(buf):
+    """Vê num bocado de MPEG-TS se há sincronismo e que codec de vídeo vem na PMT."""
+    if len(buf) < 188 * 10: return {"ts": False}
+    i = buf.find(b"\x47")
+    sync = all(buf[i + k * 188:i + k * 188 + 1] == b"\x47" for k in range(1, 8)) if i >= 0 else False
+    codec = ""
+    names = {0x1b: "H.264", 0x24: "H.265", 0x02: "MPEG-2", 0x01: "MPEG-1"}
+    pmt_pids = set()
+    for p in range(i, min(len(buf) - 188, i + 188 * 4000), 188):
+        pk = buf[p:p + 188]
+        if pk[0] != 0x47: continue
+        pid = ((pk[1] & 0x1f) << 8) | pk[2]; pusi = pk[1] & 0x40
+        if not pusi: continue
+        off = 4 + (pk[4] + 1 if pk[3] & 0x20 else 0)
+        if off >= 188: continue
+        pl = pk[off:]
+        if pid == 0 and len(pl) > 12:
+            pl = pl[1 + pl[0]:]; ln = ((pl[1] & 0x0f) << 8) | pl[2]
+            for k in range(8, 3 + ln - 4, 4):
+                if k + 4 > len(pl): break
+                if (pl[k] << 8 | pl[k + 1]) != 0: pmt_pids.add(((pl[k + 2] & 0x1f) << 8) | pl[k + 3])
+        elif pid in pmt_pids and len(pl) > 16:
+            pl = pl[1 + pl[0]:]; ln = ((pl[1] & 0x0f) << 8) | pl[2]; pil = ((pl[10] & 0x0f) << 8) | pl[11]; k = 12 + pil
+            while k + 5 <= 3 + ln - 4 and k + 5 <= len(pl):
+                st = pl[k]; es = ((pl[k + 3] & 0x0f) << 8) | pl[k + 4]
+                if st in names and not codec: codec = names[st]
+                k += 5 + es
+        if codec: break
+    return {"ts": sync, "video": codec}
+
+def read_for(url, secs, ua=UA_DL, maxb=40_000_000):
+    t0 = time.time(); n = 0; head = b""
+    try:
+        code, hd, r = http(url, {"User-Agent": ua}, timeout=15)
+        if code != 200: r.close(); return {"ok": False, "motivo": "HTTP %d" % code}
+        while time.time() - t0 < secs and n < maxb:
+            b = r.read(65536)
+            if not b: break
+            n += len(b)
+            if len(head) < 2_000_000: head += b
+        r.close()
+    except Exception as e:
+        return {"ok": n > 0, "motivo": str(e), "mbps": round(n * 8 / max(0.1, time.time() - t0) / 1e6, 2)}
+    dt = max(0.1, time.time() - t0)
+    o = {"ok": n > 100000, "mbps": round(n * 8 / dt / 1e6, 2), "mb": round(n / 1048576, 1)}
+    o.update(ts_info(head))
+    return o
+
+def port_open(p):
+    try:
+        s = socket.create_connection(("127.0.0.1", p), timeout=2); s.close(); return True
+    except Exception: return False
+
+def transcode_test(url, width=854, height=480, kbps=1000):
+    DL["pause_until"] = max(DL["pause_until"], time.time() + 120)   # a conta só tem 1 ligação: as transferências esperam
+    rep = {"versao": VERSION}
+    u = rec_url(url)
+    ylog("transcodificação: teste com %s…" % re.sub(r"/[^/]+/[^/]+/(\d+)", r"/•••/•••/\1", u)[-60:])
+    rep["origem"] = read_for(u, 8)
+    time.sleep(3)   # deixa o servidor fechar a ligação anterior
+    ref = "4097:0:1:0:0:0:0:0:0:0:" + urllib.parse.quote(u, safe="") + ":Cockpit teste"
+    hw = {"porta8002": port_open(8002), "porta8001": port_open(8001)}
+    if hw["porta8002"]:
+        q = "?bitrate=%d&width=%d&height=%d&aspectratio=2&interlaced=0" % (kbps * 1000, width, height)
+        hw.update(read_for("http://127.0.0.1:8002/" + urllib.parse.quote(ref, safe=":") + q, 12, ua="Mozilla/5.0"))
+    else:
+        hw["ok"] = False; hw["motivo"] = "a box não tem o serviço de transcodificação (porta 8002) ligado"
+    rep["hardware"] = hw
+    time.sleep(3)
+    ff = shutil.which("ffmpeg")
+    sw = {"ffmpeg": bool(ff)}
+    if ff:
+        try:
+            t0 = time.time()
+            p = subprocess.run([ff, "-hide_banner", "-nostats", "-t", "10", "-user_agent", UA_DL, "-i", u, "-vf", "scale=-2:%d" % height,
+                                "-c:v", "libx264", "-preset", "ultrafast", "-b:v", "%dk" % kbps, "-c:a", "aac", "-b:a", "96k", "-f", "mpegts", "-y", "/tmp/cockpit-tc.ts"],
+                               capture_output=True, timeout=90)
+            dt = time.time() - t0; sz = os.path.getsize("/tmp/cockpit-tc.ts") if os.path.exists("/tmp/cockpit-tc.ts") else 0
+            sw.update({"ok": p.returncode == 0 and sz > 100000, "segundos_para_10s": round(dt, 1), "tempo_real": dt <= 11.5, "mbps": round(sz * 8 / 10 / 1e6, 2),
+                       "motivo": "" if p.returncode == 0 else p.stderr.decode("utf-8", "replace")[-200:]})
+            try: os.remove("/tmp/cockpit-tc.ts")
+            except Exception: pass
+        except Exception as e: sw.update({"ok": False, "motivo": str(e)})
+    rep["software"] = sw
+    o = rep["origem"].get("mbps") or 0
+    if hw.get("ok") and hw.get("ts") and hw.get("mbps", 0) > 0.2:
+        rep["conclusao"] = "Funciona por hardware: %.1f Mb/s → %.1f Mb/s (%d%% menos dados)." % (o, hw["mbps"], max(0, 100 - hw["mbps"] * 100 / o) if o else 0)
+    elif sw.get("ok") and sw.get("tempo_real"):
+        rep["conclusao"] = "Não há transcodificação por hardware para canais IPTV, mas o processador consegue em tempo real (%.1f → %.1f Mb/s)." % (o, sw["mbps"])
+    elif sw.get("ok"):
+        rep["conclusao"] = "Por software a box é lenta demais: 10 s de vídeo levaram %.0f s. Sem hardware, não dá em tempo real." % sw["segundos_para_10s"]
+    else:
+        rep["conclusao"] = "Não dá: sem transcodificação por hardware para canais IPTV" + ("" if ff else " e sem ffmpeg instalado") + "."
+    ylog("transcodificação: " + rep["conclusao"])
+    DL["pause_until"] = time.time() + 5
+    return rep
+
 def recordings(c):
     out = []
     for base in ("/media/hdd/movie", "/media/usb/movie"):
@@ -790,6 +890,9 @@ def lan_server(c):
             if p == "/api/pausa":
                 DL["pause_until"] = time.time() + min(120, int(q.get("seg") or 15)); return self._j({"ok": True})
             if p == "/api/gravacoes": return self._j({"ok": True, "list": recordings(c)})
+            if p == "/api/transcode-teste":
+                if not q.get("url"): return self._j({"ok": False, "motivo": "falta o canal"}, 400)
+                return self._j(dict(ok=True, **transcode_test(q["url"], int(q.get("w") or 854), int(q.get("h") or 480), int(q.get("kbps") or 1000))))
             if p == "/api/rec": return self._j({"ok": True, "agora": int(time.time() * 1000), "list": REC["list"]})
             if p == "/api/rec/add":
                 ln = int(self.headers.get("Content-Length") or 0)
@@ -919,6 +1022,8 @@ def run():
         time.sleep(wait); wait = min(wait * 2, 60)
 
 if __name__ == "__main__":
+    if len(sys.argv) > 2 and sys.argv[1] == "transcodificacao":
+        print(json.dumps(transcode_test(sys.argv[2]), ensure_ascii=False, indent=1)); sys.exit(0)
     if len(sys.argv) > 1 and sys.argv[1] == "teste":
         vid = sys.argv[2] if len(sys.argv) > 2 else "aqz-KE-bpKQ"
         r = open_video(vid, "/t/x", MAXH, "")
