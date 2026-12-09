@@ -14,7 +14,7 @@ Usa só a biblioteca padrão do Python. Configuração em /etc/cockpit-yt.conf:
 import base64, collections, hashlib, json, os, random, re, socket, ssl, struct, sys, threading, time
 import urllib.error, urllib.parse, urllib.request
 
-VERSION = "1.16"
+VERSION = "1.17"
 CONF = os.environ.get("COCKPIT_YT_CONF", "/etc/cockpit-yt.conf")
 ALPH = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 MAXH = 480
@@ -1114,6 +1114,7 @@ def box_proxy(h, q, head=False):
                 err = e; time.sleep(0.4 * (a + 1))
         if r is None:
             if debug: hops.append({"host": urllib.parse.urlsplit(cur).netloc, "error": str(err)}); break
+            ylog("proxy: não consegui ligar a %s: %s" % (urllib.parse.urlsplit(cur).netloc, err))
             return out(502, "Não consegui ligar a %s: %s" % (urllib.parse.urlsplit(cur).netloc, err))
         code = r.getcode() if hasattr(r, "getcode") else r.code
         loc = r.headers.get("Location")
@@ -1123,6 +1124,7 @@ def box_proxy(h, q, head=False):
             return out(200, json.dumps({"status": code, "location": urllib.parse.urljoin(cur, loc) if loc else None}), "application/json")
         if 300 <= code < 400 and loc:
             nx = urllib.parse.urljoin(cur, loc)
+            if live: ylog("proxy: %s redireciona para %s" % (urllib.parse.urlsplit(cur).netloc, urllib.parse.urlsplit(nx).netloc))
             if debug: hops.append({"host": urllib.parse.urlsplit(cur).netloc, "status": code, "redirect": urllib.parse.urlsplit(nx).netloc, "server": r.headers.get("Server", "")})
             try: r.close()
             except Exception: pass
@@ -1155,6 +1157,7 @@ def box_proxy(h, q, head=False):
             return out(code, "\n".join(lines), "application/vnd.apple.mpegurl")
         return out(code, txt, ct or "text/plain")
     first = b""
+    if live: ylog("proxy: %s respondeu %s (%s)" % (urllib.parse.urlsplit(cur).netloc, code, resp.headers.get("Content-Type", "?")))
     if live and h.command != "HEAD":
         # canal em direto: espera pelos primeiros dados; se o fornecedor não envia nada (lugar ainda ocupado), tenta de novo
         for att in range(3):
