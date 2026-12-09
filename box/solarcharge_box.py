@@ -15,7 +15,7 @@ import base64, collections, hashlib, json, math, os, re, socket, ssl, struct, sy
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import urllib.error, urllib.parse, urllib.request
 
-VERSION = "1.0"
+VERSION = "1.1"
 CONF = os.environ.get("SOLARCHARGE_CONF", "/etc/solarcharge.conf")
 ALPH = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 TESSIE = "https://api.tessie.com"
@@ -760,12 +760,16 @@ class LanResp:
     def error(self, why): self.full(500, "text/plain; charset=utf-8", str(why))
 
 LAN_TOK = [""]
+LAN_INFO = {}
 
 class LanHandler(BaseHTTPRequestHandler):
     def log_message(self, *a): pass
     def do_GET(self):
         u = urllib.parse.urlsplit(self.path); qs = dict(urllib.parse.parse_qsl(u.query))
         tok = qs.pop("tok", "")
+        if u.path.strip("/") == "scinfo":
+            # sem token: só a versão e uma impressão curta da chave em uso, para a app comparar com a sua
+            return LanResp(self).full(200, "application/json", json.dumps(dict(LAN_INFO, ok=True, app="solarcharge-box", v=VERSION)))
         if not LAN_TOK[0] or tok != LAN_TOK[0]:
             return LanResp(self).full(403, "text/plain", "Token errado.")
         q = urllib.parse.urlencode(qs)
@@ -778,6 +782,8 @@ def lan_start(c):
     sec = c.s("chave").strip() or proxy
     if not sec: slog("LAN: sem chave/proxy: servidor local não arrancou"); return
     LAN_TOK[0] = keys(sec)[1]
+    LAN_INFO.update(fonte="chave" if c.s("chave").strip() else "proxy", n=len(sec),
+                    fp=hashlib.sha256(("cockpit-sc-fp|" + sec).encode()).hexdigest()[:6], desde=int(time.time()))
     try:
         srv = ThreadingHTTPServer(("0.0.0.0", port), LanHandler)
         threading.Thread(target=srv.serve_forever, daemon=True).start()
