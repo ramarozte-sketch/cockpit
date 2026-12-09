@@ -3672,7 +3672,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v668";
+const APP_VERSION = "v669";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -15582,7 +15582,12 @@ function rtcDiag(pc, el, t0 = Date.now()){
       stt.forEach(r => { if(r.type === "local-candidate" || r.type === "remote-candidate") cands[r.id] = r; });
       stt.forEach(r => { if(r.type === "transport" && r.selectedCandidatePairId) sel = stt.get(r.selectedCandidatePairId); });
       if(!sel) stt.forEach(r => { if(r.type === "candidate-pair" && (r.nominated || r.state === "succeeded") && !sel) sel = r; });
-      if(sel){ const l = cands[sel.localCandidateId], rm = cands[sel.remoteCandidateId]; const ty = x => x ? ({host:"direta", srflx:"STUN", prflx:"STUN", relay:"relay"})[x.candidateType] || x.candidateType : "?"; pair = " · ligação " + ty(l) + "/" + ty(rm); }
+      if(sel){ const l = cands[sel.localCandidateId], rm = cands[sel.remoteCandidateId]; const ty = x => x ? ({host:"direta", srflx:"STUN", prflx:"STUN", relay:"relay"})[x.candidateType] || x.candidateType : "?"; pair = " · ligação " + ty(l) + "/" + ty(rm);
+        /* v669: guarda no registo por onde passou o Cast (o relay da box tem o IP público de casa) */
+        try{ const hst = u => { try{ return new URL(u).host; }catch(e){ return ""; } };
+          window.__castInfo = {quando:new Date().toISOString(), combinado:hst(window.__castSig || ""), relays:rtcTurnMode, estado:pc.iceConnectionState,
+            ligacao:ty(l) + "/" + ty(rm), local:l ? {tipo:l.candidateType, ip:l.address || l.ip, porta:l.port, servidor:l.url || ""} : null,
+            remoto:rm ? {tipo:rm.candidateType, ip:rm.address || rm.ip, porta:rm.port} : null}; }catch(e){} }
       stt.forEach(r => { if(r.type === "inbound-rtp" && r.kind === "video") rx = " · vídeo " + (r.framesDecoded || 0) + " fotogramas"; });
     }catch(e){}
     const cnt = sdp => { const o = {host:0, srflx:0, relay:0}; (String(sdp || "").match(/ typ (host|srflx|relay)/g) || []).forEach(x => o[x.trim().split(" ")[1]]++); return o; };
@@ -15746,7 +15751,7 @@ function dkCast(){
     let offer = null;
     for(let i = 0; i < 300 && alive && !offer; i++){
       for(const b of castBases()){   /* o telemóvel pode ter combinado pela box ou pela Cloudflare: procura nos dois */
-        try{ const r = await fetch(syncUrl(b.base, b.key, code), {cache:"no-store"}); if(r.ok){ offer = await r.json(); base = b.base; key = b.key; break; } }catch(e){}
+        try{ const r = await fetch(syncUrl(b.base, b.key, code), {cache:"no-store"}); if(r.ok){ offer = await r.json(); base = b.base; key = b.key; window.__castSig = b.base; break; } }catch(e){}
       }
       if(!offer) await wait(2000);
     }
@@ -18176,7 +18181,7 @@ body.ahStuck #v-tvinicio .ahFsHint{display:none}
     let nc = {}; try{ const n = navigator.connection; if(n) nc = {meio:(n.type ? "o browser indica: " + n.type + " (nem sempre correto)" : "o browser não indica"), classeVelocidade:n.effectiveType, nota:"classeVelocidade é a estimativa de velocidade do browser (4g = rápida); o tipo de rede do browser pode não corresponder ao Wi-Fi real", mbps:n.downlink, rtt:n.rtt, medido_mbps: +((+LS.get("bwEst", 0) || 0) / 1e6).toFixed(2)}; }catch(e){}
     const env = {hevcCaps:window.__hevcCaps || "por medir", lista:window.__listErr || null, listas:(() => { try{ return {agora:LZ.stats(), eventos:window.__lzInfo || []}; }catch(e){ return null; } })(), versao:APP_VERSION, quando:now(), browser:navigator.userAgent, tesla:!!window.__TESLA, toque:navigator.maxTouchPoints || 0, pagina:location.protocol + "//" + location.host,
       ecra:innerWidth + "x" + innerHeight + " @" + (window.devicePixelRatio || 1), comandos:(() => { try{ return {api:!!navigator.getGamepads, seguro:!!window.isSecureContext, ligados:[...(navigator.getGamepads ? navigator.getGamepads() : [])].filter(Boolean).map(g => g.id + " [" + g.mapping + "] b" + g.buttons.length + " e" + g.axes.length), hid:!!navigator.hid, usb:!!navigator.usb, bluetooth:!!navigator.bluetooth, visto:window.__gpSeen || null}; }catch(e){ return String(e); } })(), codecs:window.__codecs ? window.__codecs() : "", rede:nc,
-      andamento:(DRIVE.state === "moving" ? "sim " + (DRIVE.why || "") : "não"), xtream:host(cfg.xs), m3u:host(cfg.m3u), guia:host(cfg.epg), proxy1:host(cfg.proxy), proxy2:host(cfg.proxy2),
+      andamento:(DRIVE.state === "moving" ? "sim " + (DRIVE.why || "") : "não"), xtream:host(cfg.xs), m3u:host(cfg.m3u), guia:host(cfg.epg), proxy1:host(cfg.proxy), proxy2:host(cfg.proxy2), cast:window.__castInfo || null, castServidor:(typeof castMode === "function" ? castMode() : ""),
       opcoes:{mp4UmSoLeitor:cfg.mseFilm !== false, qualidadeMax:cfg.maxRes || "1080", ligacaoDireta:!!cfg.directMode, modoAndamento:!!(typeof mirrorOn !== "undefined" && mirrorOn), passageiro:!!cfg.passenger, motorDescodificacao:window.__motorUsado === "h264soft" ? "software" : window.__motorUsado === "webcodecs" ? "webcodecs" : ((window.__useSoft && window.__useSoft()) ? "software (escolhido)" : "webcodecs (escolhido)"), motorEscolhido:(window.__useSoft && window.__useSoft()) ? "software" : "webcodecs", motorUsado:window.__motorUsado || "nenhum ainda"},
       conta:await account(), bw:+LS.get("bwEst", 0) || 0};
     const cur = [0, 1].map(s => DBG.cur[s]).filter(Boolean).map(a => Object.assign({}, a, {res:"a decorrer", t0:undefined})).concat([0, 1].map(s => DBG.watch[s]).filter(w => w && w.ev.length).map(w => Object.assign({}, w, {res:"em observação", t0:undefined, t00:undefined})));
