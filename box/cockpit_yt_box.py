@@ -14,7 +14,7 @@ Usa só a biblioteca padrão do Python. Configuração em /etc/cockpit-yt.conf:
 import base64, collections, hashlib, json, os, random, re, socket, ssl, struct, sys, threading, time
 import urllib.error, urllib.parse, urllib.request
 
-VERSION = "1.18"
+VERSION = "1.19"
 CONF = os.environ.get("COCKPIT_YT_CONF", "/etc/cockpit-yt.conf")
 ALPH = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 MAXH = 480
@@ -27,10 +27,16 @@ CLIENT_NAMES = {0: "IOS", 1: "ANDROID_VR", 4: "VISIONOS"}
 
 # ------------------------------------------------------------------ registo
 LOG = collections.deque(maxlen=400)
+T_ARRANQUE = time.time()
+LOG_MAX = 1500000   # o registo vive em /tmp (memória RAM): acima de ~1,5 MB é cortado para não encher a RAM da box
 def ylog(s):
     line = time.strftime("%H:%M:%S") + " " + s
     LOG.append(line)
-    try: print(line, flush=True)
+    try:
+        print(line, flush=True)
+        if os.fstat(1).st_size > LOG_MAX:
+            os.ftruncate(1, 0)   # o ficheiro foi aberto com >> (O_APPEND): continua a escrever do início
+            print(time.strftime("%H:%M:%S") + " (registo cortado para poupar memória; últimas linhas:)\n" + "\n".join(list(LOG)[-40:]), flush=True)
     except Exception: pass
 
 # ------------------------------------------------------------------ configuração e chaves (iguais às do Cockpit)
@@ -391,7 +397,7 @@ def tc_stop(sid=None):
         if sid and TC.get("sid") != sid: return
         p = TC.get("proc")
         if p and p.poll() is None:
-            try: p.kill()
+            try: p.kill(); p.wait(3)
             except Exception: pass
         TC["proc"] = None; TC["sid"] = None
 
@@ -569,6 +575,13 @@ class WS:
             body = rest.decode("utf-8", "replace")[:200]
             raise IOError("%s %s" % (first, body))
         s.settimeout(None)
+        # ligação meio-morta (router reiniciado, IP novo): o TCP keepalive deteta-a em ~2 min em vez de ficar parado para sempre
+        try:
+            raw.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
+            raw.setsockopt(socket.IPPROTO_TCP, socket.TCP_KEEPIDLE, 60)
+            raw.setsockopt(socket.IPPROTO_TCP, socket.TCP_KEEPINTVL, 15)
+            raw.setsockopt(socket.IPPROTO_TCP, socket.TCP_KEEPCNT, 4)
+        except Exception: pass
         self.sock = s; self.pending = rest; self.alive = True
 
     def _send(self, op, payload):
@@ -1053,7 +1066,8 @@ _PX_OPENER = urllib.request.build_opener(_NoRedir, urllib.request.HTTPSHandler(c
 
 PX_LIVE = {"resp": None}   # canal em direto que a box está a ir buscar (as contas IPTV costumam aceitar só 1 ligação)
 PX_LOCK = threading.Lock()
-PX_BAD = {}   # anfitrião -> até quando não vale a pena tentar
+PX_BAD = {}   # anfitrião -> (falhas seguidas, até quando não vale a pena tentar)
+def live_guess(path): return bool(re.search(r"/live/[^/]+/[^/]+/\d+(\.ts)?$", path))
 
 def _px_kill(r):
     """Corta a ligação ao fornecedor a sério (o close() de outra thread não fecha a socket enquanto alguém lê)."""
@@ -1096,8 +1110,8 @@ def box_proxy(h, q, head=False):
         ln = int(h.headers.get("Content-Length") or 0)
         body = h.rfile.read(ln) if ln else b""
     debug, hops, cur, resp = q.get("debug") == "1", [], target, None
-    if not debug and PX_BAD.get(t.netloc, 0) > time.time():
-        return out(502, "Servidor %s sem resposta (pausa de 5 min)." % t.netloc)
+    if not debug and not live_guess(t.path) and PX_BAD.get(t.netloc, (0, 0))[1] > time.time():
+        return out(502, "Servidor %s sem resposta (pausa de 1 min)." % t.netloc)
     live = bool(re.search(r"/live/[^/]+/[^/]+/\d+(\.ts)?$", t.path)) and not debug and q.get("resolve") != "1"
     if live:   # muda de canal: fecha já a ligação do canal anterior, para o fornecedor libertar o lugar
         with PX_LOCK:
@@ -1118,8 +1132,11 @@ def box_proxy(h, q, head=False):
         if r is None:
             if debug: hops.append({"host": urllib.parse.urlsplit(cur).netloc, "error": str(err)}); break
             ylog("proxy: não consegui ligar a %s: %s" % (urllib.parse.urlsplit(cur).netloc, err))
-            PX_BAD[urllib.parse.urlsplit(cur).netloc] = time.time() + 300
+            nl = urllib.parse.urlsplit(cur).netloc
+            n_f = PX_BAD.get(nl, (0, 0))[0] + 1   # só pausa depois de 3 falhas seguidas, e só 1 minuto
+            PX_BAD[nl] = (n_f, time.time() + 60 if n_f >= 3 else 0)
             return out(502, "Não consegui ligar a %s: %s" % (urllib.parse.urlsplit(cur).netloc, err))
+        PX_BAD.pop(urllib.parse.urlsplit(cur).netloc, None)
         code = r.getcode() if hasattr(r, "getcode") else r.code
         loc = r.headers.get("Location")
         if q.get("resolve") == "1" and i == 0:
@@ -1212,6 +1229,16 @@ def lan_server(c):
     roots = [os.path.realpath(dl_dir(c)), os.path.realpath(rec_dir(c)), "/media/hdd/movie", "/media/usb/movie"]
     class H(_hs.BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
+        timeout = 180   # sem isto, ligações meio-abertas do telemóvel/carro prendiam um fio para sempre
+        def handle_one_request(self):
+            # à espera do próximo pedido (keep-alive): no máximo 30 s parado, para não gastar fios com ligações inativas
+            try: self.connection.settimeout(30)
+            except Exception: pass
+            return super().handle_one_request()
+        def parse_request(self):
+            try: self.connection.settimeout(self.timeout)
+            except Exception: pass
+            return super().parse_request()
         def log_message(self, *a): pass
         def _j(self, o, st=200):
             b = json.dumps(o, ensure_ascii=False).encode()
@@ -1228,6 +1255,9 @@ def lan_server(c):
             if u.path.startswith("/t/"):
                 # acesso direto (Cockpit web e app Cast): o token do caminho é a autorização, como no relay
                 return _route(HResp(self), {"id": 0, "m": self.command, "p": self.path, "h": {"range": self.headers.get("Range", "")}}, TOK)
+            if u.path == "/saude":   # diagnóstico rápido, sem dados privados
+                return self._j({"ok": True, "versao": VERSION, "ativo_h": round((time.time() - T_ARRANQUE) / 3600, 1), "fios": threading.active_count(),
+                                "https": HTTPS["srv"] is not None, "recusadas": NET["recusadas"]})
             if u.path in ("/sync", "/turn"):
                 return cast_route(self, u.path, q)
             if u.path in ("/", "/px") and "url" in q:
@@ -1386,7 +1416,7 @@ def lan_server(c):
                                 self.wfile.write(chunk)
                     except Exception: pass
                     finally:
-                        try: pr.kill()
+                        try: pr.kill(); pr.wait(5)
                         except Exception: pass
                     return
                 size = os.path.getsize(f); a, b = 0, size - 1; st = 200
@@ -1440,13 +1470,69 @@ def lan_server(c):
             return self._j({"ok": False, "motivo": "não encontrado"}, 404)
     class S(socketserver.ThreadingMixIn, _hs.HTTPServer):
         daemon_threads = True; allow_reuse_address = True
+        request_queue_size = 64
+        def process_request(self, request, client_address):
+            # limite de fios: acima dele recusa a ligação em vez de a box ficar sem memória e deixar de responder
+            if not CONN_SEM.acquire(blocking=False):
+                NET["recusadas"] += 1
+                if NET["recusadas"] % 50 == 1: ylog("servidor: demasiadas ligações em simultâneo (%d); a recusar novas" % MAX_CONN)
+                try: request.close()
+                except Exception: pass
+                return
+            try: super().process_request(request, client_address)
+            except Exception:
+                CONN_SEM.release(); raise
+        def process_request_thread(self, request, client_address):
+            try: super().process_request_thread(request, client_address)
+            finally: CONN_SEM.release()
+        def handle_error(self, request, client_address):
+            # cliente que desliga a meio (normal no carro): não encher o registo com tracebacks
+            e = sys.exc_info()[1]
+            if isinstance(e, (ConnectionError, socket.timeout, TimeoutError, ssl.SSLError, BrokenPipeError, OSError)): return
+            ylog("servidor: erro inesperado de %s: %r" % (client_address[0], e))
     srv = S(("0.0.0.0", port), H)
     ylog("disco da box: servidor na rede de casa na porta %d · pasta %s" % (port, dl_dir(c)))
     threading.Thread(target=https_manager, args=(c, H, S), daemon=True).start()
-    srv.serve_forever()
+    threading.Thread(target=vigia, args=(port,), daemon=True).start()
+    while True:
+        try: srv.serve_forever()
+        except Exception as e: ylog("servidor da porta %d parou: %r · a reiniciar" % (port, e))
+        time.sleep(2)
+
+def _responde(port, tls=False):
+    try:
+        raw = socket.create_connection(("127.0.0.1", port), timeout=10)
+        s = raw
+        if tls:
+            cx = ssl.create_default_context(); cx.check_hostname = False; cx.verify_mode = ssl.CERT_NONE
+            s = cx.wrap_socket(raw)
+        s.settimeout(10)
+        s.sendall(b"GET /saude HTTP/1.0\r\nHost: 127.0.0.1\r\n\r\n")
+        ok = s.recv(16).startswith(b"HTTP/")
+        s.close(); return ok
+    except Exception:
+        return False
+
+def vigia(port):
+    # vigilante: se a box deixar de responder a si própria durante ~3 min, sai para o serviço arrancar de novo (init.d)
+    time.sleep(60); falhas = 0
+    while True:
+        bad = []
+        if not _responde(port): bad.append(str(port))
+        if HTTPS["srv"] is not None and not _responde(443, True): bad.append("443")
+        falhas = falhas + 1 if bad else 0
+        if falhas:
+            ylog("vigia: a porta %s não respondeu (%d/3) · fios ativos %d" % ("/".join(bad), falhas, threading.active_count()))
+        if falhas >= 3:
+            ylog("vigia: serviço sem resposta; a reiniciar o processo")
+            time.sleep(1); os._exit(3)
+        time.sleep(60)
 
 # HTTPS na porta 443 com certificado Let's Encrypt obtido pela própria box (acme_tls.py).
-HTTPS = {"srv": None}
+HTTPS = {"srv": None, "th": None}
+MAX_CONN = 120
+CONN_SEM = threading.BoundedSemaphore(MAX_CONN)
+NET = {"recusadas": 0}
 
 def https_start(H, S, dominio):
     import ssl
@@ -1466,7 +1552,7 @@ def https_start(H, S, dominio):
             super().process_request_thread(request, client_address)
     s = TS(("0.0.0.0", 443), H)
     HTTPS["srv"] = s
-    threading.Thread(target=s.serve_forever, daemon=True).start()
+    HTTPS["th"] = threading.Thread(target=s.serve_forever, daemon=True); HTTPS["th"].start()
     ylog("https: a servir em https://%s (porta 443)" % dominio)
 
 def https_stop():
@@ -1483,16 +1569,27 @@ def https_manager(c, H, S):
         import acme_tls
     except Exception as e:
         ylog("https: módulo acme_tls em falta: %s" % e); return
+    prox_renov = 0
     while True:
         try:
-            if acme_tls.precisa(dominio):
-                https_stop()
-                acme_tls.obter(dominio, c.get("email", ""), c.get("acme") == "staging", log=ylog)
-            if HTTPS["srv"] is None:
+            if time.time() >= prox_renov and acme_tls.precisa(dominio):
+                prox_renov = time.time() + 6 * 3600   # se falhar, só volta a tentar daqui a 6 h
+                tem = os.path.exists(acme_tls.FULLCHAIN)
+                https_stop()   # a validação TLS-ALPN precisa da porta 443 durante uns segundos
+                try: acme_tls.obter(dominio, c.get("email", ""), c.get("acme") == "staging", log=ylog)
+                except Exception as e:
+                    ylog("https: renovação falhou (%s)%s" % (e, "; continua com o certificado atual" if tem else ""))
+            th = HTTPS.get("th")
+            if HTTPS["srv"] is not None and (th is None or not th.is_alive()):
+                ylog("https: o servidor tinha parado; a reiniciar")
+                try: HTTPS["srv"].server_close()
+                except Exception: pass
+                HTTPS["srv"] = None
+            if HTTPS["srv"] is None and os.path.exists(acme_tls.FULLCHAIN):
                 https_start(H, S, dominio)
         except Exception as e:
             ylog("https: %s" % e)
-        time.sleep(3600)
+        time.sleep(120)
 
 def start_box_disk():
     c = read_conf()
@@ -1509,6 +1606,8 @@ def start_box_disk():
 
 # ------------------------------------------------------------------ principal
 def run():
+    try: threading.stack_size(1024 * 1024)   # 1 MB por fio em vez de 8 MB: cabem muitos mais fios na memória da box
+    except Exception: pass
     c = read_conf()
     proxy = c.get("proxy", "").strip().rstrip("/")
     sec = c.get("chave", "").strip() or proxy
@@ -1531,7 +1630,10 @@ def run():
                 while ws.alive:
                     time.sleep(20)
                     try: ws.send_text("k")
-                    except Exception: break
+                    except Exception:
+                        try: ws.sock.shutdown(socket.SHUT_RDWR)   # desbloqueia o recv() do ciclo principal
+                        except Exception: pass
+                        break
             threading.Thread(target=keep, daemon=True).start()
             while True:
                 op, d = ws.recv()

@@ -53,8 +53,11 @@ LOG=/tmp/cockpit-yt.log
 case "$1" in
   start) PAS=$(sed -n 's/^pasta=//p' /etc/cockpit-yt.conf); M=$(echo "$PAS" | cut -d/ -f1-3)
          case "$M" in /media/*) for i in $(seq 1 30); do grep -q " $M " /proc/mounts && break; sleep 2; done ;; esac
-         start-stop-daemon -S -b -m -p $PID -x /bin/sh -- -c "exec python3 -u /usr/lib/cockpit-yt/cockpit_yt_box.py >>$LOG 2>&1" ;;
-  stop) start-stop-daemon -K -p $PID >/dev/null 2>&1; rm -f $PID ;;
+         # vigilante: se o Python cair (ou sair pelo vigia interno), volta a arrancar ao fim de 5 s
+         start-stop-daemon -S -b -m -p $PID -x /bin/sh -- -c "while :; do python3 -u /usr/lib/cockpit-yt/cockpit_yt_box.py >>$LOG 2>&1; echo \"\$(date +%H:%M:%S) serviço saiu (código \$?); a arrancar de novo\" >>$LOG; sleep 5; done" ;;
+  stop) start-stop-daemon -K -p $PID >/dev/null 2>&1; rm -f $PID
+        for p in $(ps | grep '[c]ockpit_yt_box.py' | awk '{print $1}'); do kill $p 2>/dev/null; done
+        for p in $(ps | grep '[f]fmpeg.*pipe:1' | awk '{print $1}'); do kill $p 2>/dev/null; done ;;
   restart) $0 stop; sleep 1; $0 start ;;
   status) if [ -f $PID ] && kill -0 $(cat $PID) 2>/dev/null; then echo "a correr"; else echo "parado"; fi; tail -n 15 $LOG 2>/dev/null ;;
   *) echo "uso: $0 {start|stop|restart|status}" ;;
