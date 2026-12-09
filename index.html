@@ -3673,7 +3673,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v680";
+const APP_VERSION = "v681";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -14584,6 +14584,7 @@ const ENG_PROFILES = {
   kart:{name:"Kart 2 tempos", ico:"🛞", cyl:2, idle:2500, red:11000, gears:[60,95,130,170,210], layers:[["sawtooth",1,.5],["square",2,.2],["sawtooth",3,.12]], cut:[1200,7500], drive:2, noise:.7, pop:.3, lump:0, turbo:0}
 };
 const E = {on:false, ctx:null, g:null, prof:null, vT:0, v:0, acc:0, pw:null, thr:0, thrHi:0, pwMax:80, gear:0, shiftUntil:0, rpm:800, last:0, lastTs:null, lastV:0, lastSampleAt:0, polling:false, timer:0, pollT:0, gpsId:null, gpsLast:null, popUntil:0, sim:{v:0, pedal:0}, srcNow:"sim", nodes:null};
+try{ if(cfg.engSrc === "sim" && !cfg.engSrcFix681){ cfg.engSrc = "tessie"; cfg.engSrcFix681 = 1; saveCfg(); } }catch(e){}
 const engCfg = () => ({
   prof: ENG_PROFILES[cfg.engProf] ? cfg.engProf : "v8",
   vol: cfg.engVol != null && cfg.engVol !== "" ? +cfg.engVol : 70,
@@ -14769,6 +14770,8 @@ function engTick(){
   const k = x => 1 - Math.exp(-dt/x);
   // dados -> velocidade, aceleração, acelerador
   let pedal = null;
+  /* v681: em simulador mas com o carro a andar a sério (GPS/Tessie > 5 km/h): passa à velocidade real */
+  if(E.srcNow === "sim" && !E.preview && now - (E.simChk || 0) > 1000){ E.simChk = now; try{ const fz = speedFused(); if(fz.kmh > 5 && !demo()){ cfg.engSrc = "tessie"; saveCfg(); engSetSource(); try{ engUi(); }catch(e){} } }catch(e){} }
   if(E.srcNow !== "sim" && now - (E.fzAt || 0) > 400){
     /* v680: o motor segue exatamente a velocidade do velocímetro (GPS do browser quando está bom, Tessie quando não) */
     E.fzAt = now;
@@ -15004,12 +15007,14 @@ function engUi(){
   $("engSimV").oninput = e => { E.sim.v = +e.target.value; $("engSimVL").textContent = e.target.value + " km/h"; };
   $("engSimP").oninput = e => { E.sim.pedal = +e.target.value; $("engSimPL").textContent = e.target.value + " %"; };
   $("engPrev").onclick = () => {
-    if(!E.on) engStart(); cfg.engSrc = "sim"; saveCfg(); engSetSource(); engUi();
+    /* v681: a pré-audição usa o simulador só enquanto dura; antes gravava «sim» como fonte e o motor ficava ao ralenti no carro */
+    if(!E.on) engStart(); const prevSrc = cfg.engSrc; cfg.engSrc = "sim"; engSetSource(); cfg.engSrc = prevSrc === "sim" ? "tessie" : (prevSrc || "tessie"); E.preview = true; engUi();
+    const endPrev = () => { E.preview = false; if(E.on && E.srcNow === "sim" && engCfg().src !== "sim") engSetSource(); engUi(); };
     let i = 0; const run = setInterval(() => {
-      if(!E.on || E.srcNow !== "sim"){ clearInterval(run); return; }
+      if(!E.on || E.srcNow !== "sim"){ clearInterval(run); E.preview = false; return; }
       E.sim.v = Math.min(160, E.sim.v + (i < 70 ? 3 : -8)); E.sim.pedal = i < 70 ? 90 : 0; i++;
       $("engSimV").value = E.sim.v; $("engSimVL").textContent = Math.round(E.sim.v) + " km/h"; $("engSimP").value = E.sim.pedal; $("engSimPL").textContent = E.sim.pedal + " %";
-      if(i > 90){ clearInterval(run); E.sim.v = 0; E.sim.pedal = 0; $("engSimV").value = 0; $("engSimVL").textContent = "0 km/h"; $("engSimP").value = 0; $("engSimPL").textContent = "0 %"; }
+      if(i > 90){ clearInterval(run); E.sim.v = 0; E.sim.pedal = 0; $("engSimV").value = 0; $("engSimVL").textContent = "0 km/h"; $("engSimP").value = 0; $("engSimPL").textContent = "0 %"; endPrev(); }
     }, 150);
   };
 })();
@@ -18350,7 +18355,10 @@ body.ahStuck #v-tvinicio .ahFsHint{display:none}
       ecra:innerWidth + "x" + innerHeight + " @" + (window.devicePixelRatio || 1), comandos:(() => { try{ return {api:!!navigator.getGamepads, seguro:!!window.isSecureContext, ligados:[...(navigator.getGamepads ? navigator.getGamepads() : [])].filter(Boolean).map(g => g.id + " [" + g.mapping + "] b" + g.buttons.length + " e" + g.axes.length), hid:!!navigator.hid, usb:!!navigator.usb, bluetooth:!!navigator.bluetooth, visto:window.__gpSeen || null}; }catch(e){ return String(e); } })(), codecs:window.__codecs ? window.__codecs() : "", rede:nc,
       andamento:(DRIVE.state === "moving" ? "sim " + (DRIVE.why || "") : "não"), xtream:host(cfg.xs), m3u:host(cfg.m3u), guia:host(cfg.epg), proxy1:host(cfg.proxy), proxy2:host(cfg.proxy2), cast:window.__castInfo || null, castServidor:(typeof castMode === "function" ? castMode() : ""),
       opcoes:{mp4UmSoLeitor:cfg.mseFilm !== false, qualidadeMax:cfg.maxRes || "1080", ligacaoDireta:!!cfg.directMode, modoAndamento:!!(typeof mirrorOn !== "undefined" && mirrorOn), passageiro:!!cfg.passenger, motorDescodificacao:window.__motorUsado === "h264soft" ? "software" : window.__motorUsado === "webcodecs" ? "webcodecs" : ((window.__useSoft && window.__useSoft()) ? "software (escolhido)" : "webcodecs (escolhido)"), motorEscolhido:(window.__useSoft && window.__useSoft()) ? "software" : "webcodecs", motorUsado:window.__motorUsado || "nenhum ainda"},
-      conta:await account(), bw:+LS.get("bwEst", 0) || 0};
+      conta:await account(), bw:+LS.get("bwEst", 0) || 0,
+      motorSom:(() => { try{ return {ligado:!!E.on, fonte:engCfg().src, fonteAgora:E.srcNow, perfil:engCfg().prof, kmh:Math.round(E.v || 0), alvo:Math.round(E.vT || 0), rpm:Math.round(E.rpm || 0), acelerador:+(E.thr || 0).toFixed(2), info:E.gpsInfo || "", erro:E.err || "", velocimetro:dashSpd && dashSpd.src || ""}; }catch(e){ return null; } })(),
+      radio:(() => { try{ const a = document.getElementById("radioAud"), u = a && (a.currentSrc || a.src) || ""; let h = ""; try{ h = new URL(u).host; }catch(e){}
+        return typeof radioCur !== "undefined" && radioCur ? {nome:radioCur.name, pelaBox:/ramaro\.ddns\.net|\?k=/.test(u) && !!BOXPX() && u.startsWith(BOXPX()), servidor:h, aTocar:!!(a && !a.paused), crossOrigin:a && a.crossOrigin || "", bpm:(window.__visBpm && window.__visBpm()) || null} : null; }catch(e){ return null; } })()};
     const cur = [0, 1].map(s => DBG.cur[s]).filter(Boolean).map(a => Object.assign({}, a, {res:"a decorrer", t0:undefined})).concat([0, 1].map(s => DBG.watch[s]).filter(w => w && w.ev.length).map(w => Object.assign({}, w, {res:"em observação", t0:undefined, t00:undefined})));
     return JSON.parse(scrub(JSON.stringify({ambiente:env, tentativas:DBG.list.concat(cur)}, null, 1)));
   };
@@ -20064,6 +20072,7 @@ html.half #visKar .k1{font-size:19px}
     const mkAn = c => { const a = c.createAnalyser(); a.fftSize = 1024; a.smoothingTimeConstant = 0.78; S.data = new Uint8Array(a.frequencyBinCount); S.wave = new Uint8Array(a.fftSize); return a; };
     const radioEl = () => $v("radioAud");
     window.__visWantsAn = () => !!S.on && S.src === "radio";
+    window.__visBpm = () => ({bpm:S.bpm || 0, fonte:S.src, simulado:S.src === "auto", dica:S.hint || "", semCORS:S.corsBad.size, tentouBox:S.boxTried ? S.boxTried.size : 0});
     /* v297: diagnóstico do avatar no log (a cada 6 s enquanto há música): de onde vem o som, se o analisador lê níveis e porquê o ritmo é simulado */
     setInterval(() => { try{
       if(!S.on || !window.__dbgEv) return;
