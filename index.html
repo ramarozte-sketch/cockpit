@@ -3673,7 +3673,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v671";
+const APP_VERSION = "v672";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -7467,9 +7467,12 @@ async function playTs(v, url, slot, onFail){
   const p = mpegts.createPlayer({type:"mpegts", isLive:true, url}, Object.assign({enableWorker:!tapOn, liveBufferLatencyChasing:!slowNet, lazyLoad:false, liveBufferLatencyMaxLatency:8, liveBufferLatencyMinRemain:3}, window.__TESLA ? {enableStashBuffer:true, stashInitialSize:384*1024,
     autoCleanupSourceBuffer:true, autoCleanupMaxBackwardDuration:30, autoCleanupMinBackwardDuration:15, fixAudioTimestampGap:true} : {}));
   p.__url = url; p.attachMediaElement(v); p.load(); tsInst[slot]=p;
+  /* v672: pela box de casa, o fornecedor IPTV (conta de 1 ligação) só liberta o lugar do canal anterior ao fim de ~10 s;
+     reabrir aos 10 s recomeçava a espera. Pela box espera-se 25 s antes de reabrir. */
+  const noDataMs = (() => { try{ return BOXPX() && String(url).indexOf(BOXPX()) === 0 ? 25000 : 10000; }catch(e){ return 10000; } })();
   /* v609: ligação parada antes da primeira imagem (log de 09:07: 29 s sem imagem e sem erro): ao fim de 10 s sem dados no leitor, reabre uma única vez */
   setTimeout(() => { try{ if(tsInst[slot] !== p) return; const bf = v.buffered; if(bf && bf.length && bf.end(bf.length - 1) > 0.5) return;
-    window.__dbgEv && window.__dbgEv(slot, "TS: sem dados em 10 s: reabre uma vez", {rs:v.readyState}); try{ toast("Sem dados do canal. A tentar de novo…"); }catch(x){} p.unload(); p.load(); v.play().catch(() => {}); }catch(e){} }, 10000);
+    window.__dbgEv && window.__dbgEv(slot, "TS: sem dados em " + Math.round(noDataMs / 1000) + " s: reabre uma vez", {rs:v.readyState}); try{ toast("Sem dados do canal. A tentar de novo…"); }catch(x){} p.unload(); p.load(); v.play().catch(() => {}); }catch(e){} }, noDataMs);
   try{ window.__tsBytes = 0; p.on(mpegts.Events.ERROR, (t, d) => { try{ window.__dbgEv && window.__dbgEv(slot, "TS: erro do leitor", {tipo:String(t), det:String(d && (d.msg || d.code || d) || "")}); }catch(e){} try{ if(/Network|EarlyEof/i.test(String(t) + " " + String(d))) toast("A ligação ao fornecedor caiu. A recuperar…", true); }catch(x){} });
     setTimeout(() => { try{ window.__dbgEv && window.__dbgEv(slot, "TS: bytes ao espelho (10 s)", {bytes:window.__tsBytes || 0, mirror:!!tapOn, hevcMse:!!HEVC_OK()}); }catch(e){} }, 10000); }catch(e){}
   if(tapOn) setTimeout(() => { try{ if(tsInst[slot] === p && mirrorOn) startMirror(slot); }catch(e){} }, 0);
