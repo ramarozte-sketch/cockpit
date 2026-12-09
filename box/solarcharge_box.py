@@ -15,7 +15,7 @@ import base64, collections, hashlib, json, math, os, re, socket, ssl, struct, sy
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import urllib.error, urllib.parse, urllib.request
 
-VERSION = "1.1"
+VERSION = "1.2"
 CONF = os.environ.get("SOLARCHARGE_CONF", "/etc/solarcharge.conf")
 ALPH = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 TESSIE = "https://api.tessie.com"
@@ -776,7 +776,7 @@ class LanHandler(BaseHTTPRequestHandler):
         serve(None, {"id": 0, "p": "/t/%s%s%s" % (tok, u.path, "?" + q if q else "")}, tok, resp=LanResp(self))
 
 def lan_start(c):
-    port = c.i("lan_porta", 8099)
+    port = c.i("lan_porta", 8098)
     if port <= 0: return
     proxy = c.s("proxy").rstrip("/")
     sec = c.s("chave").strip() or proxy
