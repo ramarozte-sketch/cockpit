@@ -14,7 +14,7 @@ Usa só a biblioteca padrão do Python. Configuração em /etc/cockpit-yt.conf:
 import base64, collections, hashlib, json, os, random, re, socket, ssl, struct, sys, threading, time
 import urllib.error, urllib.parse, urllib.request
 
-VERSION = "1.9"
+VERSION = "1.10"
 CONF = os.environ.get("COCKPIT_YT_CONF", "/etc/cockpit-yt.conf")
 ALPH = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 MAXH = 480
@@ -1152,7 +1152,7 @@ def lan_server(c):
                     ff = shutil.which("ffmpeg")
                     if not ff: return self._j({"ok": False, "motivo": "sem ffmpeg"}, 500)
                     ss = int(float(q.get("ss") or 0))
-                    cmd = [ff, "-hide_banner", "-loglevel", "error"] + (["-ss", str(ss)] if ss else []) + ["-i", f, "-map", "0:v:0", "-map", "0:a:0?",
+                    cmd = [ff, "-hide_banner", "-loglevel", "error"] + (["-ss", str(ss)] if ss else []) + ["-i", f, "-sn", "-dn",
                            "-c:v", "copy", "-c:a", "aac", "-b:a", "160k", "-ac", "2", "-f", "mpegts", "pipe:1"]
                     pr = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
                     first = pr.stdout.read(65536)
