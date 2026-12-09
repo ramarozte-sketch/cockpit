@@ -14,7 +14,7 @@ Usa só a biblioteca padrão do Python. Configuração em /etc/cockpit-yt.conf:
 import base64, collections, hashlib, json, os, random, re, socket, ssl, struct, sys, threading, time
 import urllib.error, urllib.parse, urllib.request
 
-VERSION = "1.22"
+VERSION = "1.23"
 CONF = os.environ.get("COCKPIT_YT_CONF", "/etc/cockpit-yt.conf")
 ALPH = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 MAXH = 480
@@ -1691,7 +1691,27 @@ def start_box_disk():
         except Exception as e: ylog("turn: não arrancou: %s" % e)
 
 # ------------------------------------------------------------------ principal
+def so_um():
+    """Garante um único serviço: se já houver outro a correr (ficou para trás num reinício), termina-o e fica com o lugar."""
+    import fcntl, signal
+    f = open("/tmp/cockpit-yt.lock", "a+")
+    for i in range(15):
+        try:
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            f.seek(0); f.truncate(); f.write(str(os.getpid())); f.flush()
+            return f
+        except OSError:
+            try:
+                f.seek(0); old = int(f.read().strip() or 0)
+                if old and old != os.getpid():
+                    if i == 0: ylog("já havia outro serviço a correr (pid %d): a terminá-lo" % old)
+                    os.kill(old, signal.SIGTERM if i < 8 else signal.SIGKILL)
+            except Exception: pass
+            time.sleep(1)
+    ylog("não consegui ficar como único serviço; a sair"); os._exit(5)
+
 def run():
+    _lock = so_um()
     try: threading.stack_size(1024 * 1024)   # 1 MB por fio em vez de 8 MB: cabem muitos mais fios na memória da box
     except Exception: pass
     c = read_conf()

@@ -54,19 +54,23 @@ cat > /etc/init.d/cockpit-yt <<'EOT'
 # Cockpit · YouTube na box
 PID=/var/run/cockpit-yt.pid
 LOG=/tmp/cockpit-yt.log
+# processos do serviço (ciclos vigilantes e Python), lidos de /proc: o «ps» da busybox corta as linhas compridas
+pids() { for d in /proc/[0-9]*; do cat $d/cmdline 2>/dev/null | tr '\0' ' ' | grep -q '[c]ockpit_yt_box\.py' && echo ${d#/proc/}; done; }
 case "$1" in
   start) PAS=$(sed -n 's/^pasta=//p' /etc/cockpit-yt.conf); M=$(echo "$PAS" | cut -d/ -f1-3)
          case "$M" in /media/*) for i in $(seq 1 30); do grep -q " $M " /proc/mounts && break; sleep 2; done ;; esac
-         # vigilante: se o Python cair (ou sair pelo vigia interno), volta a arrancar ao fim de 5 s
-         start-stop-daemon -S -b -m -p $PID -x /bin/sh -- -c "while :; do python3 -u /usr/lib/cockpit-yt/cockpit_yt_box.py >>$LOG 2>&1; echo \"\$(date +%H:%M:%S) serviço saiu (código \$?); a arrancar de novo\" >>$LOG; sleep 5; done" ;;
-  stop) start-stop-daemon -K -p $PID >/dev/null 2>&1; rm -f $PID
-        for p in $(ps | grep '[c]ockpit_yt_box.py' | awk '{print $1}'); do kill $p 2>/dev/null; done
+         [ -n "$(pids)" ] && $0 stop
+         # vigilante: se o Python cair (ou sair pelo vigia interno), volta a arrancar ao fim de 5 s;
+         # o ciclo só continua enquanto for ele o registado em $PID (um ciclo antigo que tenha ficado para trás termina sozinho)
+         start-stop-daemon -S -b -m -p $PID -x /bin/sh -- -c "while [ \"\$(cat $PID 2>/dev/null)\" = \"\$\$\" ]; do python3 -u /usr/lib/cockpit-yt/cockpit_yt_box.py >>$LOG 2>&1; echo \"\$(date +%H:%M:%S) serviço saiu (código \$?); a arrancar de novo\" >>$LOG; sleep 5; done" ;;
+  stop) rm -f $PID
+        for p in $(pids); do kill $p 2>/dev/null; done
         for p in $(ps | grep '[f]fmpeg.*pipe:1' | awk '{print $1}'); do kill $p 2>/dev/null; done
-        # espera que o processo antigo saia mesmo (largando as portas 8099/443); se não sair, força
-        for i in 1 2 3 4 5 6 7 8; do ps | grep -q '[c]ockpit_yt_box.py' || break; sleep 1; done
-        for p in $(ps | grep '[c]ockpit_yt_box.py' | awk '{print $1}'); do kill -9 $p 2>/dev/null; done ;;
+        # espera que tudo saia mesmo (largando as portas 8099/443); se não sair, força
+        for i in 1 2 3 4 5 6 7 8; do P=$(pids); [ -z "$P" ] && break; kill $P 2>/dev/null; sleep 1; done
+        for p in $(pids); do kill -9 $p 2>/dev/null; done ;;
   restart) $0 stop; sleep 1; $0 start ;;
-  status) if [ -f $PID ] && kill -0 $(cat $PID) 2>/dev/null; then echo "a correr"; else echo "parado"; fi; tail -n 15 $LOG 2>/dev/null ;;
+  status) N=$(pids | wc -l); if [ -f $PID ] && kill -0 $(cat $PID) 2>/dev/null; then echo "a correr ($N processos: deve ser 2)"; else echo "parado"; fi; tail -n 15 $LOG 2>/dev/null ;;
   *) echo "uso: $0 {start|stop|restart|status}" ;;
 esac
 EOT
@@ -88,7 +92,7 @@ if [ -f /etc/init.d/solarcharge ] && [ -d /usr/lib/solarcharge ]; then
   dl "$URL/solarcharge_box.py" /usr/lib/solarcharge/solarcharge_box.py.new && [ -s /usr/lib/solarcharge/solarcharge_box.py.new ] && mv /usr/lib/solarcharge/solarcharge_box.py.new /usr/lib/solarcharge/solarcharge_box.py
   if ! grep -q "while :" /etc/init.d/solarcharge; then
     sed -i 's#-c "exec python3 -u /usr/lib/solarcharge/solarcharge_box.py >$LOG 2>&1"#-c "while :; do python3 -u /usr/lib/solarcharge/solarcharge_box.py >$LOG 2>\&1; sleep 5; done"#' /etc/init.d/solarcharge
-    sed -i 's#^  stop) start-stop-daemon -K -p $PID >/dev/null 2>\&1; rm -f $PID ;;#  stop) start-stop-daemon -K -p $PID >/dev/null 2>\&1; rm -f $PID; for p in $(ps | grep "[s]olarcharge_box.py" | awk "{print \\$1}"); do kill $p 2>/dev/null; done; sleep 1 ;;#' /etc/init.d/solarcharge
+    sed -i 's#^  stop) start-stop-daemon -K -p $PID >/dev/null 2>\&1; rm -f $PID ;;#  stop) start-stop-daemon -K -p $PID >/dev/null 2>\&1; rm -f $PID; for d in /proc/[0-9]*; do cat $d/cmdline 2>/dev/null | tr "\\0" " " | grep -q "[s]olarcharge_box\\.py" \&\& kill ${d\#/proc/}; done; sleep 1 ;;#' /etc/init.d/solarcharge
   fi
   /etc/init.d/solarcharge restart >/dev/null 2>&1
   SN=$(sed -n 's/^VERSION = "\(.*\)"/\1/p' /usr/lib/solarcharge/solarcharge_box.py 2>/dev/null)
