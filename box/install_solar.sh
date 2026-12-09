@@ -1,7 +1,7 @@
 #!/bin/sh
 # Cockpit · SolarCharge na box Enigma2 — instalação
 # Na box (SSH/telnet):  wget -qO- https://raw.githubusercontent.com/ramarozte-sketch/cockpit/main/box/install_solar.sh | sh
-URL=https://raw.githubusercontent.com/ramarozte-sketch/cockpit/main/box
+URL=${SC_URL:-https://raw.githubusercontent.com/ramarozte-sketch/cockpit/main/box}
 D=/usr/lib/solarcharge
 CONF=/etc/solarcharge.conf
 echo "== Cockpit · SolarCharge na box =="
