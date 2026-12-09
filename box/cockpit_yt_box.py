@@ -14,7 +14,7 @@ Usa só a biblioteca padrão do Python. Configuração em /etc/cockpit-yt.conf:
 import base64, collections, hashlib, json, os, random, re, socket, ssl, struct, sys, threading, time
 import urllib.error, urllib.parse, urllib.request
 
-VERSION = "1.24"
+VERSION = "1.25"
 CONF = os.environ.get("COCKPIT_YT_CONF", "/etc/cockpit-yt.conf")
 ALPH = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 MAXH = 480
@@ -1021,9 +1021,43 @@ def recordings(c):
                     with open(p + ".meta", encoding="utf-8", errors="replace") as m:
                         lines = m.read().split("\n"); title = lines[1] or title; desc = lines[2] if len(lines) > 2 else ""
                 except Exception: pass
-                st = os.stat(p); out.append({"file": p, "name": title, "desc": desc, "size": st.st_size, "t": int(st.st_mtime * 1000)})
+                st = os.stat(p); o = {"file": p, "name": title, "desc": desc, "size": st.st_size, "t": int(st.st_mtime * 1000)}
+                d = rec_dur(p, st)
+                if d: o["dur"] = d
+                out.append(o)
         except Exception: pass
     return sorted(out, key=lambda x: -x["t"])
+
+# 1.25: duração das gravações (s) para a barra de progresso da Cockpit TV. ffprobe por ficheiro, guardado por (tamanho, data);
+# o 1.º pedido espera no máximo ~4 s no total, o resto é medido em segundo plano e aparece na lista seguinte.
+DUR_C = {}; DUR_LOCK = threading.Lock(); DUR_Q = []; DUR_RUN = [False]
+def _probe_dur(p):
+    try:
+        r = subprocess.run([shutil.which("ffprobe") or "ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", p], capture_output=True, timeout=15)
+        return int(float(r.stdout.decode().strip().split("\n")[0]))
+    except Exception: return 0
+def _dur_bg():
+    while True:
+        with DUR_LOCK:
+            if not DUR_Q: DUR_RUN[0] = False; return
+            p, k = DUR_Q.pop(0)
+        d = _probe_dur(p)
+        with DUR_LOCK: DUR_C[p] = (k, d)
+def rec_dur(p, st):
+    k = (st.st_size, int(st.st_mtime))
+    with DUR_LOCK:
+        c = DUR_C.get(p)
+        if c and c[0] == k: return c[1]
+    if time.time() - getattr(rec_dur, "t0", 0) < 4:
+        d = _probe_dur(p)
+        with DUR_LOCK: DUR_C[p] = (k, d)
+        return d
+    start = False
+    with DUR_LOCK:
+        if all(x[0] != p for x in DUR_Q): DUR_Q.append((p, k))
+        if not DUR_RUN[0]: DUR_RUN[0] = True; start = True
+    if start: threading.Thread(target=_dur_bg, daemon=True).start()
+    return c[1] if c else 0
 
 # ---------------------------------------------------------------- Cast (telemóvel → Tesla) sem a Cloudflare
 SYNC = {}   # id -> (expira, texto já cifrado na app)
@@ -1328,7 +1362,9 @@ def lan_server(c):
                 return self._j({"ok": True})
             if p == "/api/pausa":
                 DL["pause_until"] = time.time() + min(120, int(q.get("seg") or 15)); return self._j({"ok": True})
-            if p == "/api/gravacoes": return self._j({"ok": True, "list": recordings(c)})
+            if p == "/api/gravacoes":
+                rec_dur.t0 = time.time()
+                return self._j({"ok": True, "list": recordings(c)})
             if p == "/api/transcode-instalar":
                 pk = q.get("pkg", "")
                 if not re.match(r"^enigma2-plugin-[a-z0-9.+-]*(transcod|streamproxy)[a-z0-9.+-]*$", pk, re.I): return self._j({"ok": False, "motivo": "pacote não permitido"}, 400)
