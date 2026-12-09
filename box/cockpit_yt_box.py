@@ -14,7 +14,7 @@ Usa só a biblioteca padrão do Python. Configuração em /etc/cockpit-yt.conf:
 import base64, collections, hashlib, json, os, random, re, socket, ssl, struct, sys, threading, time
 import urllib.error, urllib.parse, urllib.request
 
-VERSION = "1.21"
+VERSION = "1.22"
 CONF = os.environ.get("COCKPIT_YT_CONF", "/etc/cockpit-yt.conf")
 ALPH = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 MAXH = 480
@@ -1556,6 +1556,7 @@ def https_start(H, S, dominio):
             except Exception:
                 try: request.close()
                 except Exception: pass
+                CONN_SEM.release()   # handshake falhado: devolve o lugar (sem isto, cada falha gastava um dos 120 lugares para sempre)
                 return
             super().process_request_thread(request, client_address)
     s = TS(("0.0.0.0", 443), H)
