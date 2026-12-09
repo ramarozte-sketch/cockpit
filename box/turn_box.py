@@ -116,6 +116,7 @@ class TurnServer:
         self.by_port = {}      # porta de relay -> Alloc
         self.nonce_key = os.urandom(16)
         self.sel = selectors.DefaultSelector()
+        self.seen = {}         # diagnóstico: último registo por IP de origem
         self.lock = threading.Lock()
 
     # ---------------------------------------------------------------- credenciais
@@ -221,6 +222,11 @@ class TurnServer:
     # ---------------------------------------------------------------- do cliente
     def on_client(self, buf, src):
         if not buf: return
+        now = time.time()
+        if now - self.seen.get(src[0], 0) > 60:   # diagnóstico: mostra quem chega à porta 3478 (no máximo 1 linha/min por IP)
+            self.seen[src[0]] = now
+            if len(self.seen) > 200: self.seen.clear()
+            self.log("turn: pedido de %s:%d (%d bytes)" % (src[0], src[1], len(buf)))
         if 0x40 <= buf[0] <= 0x7F:   # ChannelData
             if len(buf) < 4: return
             ch, ln = struct.unpack_from("!HH", buf, 0)

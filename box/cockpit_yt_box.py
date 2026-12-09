@@ -14,7 +14,7 @@ Usa só a biblioteca padrão do Python. Configuração em /etc/cockpit-yt.conf:
 import base64, collections, hashlib, json, os, random, re, socket, ssl, struct, sys, threading, time
 import urllib.error, urllib.parse, urllib.request
 
-VERSION = "1.13"
+VERSION = "1.14"
 CONF = os.environ.get("COCKPIT_YT_CONF", "/etc/cockpit-yt.conf")
 ALPH = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 MAXH = 480
@@ -1022,7 +1022,8 @@ def cast_route(h, path, q):
         import turn_box
         dom = c.get("dominio", "").strip()
         user, pw = turn_box.credentials(chave)
-        servers = [{"urls": ["stun:%s:3478" % dom]}, {"urls": ["turn:%s:3478?transport=udp" % dom], "username": user, "credential": pw}]
+        pe = int(c.get("turn_porta", "3478") or 3478)   # porta externa no router (se a 3478 estiver ocupada na MEO, usa outra e encaminha-a para a 3478 da box)
+        servers = [{"urls": ["stun:%s:%d" % (dom, pe)]}, {"urls": ["turn:%s:%d?transport=udp" % (dom, pe)], "username": user, "credential": pw}]
         return out(200, json.dumps({"iceServers": servers, "turn": "box", "turnErr": ""}), "application/json")
     sid = q.get("id", "")
     if not re.match(r"^[A-Z2-9]{6}$", sid): return out(400, "Identificador inválido.")
