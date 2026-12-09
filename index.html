@@ -2057,6 +2057,7 @@ body.layout-atv .rail{display:none}
           <label class="f">Endereço do proxy<input type="url" id="setProxy" placeholder="https://cockpit-proxy.<conta>.workers.dev"></label>
           <label class="f">Chave do proxy<input type="password" id="setPkey" autocomplete="off"></label>
           <p class="small muted" style="margin:6px 0 0">Proxy Deno (recomendado para canais que recusam a Cloudflare): se estiver configurado, o vídeo passa sempre por ele.</p>
+          <label class="f" style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" id="setPxBox"> Canais em http pela box de casa (https://ramaro.ddns.net) quando a página é https</label>
           <label class="f">Endereço do 2.º proxy<input type="url" id="setProxy2" placeholder="https://o-teu-projeto.deno.dev"></label>
           <label class="f">Chave do 2.º proxy<input type="password" id="setPkey2" autocomplete="off"></label>
           <label class="f" style="flex-direction:row;gap:8px;align-items:center"><input type="checkbox" id="setDirect"> Ligação direta (sem proxy) para o vídeo</label>
@@ -3672,7 +3673,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v670";
+const APP_VERSION = "v671";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -3693,8 +3694,17 @@ if(PHONE) setTimeout(() => { try{ toast("Proxy do telemóvel ativo: o vídeo IPT
 function pxVia(base, key, url, ref, ua){
   return base.replace(/\/+$/,"") + "/?" + (key ? "k="+encodeURIComponent(key)+"&" : "") + (ref ? "ref="+encodeURIComponent(ref)+"&" : "") + (ua ? "ua=1&" : "") + "url=" + encodeURIComponent(url);
 }
+/* v671: página em https (GitHub Pages) e canal em http: o browser bloqueia («conteúdo misto»). A box de casa (https://ramaro.ddns.net,
+   mesma API do Worker) vai buscar o canal pela internet de casa e entrega-o em https. Desliga-se em Definições › Proxy. */
+document.addEventListener("DOMContentLoaded", () => { const b = document.getElementById("setPxBox"); if(!b) return; b.checked = LS.get("pxBox", "1") !== "0"; b.onchange = () => { LS.set("pxBox", b.checked ? "1" : "0"); toast(b.checked ? "Canais http passam pela box de casa." : "Canais http deixam de passar pela box."); }; });
+function BOXPX(){
+  if(location.protocol !== "https:" || !cfg.pkey || LS.get("pxBox", "1") === "0") return "";
+  return String(LS.get("ytBoxDir", "") || "https://ramaro.ddns.net").trim().replace(/\/+$/, "");
+}
+const needsBox = u => /^http:/i.test(String(u || "")) && !!BOXPX();
 function px(url, ref, ua){
   if(!url) return url;
+  if(needsBox(url)) return pxVia(BOXPX(), cfg.pkey, url, ref, ua);
   if(PHONE) return pxVia(PHONE.base, PHONE.key || "", url, ref, ua);
   if(cfg.proxy2) return pxVia(cfg.proxy2, cfg.pkey2, url, ref, ua);
   if(cfg.proxy) return pxVia(cfg.proxy, cfg.pkey, url, ref, ua);
@@ -3708,7 +3718,7 @@ function px2(url, ref, ua){
 /* Ligação direta do Tesla ao servidor (sem proxy), em https para não ser bloqueada como conteúdo misto. */
 /* Página aberta em http:// — o Tesla liga-se diretamente aos servidores IPTV (IP do carro), sem proxy. */
 const PAGE_HTTP = location.protocol === "http:" && !PHONE;
-const directUrl = u => PAGE_HTTP ? String(u||"") : String(u||"").replace(/^http:/i,"https:").replace(/^(https:\/\/[^\/]+):80(?=\/|$)/i,"$1");
+const directUrl = u => PAGE_HTTP ? String(u||"") : needsBox(u) ? pxVia(BOXPX(), cfg.pkey, String(u)) : String(u||"").replace(/^http:/i,"https:").replace(/^(https:\/\/[^\/]+):80(?=\/|$)/i,"$1");
 /* Alguns canais abertos só respondem se o pedido vier do site da própria estação. */
 const FREE_REF = [[/\bsic\b/i,"https://sic.pt/"],[/\brtp\b/i,"https://www.rtp.pt/"],[/\btvi\b|cnn portugal/i,"https://tvi.iol.pt/"],[/cm ?tv/i,"https://www.cmtv.pt/"],[/benfica/i,"https://www.slbenfica.pt/"]];
 const refFor = c => { if(!c || !c.free) return ""; const m = FREE_REF.find(([r]) => r.test(c.name||"")); return m ? m[1] : ""; };
@@ -18062,7 +18072,7 @@ body.ahStuck #v-tvinicio .ahFsHint{display:none}
   };
   const red = u => { u = String(u || ""); u = u.replace(/([?&]url=)([^&]+)/i, (m, a, b) => { try{ return a + "[" + scrub(decodeURIComponent(b)) + "]"; }catch(e){ return a + "•••"; } }); return scrub(u); };
   const host = u => { try{ return new URL(u).host; }catch(e){ return ""; } };
-  const route = u => { const h = host(u); if(!h) return "?"; if(cfg.proxy && h === host(cfg.proxy)) return "proxy 1"; if(cfg.proxy2 && h === host(cfg.proxy2)) return "proxy 2"; return "direto (" + h + ")"; };
+  const route = u => { const h = host(u); if(!h) return "?"; if(cfg.proxy && h === host(cfg.proxy)) return "proxy 1"; if(cfg.proxy2 && h === host(cfg.proxy2)) return "proxy 2"; try{ if(BOXPX() && h === host(BOXPX())) return "box de casa"; }catch(e){} return "direto (" + h + ")"; };
   const now = () => new Date().toISOString();
   const bufStr = v => { try{ const b = v.buffered, o = []; for(let i = 0; i < b.length && i < 6; i++) o.push(b.start(i).toFixed(1) + "-" + b.end(i).toFixed(1)); return o.join(" ") || "vazio"; }catch(e){ return "?"; } };
   window.__bufStr = bufStr;
