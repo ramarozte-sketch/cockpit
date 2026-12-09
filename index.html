@@ -3673,7 +3673,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v677";
+const APP_VERSION = "v678";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -20023,7 +20023,7 @@ html.half #visKar .k1{font-size:19px}
   try{
     const media = document.getElementById("v-media"), rp = document.getElementById("radioPanel"); if(!media || !rp) return;
     const AVA = [["robo","🤖 Robô"],["gato","🐱 Gato DJ"],["pinguim","🐧 Pinguim"],["dino","🦖 Dinossauro"],["coelho","🐰 Coelho"],["polvo","🐙 Polvo"],["fantasma","👻 Fantasma"]];
-    const FX = [["barras","📊 Barras"],["ondas","〰️ Ondas"],["circulo","⭕ Círculo"],["estrelas","✨ Estrelas"],["luzes","🪩 Discoteca"],["tunel","🌀 Túnel"],["fogo","🎆 Fogo de artifício"],["aurora","🌌 Aurora"]];
+    const FX = [["barras","📊 Barras"],["ondas","〰️ Ondas"],["circulo","⭕ Círculo"],["estrelas","✨ Estrelas"],["luzes","🪩 Discoteca"],["tunel","🌀 Túnel"],["fogo","🎆 Fogo de artifício"],["aurora","🌌 Aurora"],["espelho","🪞 Espectro espelho"],["laser","🔦 Lasers"],["particulas","💥 Explosão"],["synth","🌅 Synthwave"],["caleido","🔷 Caleidoscópio"],["vu","🎚️ VU LED"],["raios","⚡ Relâmpagos"]];
     const STY = AVA.concat(FX);
     const SRC = [["radio","📻 Rádio / Amp"],["mic","🎤 Colunas do carro"],["auto","🎵 Ritmo simulado"]];
     const box = document.createElement("div"); box.className = "panel"; box.id = "visPanel";
@@ -20346,8 +20346,67 @@ html.half #visKar .k1{font-size:19px}
         const gr = g.createLinearGradient(0, base - amp, 0, h); gr.addColorStop(0, "hsla(" + hh + ",90%,60%," + (0.18 + L.b * 0.3) + ")"); gr.addColorStop(1, "hsla(" + hh + ",90%,40%,0)");
         g.fillStyle = gr; g.beginPath(); g.moveTo(0, h); for(let x = 0; x <= w; x += 12){ const y = base + Math.sin(x / w * Math.PI * (2 + k) + now / (900 + k * 300)) * amp + Math.sin(x / 70 + now / 400) * amp * 0.25; g.lineTo(x, y); } g.lineTo(w, h); g.fill(); }
       for(let i = 0; i < 40; i++){ const x = (i * 97 % 100) / 100 * w, y = (i * 53 % 100) / 100 * h * 0.5; g.fillStyle = "rgba(255,255,255," + (0.3 + 0.7 * Math.abs(Math.sin(now / 600 + i)) * L.t) + ")"; g.fillRect(x, y, 2, 2); } }
+
+    /* v678: mais efeitos ao ritmo da música (graves = L.b, médios = L.m, agudos = L.t, espectro = L.spec, batida = S.beat) */
+    const spAt = (d, f) => d ? d[Math.min(d.length - 1, Math.floor(f * d.length))] / 255 : 0;
+    function drawEspelho(L, now){ const w = W(), h = H(), n = 40, d = L.spec, cy = h / 2, bw = w / 2 / n;
+      for(let i = 0; i < n; i++){ const v = spAt(d, Math.pow(i / n, 1.5) * 0.7), bh = Math.max(3, v * h * 0.46), hh = (hue(now) + i * 7) % 360;
+        g.fillStyle = "hsla(" + hh + ",95%," + (48 + v * 28) + "%," + (0.55 + v * 0.45) + ")";
+        for(const sx of [1, -1]){ const x = w / 2 + sx * (i * bw) - (sx < 0 ? bw : 0) + 1; g.fillRect(x, cy - bh, bw - 2, bh); g.fillStyle = "hsla(" + hh + ",95%,55%," + (0.25 + v * 0.3) + ")"; g.fillRect(x, cy, bw - 2, bh * 0.8); g.fillStyle = "hsla(" + hh + ",95%," + (48 + v * 28) + "%," + (0.55 + v * 0.45) + ")"; } }
+      g.fillStyle = "rgba(255,255,255," + (0.15 + S.beat * 0.6) + ")"; g.fillRect(0, cy - 1, w, 2); }
+    function drawLaser(L, now){ const w = W(), h = H(), n = 6, t = now / 1000;
+      if(S.beat > 0.95) S.lzFlash = 1; S.lzFlash = (S.lzFlash || 0) * 0.9;
+      g.save(); g.globalCompositeOperation = "lighter";
+      for(const [ox, dir] of [[w * 0.05, 1], [w * 0.95, -1], [w * 0.5, 0]]){
+        for(let i = 0; i < n; i++){ const sweep = Math.sin(t * (0.7 + L.m * 1.5) + i * 0.6 + ox) * 0.9, a = -Math.PI / 2 + (dir * 0.45) + sweep * 0.55;
+          const len = Math.max(w, h) * 1.3, hh = (hue(now) + i * 40 + (dir + 1) * 60) % 360, al = 0.18 + L.b * 0.5 + S.lzFlash * 0.4;
+          const gr = g.createLinearGradient(ox, h, ox + Math.cos(a) * len, h + Math.sin(a) * len); gr.addColorStop(0, "hsla(" + hh + ",100%,70%," + al + ")"); gr.addColorStop(1, "hsla(" + hh + ",100%,60%,0)");
+          g.strokeStyle = gr; g.lineWidth = 2 + L.b * 6; g.beginPath(); g.moveTo(ox, h); g.lineTo(ox + Math.cos(a) * len, h + Math.sin(a) * len); g.stroke(); } }
+      g.restore(); if(S.lzFlash > 0.2){ g.fillStyle = "rgba(255,255,255," + (S.lzFlash * 0.12) + ")"; g.fillRect(0, 0, w, h); } }
+    function drawParticulas(L, now){ const w = W(), h = H(), cx = w / 2, cy = h / 2;
+      const nNew = Math.round(2 + L.m * 6 + (S.beat > 0.95 ? 60 + L.b * 80 : 0));
+      for(let i = 0; i < nNew && S.parts.length < 900; i++){ const a = Math.random() * Math.PI * 2, v = (S.beat > 0.95 ? 4 : 1) + Math.random() * (2 + L.b * 7);
+        S.parts.push({x:cx, y:cy, vx:Math.cos(a) * v, vy:Math.sin(a) * v, l:1, h:(hue(now) + Math.random() * 80) % 360, r:1 + Math.random() * 2.5}); }
+      g.save(); g.globalCompositeOperation = "lighter";
+      S.parts = S.parts.filter(p => (p.l -= 0.012) > 0 && p.x > -20 && p.x < w + 20 && p.y > -20 && p.y < h + 20);
+      for(const p of S.parts){ p.x += p.vx; p.y += p.vy; p.vx *= 1.01; p.vy *= 1.01; g.fillStyle = "hsla(" + p.h + ",100%,65%," + p.l + ")"; g.beginPath(); g.arc(p.x, p.y, p.r * (1 + L.t), 0, Math.PI * 2); g.fill(); }
+      g.restore(); g.fillStyle = "hsla(" + hue(now) + ",100%,70%," + (0.3 + S.beat * 0.6) + ")"; g.beginPath(); g.arc(cx, cy, 8 + L.b * 40, 0, Math.PI * 2); g.fill(); }
+    function drawSynth(L, now){ const w = W(), h = H(), hz = h * 0.55, t = now / 1000, sp = (S.bpm || 118) / 120;
+      const sky = g.createLinearGradient(0, 0, 0, hz); sky.addColorStop(0, "#12002a"); sky.addColorStop(1, "#ff2a8a55"); g.fillStyle = sky; g.fillRect(0, 0, w, hz);
+      const R = Math.min(w, h) * (0.16 + L.b * 0.05), sx = w / 2, sy = hz - R * 0.35, sun = g.createLinearGradient(0, sy - R, 0, sy + R); sun.addColorStop(0, "#ffe76b"); sun.addColorStop(1, "#ff2a8a");
+      g.save(); g.beginPath(); g.arc(sx, sy, R, 0, Math.PI * 2); g.clip(); g.fillStyle = sun; g.fillRect(sx - R, sy - R, R * 2, R * 2);
+      g.fillStyle = "#12002a"; for(let i = 0; i < 6; i++){ const yy = sy + R * (0.1 + i * 0.16), th = 2 + i * 1.6; g.fillRect(sx - R, yy, R * 2, th); } g.restore();
+      const d = L.spec; g.fillStyle = "#1b0533"; g.beginPath(); g.moveTo(0, hz); for(let i = 0; i <= 60; i++){ const x = i / 60 * w, m = Math.abs(i - 30) / 30, v = spAt(d, (1 - m) * 0.5); g.lineTo(x, hz - (0.03 + m * 0.12 + v * 0.18 * m) * h); } g.lineTo(w, hz); g.fill();
+      g.fillStyle = "#0a0016"; g.fillRect(0, hz, w, h - hz);
+      g.strokeStyle = "hsla(" + (300 + S.beat * 30) + ",100%,60%," + (0.55 + S.beat * 0.4) + ")"; g.lineWidth = 1.5 + S.beat * 2;
+      const off = (t * sp * 1.2) % 1; for(let i = 0; i < 14; i++){ const z = (i + off) / 14, y = hz + Math.pow(z, 2.2) * (h - hz); g.beginPath(); g.moveTo(0, y); g.lineTo(w, y); g.stroke(); }
+      for(let i = -16; i <= 16; i++){ g.beginPath(); g.moveTo(w / 2 + i * w * 0.012, hz); g.lineTo(w / 2 + i * w * 0.16, h); g.stroke(); } }
+    function drawCaleido(L, now){ const w = W(), h = H(), cx = w / 2, cy = h / 2, N = 10, R = Math.min(w, h) * 0.48, d = S.wave, sp = L.spec;
+      g.save(); g.translate(cx, cy); g.rotate(now / 5000 * (1 + L.m));
+      for(let k = 0; k < N; k++){ g.save(); g.rotate(k / N * Math.PI * 2); if(k % 2) g.scale(1, -1);
+        g.beginPath(); for(let i = 0; i < 64; i++){ const f = i / 64, rr = f * R, a = (d ? (d[i * 8 % d.length] - 128) / 128 : 0) * 0.5 + spAt(sp, f * 0.5) * 0.4; const x = Math.cos(a) * rr, y = Math.sin(a) * rr * 0.6; i ? g.lineTo(x, y) : g.moveTo(x, y); }
+        g.strokeStyle = "hsla(" + ((hue(now) + k * 36) % 360) + ",95%,62%,.9)"; g.lineWidth = 2 + L.b * 5; g.stroke();
+        const v = spAt(sp, 0.05 + k / N * 0.4); g.fillStyle = "hsla(" + ((hue(now) + 180 + k * 36) % 360) + ",95%,60%," + (0.25 + v * 0.6) + ")"; g.beginPath(); g.arc(R * (0.3 + v * 0.5), 0, 4 + v * 16 + S.beat * 8, 0, Math.PI * 2); g.fill();
+        g.restore(); }
+      g.restore(); }
+    function drawVu(L, now){ const w = W(), h = H(), cols = 24, rows = 16, d = L.spec, cw = w / cols, rh = h / rows; S.vuPk = S.vuPk || new Float32Array(cols);
+      for(let c = 0; c < cols; c++){ const v = spAt(d, Math.pow(c / cols, 1.4) * 0.7), lit = Math.round(v * rows); S.vuPk[c] = Math.max(lit, S.vuPk[c] - 0.12);
+        for(let r = 0; r < rows; r++){ const on = r < lit, pk = Math.round(S.vuPk[c]) === r + 1, col = r > rows * 0.8 ? "#ff3b3b" : r > rows * 0.55 ? "#ffd23b" : "#3bff6e";
+          g.fillStyle = on ? col : pk ? "#ffffff" : "rgba(255,255,255,.05)"; g.globalAlpha = on ? 0.95 : pk ? 0.9 : 1; g.fillRect(c * cw + 2, h - (r + 1) * rh + 2, cw - 4, rh - 4); } }
+      g.globalAlpha = 1; }
+    function drawRaios(L, now){ const w = W(), h = H();
+      const bolt = (x, y, x2, y2, depth, wd) => { if(depth <= 0 || Math.hypot(x2 - x, y2 - y) < 12){ g.lineWidth = wd; g.beginPath(); g.moveTo(x, y); g.lineTo(x2, y2); g.stroke(); return; }
+        const mx = (x + x2) / 2 + (Math.random() - 0.5) * Math.hypot(x2 - x, y2 - y) * 0.35, my = (y + y2) / 2 + (Math.random() - 0.5) * 20; bolt(x, y, mx, my, depth - 1, wd); bolt(mx, my, x2, y2, depth - 1, wd);
+        if(Math.random() < 0.18 * depth / 6) bolt(mx, my, mx + (Math.random() - 0.5) * 140, my + Math.random() * 120, depth - 2, wd * 0.5); };
+      if(S.beat > 0.95 || (L.b > 0.6 && Math.random() < 0.08)){ S.rz = {t:now, x:w * (0.15 + Math.random() * 0.7), h:(hue(now) + 180) % 360, seed:Math.random()}; }
+      const z = S.rz; if(z){ const age = (now - z.t) / 1000; if(age < 0.35){ const al = 1 - age / 0.35;
+          g.fillStyle = "rgba(200,220,255," + (al * 0.18) + ")"; g.fillRect(0, 0, w, h);
+          g.save(); g.globalCompositeOperation = "lighter"; g.shadowBlur = 18; g.shadowColor = "hsl(" + z.h + ",100%,70%)"; g.strokeStyle = "hsla(" + z.h + ",100%,85%," + al + ")";
+          bolt(z.x, 0, z.x + (Math.random() - 0.5) * w * 0.3, h * (0.75 + Math.random() * 0.25), 6, 2 + L.b * 3); g.restore(); } }
+      const d = L.spec; g.fillStyle = "rgba(80,110,160,.35)"; g.beginPath(); g.moveTo(0, h); for(let i = 0; i <= 40; i++){ g.lineTo(i / 40 * w, h - (0.04 + spAt(d, i / 40 * 0.6) * 0.12) * h); } g.lineTo(w, h); g.fill(); }
     function rr(x, y, w, h, r){ g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); }
-    const DRAW = {tunel:drawTunel, fogo:drawFogo, aurora:drawAurora, coelho:(L, n) => drawBicho(L, n, "coelho"), polvo:(L, n) => drawBicho(L, n, "polvo"), fantasma:(L, n) => drawBicho(L, n, "fantasma"), gato:(L, n) => drawBicho(L, n, "gato"), pinguim:(L, n) => drawBicho(L, n, "pinguim"), dino:(L, n) => drawBicho(L, n, "dino"), robo:drawRobo, barras:drawBarras, ondas:drawOndas, circulo:drawCirculo, estrelas:drawEstrelas, luzes:drawLuzes};
+    const DRAW = {tunel:drawTunel, fogo:drawFogo, aurora:drawAurora, coelho:(L, n) => drawBicho(L, n, "coelho"), polvo:(L, n) => drawBicho(L, n, "polvo"), fantasma:(L, n) => drawBicho(L, n, "fantasma"), gato:(L, n) => drawBicho(L, n, "gato"), pinguim:(L, n) => drawBicho(L, n, "pinguim"), dino:(L, n) => drawBicho(L, n, "dino"), robo:drawRobo, barras:drawBarras, ondas:drawOndas, circulo:drawCirculo, estrelas:drawEstrelas, luzes:drawLuzes,
+      espelho:drawEspelho, laser:drawLaser, particulas:drawParticulas, synth:drawSynth, caleido:drawCaleido, vu:drawVu, raios:drawRaios};
 
     /* v258: o avatar usa as mesmas personagens (desenhadas no canvas dele) */
     window.__visDrawChar = (canvas, st, lv, now) => { const c0 = cv, gg = g; try{ cv = canvas; g = canvas.getContext("2d"); g.clearRect(0, 0, canvas.width, canvas.height); (DRAW[st] || drawRobo)(lv, now || performance.now()); }catch(e){} cv = c0; g = gg; };
@@ -20359,7 +20418,7 @@ html.half #visKar .k1{font-size:19px}
       const r = wrap.getBoundingClientRect(), dpr = Math.min(1.5, window.devicePixelRatio || 1), cw = Math.round(r.width * dpr), ch = Math.round(r.height * dpr);
       if(cw && (cv0.width !== cw || cv0.height !== ch)){ cv0.width = cw; cv0.height = ch; }
       const L = levels(now);
-      g.fillStyle = S.sty === "estrelas" || S.sty === "robo" ? "rgba(5,7,13,.35)" : "rgba(5,7,13,.28)"; g.fillRect(0, 0, cv.width, cv.height);
+      g.fillStyle = S.sty === "vu" || S.sty === "espelho" ? "rgba(5,7,13,.85)" : S.sty === "estrelas" || S.sty === "robo" ? "rgba(5,7,13,.35)" : "rgba(5,7,13,.28)"; g.fillRect(0, 0, cv.width, cv.height);
       const chars = ["robo", "gato", "pinguim", "dino", "coelho", "polvo", "fantasma"];
       if(S.on){ if(chars.includes(S.sty)){ g.clearRect(0, 0, cv.width, cv.height); } try{ (DRAW[S.sty] || drawRobo)(L, now); }catch(e){} }
       /* YouTube Music em andamento: o Tesla tapa o vídeo; a animação aparece nesse quadro */
