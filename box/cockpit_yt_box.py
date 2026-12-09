@@ -14,7 +14,7 @@ Usa só a biblioteca padrão do Python. Configuração em /etc/cockpit-yt.conf:
 import base64, collections, hashlib, json, os, random, re, socket, ssl, struct, sys, threading, time
 import urllib.error, urllib.parse, urllib.request
 
-VERSION = "1.20"
+VERSION = "1.21"
 CONF = os.environ.get("COCKPIT_YT_CONF", "/etc/cockpit-yt.conf")
 ALPH = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 MAXH = 480
@@ -1257,7 +1257,8 @@ def lan_server(c):
                 return _route(HResp(self), {"id": 0, "m": self.command, "p": self.path, "h": {"range": self.headers.get("Range", "")}}, TOK)
             if u.path == "/saude":   # diagnóstico rápido, sem dados privados
                 return self._j({"ok": True, "versao": VERSION, "ativo_h": round((time.time() - T_ARRANQUE) / 3600, 1), "fios": threading.active_count(),
-                                "https": HTTPS["srv"] is not None, "recusadas": NET["recusadas"]})
+                                "https": HTTPS["srv"] is not None, "recusadas": NET["recusadas"], "ip_publico": ESTADO["ip_publico"], "ddns_ip": ESTADO["ddns_ip"],
+                                "relay_min": int((time.time() - ESTADO["relay_ok"]) / 60), "solar": _servico_vivo("/var/run/solarcharge.pid")})
             if u.path in ("/sync", "/turn"):
                 return cast_route(self, u.path, q)
             if u.path in ("/", "/px") and "url" in q:
@@ -1598,6 +1599,75 @@ def https_manager(c, H, S):
             ylog("https: %s" % e)
         time.sleep(120)
 
+# ------------------------------------------------------------------ avisos no telemóvel (ntfy): a box vigia-se a si própria
+# Configuração: aviso=<tópico ntfy> em /etc/cockpit-yt.conf (a app ntfy no telemóvel subscreve o mesmo tópico).
+ESTADO = {"relay_ok": time.time(), "ip_publico": None, "ddns_ip": None}
+AVISOS = {}   # problema -> quando foi avisado
+
+def avisar(topico, titulo, texto, prio="default", tags=""):
+    try:
+        rq = urllib.request.Request("https://ntfy.sh/" + topico, data=texto.encode("utf-8"), method="POST",
+                                    headers={"Title": titulo.encode("utf-8").decode("latin-1", "replace"), "Priority": prio, "Tags": tags})
+        urllib.request.urlopen(rq, timeout=15).read()
+        ylog("aviso enviado: %s" % titulo)
+    except Exception as e:
+        ylog("aviso não enviado (%s): %s" % (titulo, e))
+
+def _ip_publico():
+    for u in ("https://api.ipify.org", "https://ifconfig.me/ip"):
+        try:
+            ip = urllib.request.urlopen(urllib.request.Request(u, headers={"User-Agent": "curl/8"}), timeout=10).read().decode().strip()
+            if re.match(r"^\d+\.\d+\.\d+\.\d+$", ip): return ip
+        except Exception: pass
+    return None
+
+def _servico_vivo(pidf):
+    try: return os.path.exists("/proc/%d" % int(open(pidf).read().strip()))
+    except Exception: return None   # não instalado / sem informação
+
+def vigia_avisos(c):
+    topico = (c.get("aviso") or "").strip()
+    if not re.match(r"^[A-Za-z0-9_-]{8,64}$", topico): return
+    dom = (c.get("dominio") or "").strip()
+    time.sleep(90)
+    # o processo anterior caiu? (o ciclo do init.d escreve «serviço saiu (código N)» no registo)
+    try:
+        cauda = open("/tmp/cockpit-yt.log", encoding="utf-8", errors="replace").read()[-6000:]
+        m = re.findall(r"serviço saiu \(código (\d+)\)", cauda)
+        if m and m[-1] not in ("0", "143"):
+            avisar(topico, "Box: o serviço reiniciou sozinho", "O serviço Cockpit da box parou (código %s) e voltou a arrancar (versão %s)." % (m[-1], VERSION), "default", "arrows_counterclockwise")
+    except Exception: pass
+    while True:
+        prob = {}
+        ip = _ip_publico(); ESTADO["ip_publico"] = ip
+        if dom:
+            try: dip = socket.gethostbyname(dom)
+            except Exception: dip = None
+            ESTADO["ddns_ip"] = dip
+            if ip and dip and ip != dip:
+                prob["ddns"] = ("Box: o %s aponta para o IP errado" % dom, "O IP público de casa é %s mas o %s aponta para %s. O DDNS não atualizou: atualiza-o no router ou no no-ip." % (ip, dom, dip))
+        if (c.get("proxy") or "").strip() and time.time() - ESTADO["relay_ok"] > 45 * 60:
+            prob["relay"] = ("Box: relay em baixo há mais de 45 min", "A box não consegue ligar ao cockpit-relay da Cloudflare. O acesso direto pelo %s não é afetado." % (dom or "domínio"))
+        try:
+            st = os.statvfs(dl_dir(c)); livre = st.f_bavail * st.f_frsize
+            if livre < 3 * 1024 ** 3: prob["disco"] = ("Box: disco quase cheio", "Restam %.1f GB livres em %s." % (livre / 1024 ** 3, dl_dir(c)))
+        except Exception: pass
+        try:
+            import acme_tls
+            d = acme_tls.dias_restantes(acme_tls.FULLCHAIN)
+            if 0 <= d < 10: prob["cert"] = ("Box: certificado HTTPS a expirar", "O certificado do %s expira em %d dias e a renovação automática ainda não conseguiu." % (dom, d))
+        except Exception: pass
+        if _servico_vivo("/var/run/solarcharge.pid") is False:
+            prob["solar"] = ("Box: SolarCharge parada", "O serviço SolarCharge da box não está a correr. O carregamento solar volta a ser feito pela app no telemóvel.")
+        agora = time.time()
+        for k, (t, txt) in prob.items():
+            if agora - AVISOS.get(k, 0) > 6 * 3600:   # o mesmo problema no máximo de 6 em 6 horas
+                AVISOS[k] = agora; avisar(topico, t, txt, "high", "warning")
+        for k in [k for k in AVISOS if k not in prob]:
+            del AVISOS[k]; avisar(topico, "Box: resolvido", {"ddns": "O domínio voltou a apontar para casa.", "relay": "O relay voltou a ligar.", "disco": "O disco já tem espaço.",
+                                                            "cert": "O certificado foi renovado.", "solar": "A SolarCharge voltou a correr."}.get(k, k), "low", "white_check_mark")
+        time.sleep(300)
+
 def start_box_disk():
     c = read_conf()
     if not c.get("codigo"): ylog("disco da box: sem código em %s (corre o instalador outra vez)" % CONF); return
@@ -1605,6 +1675,7 @@ def start_box_disk():
     threading.Thread(target=dl_worker, args=(c,), daemon=True).start()
     threading.Thread(target=rec_worker, args=(c,), daemon=True).start()
     threading.Thread(target=lan_server, args=(c,), daemon=True).start()
+    threading.Thread(target=vigia_avisos, args=(c,), daemon=True).start()
     if c.get("turn", "1") != "0" and c.get("chave", "").strip() and c.get("dominio", "").strip():
         try:
             import turn_box
@@ -1632,7 +1703,7 @@ def run():
         ws = WS(url)
         try:
             ws.connect(); wait = 2
-            ylog("ligado ao relay")
+            ylog("ligado ao relay"); ESTADO["relay_ok"] = time.time()
             def keep():
                 while ws.alive:
                     time.sleep(20)
@@ -1644,6 +1715,7 @@ def run():
             threading.Thread(target=keep, daemon=True).start()
             while True:
                 op, d = ws.recv()
+                ESTADO["relay_ok"] = time.time()
                 if op == 0x9: ws._send(0xA, d); continue
                 if op == 0x8: raise IOError("relay fechou (%s)" % (d[2:].decode("utf-8", "replace") if len(d) > 2 else ""))
                 if op == 0x1:

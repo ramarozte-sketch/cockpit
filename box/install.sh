@@ -44,7 +44,11 @@ OC=$(sed -n 's/^codigo=//p' "$CONF" 2>/dev/null)
 [ -z "$OC" ] && OC=$(head -c 64 /dev/urandom | tr -dc 'A-HJ-NP-Z2-9' | head -c 6)
 OD=$(sed -n 's/^pasta=//p' "$CONF" 2>/dev/null); [ -z "$OD" ] && OD=/media/hdd/Transferencias
 OM=$(sed -n 's/^dominio=//p' "$CONF" 2>/dev/null); [ -z "$OM" ] && OM=ramaro.ddns.net
-printf "proxy=%s\nchave=%s\ncodigo=%s\npasta=%s\nporta=8099\ndominio=%s\n" "$P" "$K" "$OC" "$OD" "$OM" > "$CONF"; chmod 600 "$CONF"
+EXTRA=$(grep -vE '^(proxy|chave|codigo|pasta|porta|dominio)=' "$CONF" 2>/dev/null | grep '=')   # turn, acme, email, aviso…: mantêm-se
+printf "proxy=%s\nchave=%s\ncodigo=%s\npasta=%s\nporta=8099\ndominio=%s\n" "$P" "$K" "$OC" "$OD" "$OM" > "$CONF.new"
+[ -n "$EXTRA" ] && echo "$EXTRA" >> "$CONF.new"
+if [ -n "$COCKPIT_AVISO" ]; then grep -v '^aviso=' "$CONF.new" > "$CONF.tmp"; echo "aviso=$COCKPIT_AVISO" >> "$CONF.tmp"; mv "$CONF.tmp" "$CONF.new"; fi
+mv "$CONF.new" "$CONF"; chmod 600 "$CONF"
 cat > /etc/init.d/cockpit-yt <<'EOT'
 #!/bin/sh
 # Cockpit · YouTube na box
@@ -78,6 +82,21 @@ IP=$(ip -4 addr show 2>/dev/null | sed -n 's/.*inet \([0-9.]*\).*/\1/p' | grep -
 echo "Disco da box para a app Cockpit TV (Definições › Transferências › Box Enigma2):"
 echo "   Endereço: ${IP:-IP-da-box}    Código: $(sed -n 's/^codigo=//p' "$CONF")    Pasta: $(sed -n 's/^pasta=//p' "$CONF")"
 echo ""
+# SolarCharge na box (instalada à parte com install_solar.sh): atualiza o programa e põe o arranque com vigilante
+if [ -f /etc/init.d/solarcharge ] && [ -d /usr/lib/solarcharge ]; then
+  SA=$(sed -n 's/^VERSION = "\(.*\)"/\1/p' /usr/lib/solarcharge/solarcharge_box.py 2>/dev/null)
+  dl "$URL/solarcharge_box.py" /usr/lib/solarcharge/solarcharge_box.py.new && [ -s /usr/lib/solarcharge/solarcharge_box.py.new ] && mv /usr/lib/solarcharge/solarcharge_box.py.new /usr/lib/solarcharge/solarcharge_box.py
+  if ! grep -q "while :" /etc/init.d/solarcharge; then
+    sed -i 's#-c "exec python3 -u /usr/lib/solarcharge/solarcharge_box.py >$LOG 2>&1"#-c "while :; do python3 -u /usr/lib/solarcharge/solarcharge_box.py >$LOG 2>\&1; sleep 5; done"#' /etc/init.d/solarcharge
+    sed -i 's#^  stop) start-stop-daemon -K -p $PID >/dev/null 2>\&1; rm -f $PID ;;#  stop) start-stop-daemon -K -p $PID >/dev/null 2>\&1; rm -f $PID; for p in $(ps | grep "[s]olarcharge_box.py" | awk "{print \\$1}"); do kill $p 2>/dev/null; done; sleep 1 ;;#' /etc/init.d/solarcharge
+  fi
+  /etc/init.d/solarcharge restart >/dev/null 2>&1
+  SN=$(sed -n 's/^VERSION = "\(.*\)"/\1/p' /usr/lib/solarcharge/solarcharge_box.py 2>/dev/null)
+  echo "SolarCharge na box: versão ${SN:-?}${SA:+ (estava a $SA)}, reiniciada."
+else
+  echo "SolarCharge na box: não está instalada (instala-se pela app SolarCharge › Box)."
+fi
+grep -q '^aviso=' "$CONF" && echo "Avisos no telemóvel (ntfy): ligados." || echo "Avisos no telemóvel (ntfy): desligados."
 if tail -n 4 /tmp/cockpit-yt.log 2>/dev/null | grep -q "ligado ao relay"; then
   echo "Pronto: a box está ligada ao relay. No Cockpit, os vídeos do YouTube passam a vir da box (o telemóvel fica de reserva)."
 else
