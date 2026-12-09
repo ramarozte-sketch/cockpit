@@ -3673,7 +3673,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v684";
+const APP_VERSION = "v685";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -7871,8 +7871,10 @@ function ytDlgRender(){
   const c = lastPlayed[tvTarget], I = c && c.ytInfo; if(!I) return;
   const vv = $("vid" + tvTarget), dur = isFinite(vv.duration) && vv.duration > 0 ? vv.duration : I.seconds;
   $("ytDlgName").textContent = c.name;
-  const qs = (I.qualidades && I.qualidades.length ? I.qualidades : [I.h]).filter(x => x >= 144 && x <= 1080);
-  $("ytDlgQ").innerHTML = qs.map(x => `<button class="btn" data-q="${x}" aria-pressed="${x === I.h}">${x}p${x > 480 ? " ⚠" : ""}</button>`).join("");
+  /* v685: acima de 1080p (1440p, 4K) para experimentar: o YouTube só os tem em AV1 (a box 1.24+ entrega-os) */
+  const qs = (I.qualidades && I.qualidades.length ? I.qualidades : [I.h]).filter(x => x >= 144 && x <= 2160);
+  const qLab = x => x >= 2160 ? "4K" : x + "p";
+  $("ytDlgQ").innerHTML = qs.map(x => `<button class="btn" data-q="${x}" aria-pressed="${x === I.h}">${qLab(x)}${x > 1080 ? " · AV1 ⚠" : x > 480 ? " ⚠" : ""}</button>`).join("");
   $("ytDlgA").innerHTML = I.audios && I.audios.length > 1 ? I.audios.map(x => `<button class="btn" data-a="${esc(x.id)}" aria-pressed="${x.id === I.a}">${esc(x.nome || x.id || "Original")}${x.def && !/original/i.test(x.nome || "") ? " · original" : ""}</button>`).join("") : '<span class="small muted">Este vídeo só tem uma faixa de áudio.</span>';
   const pr = $("ytDlgPos"); pr.max = String(Math.max(1, Math.floor(dur || 1))); pr.value = String(Math.floor(vv.currentTime || 0)); pr.disabled = !!I.live;
   $("ytDlgPosT").textContent = ytFmtT(+pr.value) + " / " + ytFmtT(dur);
@@ -14818,8 +14820,10 @@ function engTick(){
     if(now > E.shiftUntil && now - (E.lastShift || 0) > 700){
       /* v683: passagens de caixa como num carro a sério: com pouco acelerador sobe cedo (rotações baixas), a fundo só perto
          do corte; reduz quando abranda ou quando se carrega a fundo (kickdown). Histerese para não andar a saltar entre mudanças. */
-      const fr = v/G[g], th = Math.min(1, E.thr), dn = .14 + .32*th;
-      const up = g < G.length-1 ? Math.max(.3 + .6*th, (dn + .06)*G[g+1]/G[g]) : 9;
+      /* v685: pontos de passagem mais tardios e com o carácter de cada motor (diesel cedo, desportivos e F1 esticam mais) */
+      const bias = ({dsl:-.1, bb:-.04, v8:-.02, v6t:0, c5t:.02, b4:.05, rly:.08, bx6:.04, v12:.05, f8:.08, v10:.12, rot:.1, v2:.05, kart:.12})[engCfg().prof] || 0;
+      const fr = v/G[g], th = Math.min(1, E.thr), dn = .2 + .3*th + bias*.5;
+      const up = g < G.length-1 ? Math.min(.97, Math.max(.46 + .46*th + bias, (dn + .07)*G[g+1]/G[g])) : 9;
       if(g < G.length-1 && fr > up){ g++; E.shiftUntil = now + 180 + 120*(1 - th); E.lastShift = now; try{ if(engCfg().pops && th > .35) engBurst(170 + Math.random()*60, 1.3, .07, .22*th*(engCfg().int/60)); }catch(e){} }
       else if(g > 0 && v > 3 && fr < dn){ g--; E.shiftUntil = now + 160; E.lastShift = now; E.blipUntil = now + 220; }
       else if(g > 0 && v <= 3){ g = 0; }

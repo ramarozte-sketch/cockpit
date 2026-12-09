@@ -14,7 +14,7 @@ Usa só a biblioteca padrão do Python. Configuração em /etc/cockpit-yt.conf:
 import base64, collections, hashlib, json, os, random, re, socket, ssl, struct, sys, threading, time
 import urllib.error, urllib.parse, urllib.request
 
-VERSION = "1.23"
+VERSION = "1.24"
 CONF = os.environ.get("COCKPIT_YT_CONF", "/etc/cockpit-yt.conf")
 ALPH = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 MAXH = 480
@@ -224,7 +224,13 @@ def dash(j, vid, tp, maxh, aud_id, cli):
             if h > maxh: continue
             if bv is None: bv = f; continue
             bh, bf = bv.get("height", 0), bv.get("fps", 30)
-            if h > bh or (h == bh and bf > 30 and fps <= 30): bv = f
+            if (h > bh and "av01" not in bv.get("mimeType", "")) or (h == bh and bf > 30 and fps <= 30 and "avc1" in bv.get("mimeType", "")): bv = f
+        elif m.startswith("video/mp4") and "av01" in m and f.get("height", 0) > 1080:
+            # 1.24: acima de 1080p o YouTube só tem AV1 (ou VP9): em mp4/av01 entra no mesmo HLS fMP4; só quando o Cockpit pede > 1080p
+            h, fps = f.get("height", 0), f.get("fps", 30); hs.add(h)
+            if h > maxh: continue
+            bh = bv.get("height", 0) if bv else 0
+            if bv is None or h > bh or (h == bh and bv.get("fps", 30) > 30 and fps <= 30): bv = f
         elif m.startswith("audio/mp4") and "mp4a" in m and not f.get("isDrc"):
             at = f.get("audioTrack") or {}; aid = at.get("id", "")
             cur = aud.get(aid)
