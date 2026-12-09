@@ -3673,7 +3673,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v682";
+const APP_VERSION = "v683";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -9164,11 +9164,22 @@ let dashSpd = {kmh:0, src:"", gps:false}, spTgt = 0, spCur = 0, spMax = 0, spRaf
 const SP_MAX = 200, SP_A0 = 135;
 /* v679: velocidade fundida. A Tessie (o próprio carro) é a referência quando é recente: se o GPS do browser discorda muito
    (o do Tesla chega a dar ~0 com o carro a andar), vale a Tessie. Entre leituras da Tessie o GPS dá a fluidez. */
+const SPD_LEAD = 1.0;   /* s de atraso do GPS do browser do Tesla face ao velocímetro do carro */
 function speedFused(ds){
   /* v682: o GPS do browser é a fonte principal. A Tessie só entra se o GPS não der velocidade durante 30 s seguidos. */
   ds = ds || (car && car.drive_state) || {};
   const now = Date.now(), g = RD.gps, gOk = g && now - g.t < 30000 && typeof g.spd === "number" && isFinite(g.spd);
-  if(gOk) return {kmh:Math.max(0, g.spd * 3.6), src:g.how === "posição" ? "GPS (calculada pela posição)" : "GPS do browser", gps:true};
+  if(gOk){
+    /* v683: o GPS do browser chega ~1 s atrasado em relação ao velocímetro do carro (medido no vídeo). Antecipa-se pela
+       aceleração recente (reta dos últimos ~2 s de leituras): velocidade + aceleração × (atraso + idade da leitura). */
+    let k = Math.max(0, g.spd * 3.6);
+    try{ const H = (RDV.vh || []).filter(x => now - x[0] < 2200);
+      if(H.length >= 3){ const n = H.length, mt = H.reduce((a, x) => a + x[0], 0)/n, mv = H.reduce((a, x) => a + x[1], 0)/n;
+        let num = 0, den = 0; H.forEach(x => { num += (x[0] - mt)*(x[1] - mv); den += (x[0] - mt)**2; });
+        const acc = den > 0 ? num/den*1000 : 0, lead = SPD_LEAD + Math.min(1.5, (now - g.t)/1000), corr = Math.max(-10, Math.min(10, acc*lead));
+        if(k > 1 || corr > 0) k = Math.max(0, k + corr); } }catch(e){}
+    return {kmh:k, src:g.how === "posição" ? "GPS (calculada pela posição)" : "GPS do browser", gps:true};
+  }
   const tK = isFinite(ds.speed) && ds.speed != null ? Math.max(0, ds.speed * MI) : 0;
   return {kmh:tK, src:"Carro (Tessie) · sem GPS há 30 s", gps:false};
 }
@@ -9290,8 +9301,11 @@ function dashSpeedHTML(){
 function spFrame(){
   spRaf = requestAnimationFrame(spFrame);
   if(currentView !== "dash"){ spRaf = null; return; }
-  spCur += (spTgt - spCur) * .12; if(Math.abs(spTgt - spCur) < .05) spCur = spTgt;
-  dashGaugeSet(spCur, (car && car.drive_state && car.drive_state.shift_state) || "P");
+  try{ const fz = speedFused(); spTgt = fz.kmh; dashSpd = fz; spMax = Math.max(spMax, fz.kmh); }catch(e){}   /* v683: alvo atualizado a cada imagem (antes de 1 em 1 s) */
+  spCur += (spTgt - spCur) * .3; if(Math.abs(spTgt - spCur) < .05) spCur = spTgt;
+  let gear = (car && car.drive_state && car.drive_state.shift_state) || "P";
+  try{ if(E.on && E.prof && !E.prof.gearless && spCur > 1.5 && gear !== "R" && gear !== "P") gear = String((E.gear || 0) + 1); }catch(e){}
+  dashGaugeSet(spCur, gear);
 }
 function dashRender(){
   const c = car || {}, cs = c.charge_state || {}, cl = c.climate_state || {}, ds = c.drive_state || {}, vs = c.vehicle_state || {};
@@ -10026,6 +10040,7 @@ try{ if(window.isSecureContext && navigator.geolocation) navigator.geolocation.w
   let spd = rep0, how = "gps";
   if(spd == null && der != null){ spd = der; how = "posição"; }   /* v682: a velocidade do GPS do browser manda; a calculada só quando ele não a dá */
   RD.gps = {lat:c.latitude, lon:c.longitude, hd:isFinite(c.heading) ? c.heading : null, kmh:(spd || 0) * 3.6, spd, how, rep:rep0, der, t:now};
+  if(spd != null){ (RDV.vh = RDV.vh || []).push([now, spd * 3.6]); while(RDV.vh.length && now - RDV.vh[0][0] > 3000) RDV.vh.shift(); }
 }, () => {}, {enableHighAccuracy:true, maximumAge:0}); }catch(e){}
 async function rdOverpass(q){
   const u = "https://overpass-api.de/api/interpreter?data=" + encodeURIComponent(q);
@@ -14792,14 +14807,19 @@ function engTick(){
   const v = E.v, ev = !!p.gearless; let rpm, f, rf, thrE = E.thr, gearTxt = v < 1.5 ? "P" : "D";
   if(!ev){
     const G = p.gears; let g = Math.min(E.gear, G.length-1);
-    if(now > E.shiftUntil){
-      const fr = v/G[g];
-      if(g < G.length-1 && (fr > .9 || (E.thr > .8 && fr > .82))){ g++; E.shiftUntil = now + 230; }
-      else if(g > 0 && (fr < .36 || (E.thr > .85 && fr < .55))){ g--; E.shiftUntil = now + 200; }
+    if(now > E.shiftUntil && now - (E.lastShift || 0) > 700){
+      /* v683: passagens de caixa como num carro a sério: com pouco acelerador sobe cedo (rotações baixas), a fundo só perto
+         do corte; reduz quando abranda ou quando se carrega a fundo (kickdown). Histerese para não andar a saltar entre mudanças. */
+      const fr = v/G[g], th = Math.min(1, E.thr), dn = .14 + .32*th;
+      const up = g < G.length-1 ? Math.max(.3 + .6*th, (dn + .06)*G[g+1]/G[g]) : 9;
+      if(g < G.length-1 && fr > up){ g++; E.shiftUntil = now + 180 + 120*(1 - th); E.lastShift = now; try{ if(engCfg().pops && th > .35) engBurst(170 + Math.random()*60, 1.3, .07, .22*th*(engCfg().int/60)); }catch(e){} }
+      else if(g > 0 && v > 3 && fr < dn){ g--; E.shiftUntil = now + 160; E.lastShift = now; E.blipUntil = now + 220; }
+      else if(g > 0 && v <= 3){ g = 0; }
     }
     E.gear = g; const frac = Math.min(1.02, v/G[g]);
     let rT = p.idle + (p.red - p.idle)*frac + (v < 6 ? E.thr*(p.red - p.idle)*.4 : 0);
     if(now < E.shiftUntil){ thrE *= .12; rT = Math.max(p.idle, rT - 500); }
+    if(now < (E.blipUntil || 0)){ thrE = Math.max(thrE, .55); }   /* v683: «ponta-tacão» ao reduzir */
     E.rpm += (rT - E.rpm)*k(rT > E.rpm ? .09 : .2);
     rpm = E.rpm + (v < 2 ? Math.sin(now/260)*14 : 0);
     if(rpm > p.red - 150 && E.thr > .5) rpm -= (Math.floor(now/55)%2)*220;
