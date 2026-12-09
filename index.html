@@ -3684,7 +3684,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v687";
+const APP_VERSION = "v688";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -9237,7 +9237,7 @@ function gHorizon(el){
   }
   for(let v = lo; v <= hi + .1; v += GAUGE.step * 2){
     const x = x0 + (v - lo) / (hi - lo) * (x1 - x0);
-    lab += `<text x="${x.toFixed(1)}" y="176" text-anchor="middle" font-size="13" font-weight="600" style="fill:${v >= GAUGE.red ? "#ff8fa3" : "#7fa6c0"};font-family:system-ui,sans-serif">${Math.round(v)}</text>`;
+    lab += `<text x="${x.toFixed(1)}" y="176" text-anchor="middle" font-size="13" font-weight="600" style="fill:${v >= GAUGE.red ? "#ff8fa3" : "#7fa6c0"};font-family:system-ui,sans-serif">${GAUGE.kmh === false ? +(v/1000).toFixed(1) : Math.round(v)}</text>`;
   }
   el.innerHTML = `<svg viewBox="0 0 600 200" aria-hidden="true"><defs><filter id="hGlow" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="3" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>
     <rect x="2" y="2" width="596" height="196" rx="18" fill="#03070d" stroke="rgba(92,242,255,.25)" stroke-width="2"/>
@@ -9246,7 +9246,7 @@ function gHorizon(el){
     <g filter="url(#hGlow)">${segs}</g>${lab}
     <text id="gGear" x="92" y="112" text-anchor="middle" font-size="46" font-weight="800" style="fill:#5cf2ff;font-family:system-ui,sans-serif" filter="url(#hGlow)"></text>
     <text id="gSpd" x="300" y="84" text-anchor="middle" font-size="58" font-weight="200" style="fill:#ffffff;font-family:system-ui,sans-serif;font-variant-numeric:tabular-nums" filter="url(#hGlow)"></text>
-    <text x="300" y="104" text-anchor="middle" font-size="12" letter-spacing="4" style="fill:#7fa6c0;font-family:system-ui,sans-serif">KM/H</text>
+    <text x="300" y="104" text-anchor="middle" font-size="12" letter-spacing="4" style="fill:#7fa6c0;font-family:system-ui,sans-serif">${GAUGE.kmh === false ? "RPM" : "KM/H"}</text>
     <text x="520" y="60" text-anchor="middle" font-size="11" letter-spacing="2" style="fill:#7fa6c0;font-family:system-ui,sans-serif">GEAR</text></svg>`;
   const segEls = [...el.querySelectorAll(".hs")].map(n => ({n, v:+n.dataset.v}));
   GAUGE.fn = (val, gear, spd) => {
@@ -9294,9 +9294,21 @@ function gSuper(el, o){
 let TACH = {fn:null, prof:"", cur:0};
 function tachRange(){ const p = (typeof ENG_PROFILES === "object" && ENG_PROFILES[engCfg().prof]) || {idle:800, red:7000};
   const hi = Math.ceil((p.red + 1000)/1000)*1000; return {min:0, max:hi, red:p.red, step:hi > 10000 ? 2000 : 1000, unit:"RPM", lblDiv:1000, c1:"#ffb703", c2:"#ff6b35", prof:engCfg().prof, ev:!!p.gearless}; }
-function tachBuild(){ const el = $("dashTach"); if(!el) return; const r = tachRange(); TACH.prof = r.prof;
+/* v688: o conta-rotações usa o mesmo desenho do velocímetro escolhido (Supercarro, Moderno, Clássico, Retro, Néon,
+   Desportivo, Horizontal), com a escala de rotações do motor do som */
+function tachBuild(){ const el = $("dashTach"); if(!el) return; const r = tachRange(), st = dashStyle(); TACH.prof = r.prof; TACH.st = st;
   if(r.ev){ el.innerHTML = `<div class="small muted" style="display:grid;place-items:center;height:100%;text-align:center">⚡ O som «Futurista» é elétrico:<br>não tem rotações nem mudanças.</div>`; TACH.fn = null; return; }
-  TACH.fn = gSuper(el, r); }
+  el.style.aspectRatio = st === "futuro" ? "3 / 1" : "1 / 1";
+  if(st === "supercar"){ TACH.range = null; TACH.fn = gSuper(el, r); return; }
+  const saved = gSnap(); TACH.range = {min:0, max:Math.ceil((r.red + 300)/1000)*1000, red:r.red - 500, step:1000, ev:false, kmh:false, key:""};
+  Object.assign(GAUGE, TACH.range);
+  try{ el.innerHTML = ""; GAUGE.fn = null;
+    if(st === "futuro") gHorizon(el); else if(st === "neon") gNeon(el); else if(st === "sport") gSport(el); else gDial(el, GAUGE_DIALS[st]);
+    TACH.fn = GAUGE.fn; } finally { gRestore(saved); } }
+function tachSet(rpm, gear, kmh){ if(!TACH.fn) return;
+  if(!TACH.range){ TACH.fn(rpm, gear, Math.round(rpm/10)*10); return; }
+  const saved = gSnap(); Object.assign(GAUGE, TACH.range);
+  try{ TACH.fn(rpm, gear, TACH.st === "futuro" ? Math.round(rpm/10)*10 : kmh); } finally { gRestore(saved); } }
 /* rotações: as do motor do som quando está ligado; senão estima-se com uma caixa automática simples */
 function tachRpm(kmh){
   try{ if(E.on && E.prof && !E.prof.gearless) return E.rpm || 0; }catch(e){}
@@ -9334,7 +9346,7 @@ async function dashPhotoSync(){
 function dashTachSync(){
   const on = !!cfg.dgTach, el = $("dashTach"), b = $("dgTachBtn"); if(!el) return;
   if(b) b.setAttribute("aria-pressed", on); el.hidden = !on;
-  if(on && (!TACH.fn && !el.innerHTML || TACH.prof !== engCfg().prof)) tachBuild();
+  if(on && (!TACH.fn && !el.innerHTML || TACH.prof !== engCfg().prof || TACH.st !== dashStyle())) tachBuild();
 }
 const DG_RANGE = {min:0, max:200, red:160, step:20, ev:false, kmh:true};
 let DG = {fn:null, st:""};
@@ -9354,6 +9366,7 @@ function dashGaugeBuild(){
   } finally { gRestore(saved); }
   DG.st = st;
   const nm = $("dgName"); if(nm) nm.textContent = DG_NAMES[st] || st;
+  try{ if(cfg.dgTach) dashTachSync(); }catch(e){}
   /* a horizontal é mais curta: proporção 3:1 */
   box.style.aspectRatio = st === "futuro" ? "3 / 1" : "1 / 1"; box.style.maxWidth = st === "futuro" ? "1040px" : "460px";
 }
@@ -9410,7 +9423,7 @@ function spFrame(){
   let gear = (car && car.drive_state && car.drive_state.shift_state) || "P";
   try{ if(E.on && E.prof && !E.prof.gearless && spCur > 1.5 && gear !== "R" && gear !== "P") gear = E.neutral ? "N" : engCfg().prof === "kart" ? "D" : String((E.gear || 0) + 1); }catch(e){}
   dashGaugeSet(spCur, gear);
-  if(cfg.dgTach && TACH.fn){ const r = tachRpm(spCur); TACH.cur += (r - TACH.cur)*.35; TACH.fn(TACH.cur, gear, Math.round(TACH.cur/10)*10); }
+  if(cfg.dgTach && TACH.fn){ const r = tachRpm(spCur); TACH.cur += (r - TACH.cur)*.35; tachSet(TACH.cur, gear, spCur); }
 }
 function dashRender(){
   const c = car || {}, cs = c.charge_state || {}, cl = c.climate_state || {}, ds = c.drive_state || {}, vs = c.vehicle_state || {};
