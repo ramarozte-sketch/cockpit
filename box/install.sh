@@ -1,7 +1,7 @@
 #!/bin/sh
 # Cockpit · YouTube na box Enigma2 — instalação
 # Na box (SSH/telnet):  wget -qO- https://raw.githubusercontent.com/ramarozte-sketch/cockpit/main/box/install.sh | sh
-URL=https://raw.githubusercontent.com/ramarozte-sketch/cockpit/main/box
+URL=${COCKPIT_URL:-https://raw.githubusercontent.com/ramarozte-sketch/cockpit/main/box}   # a app Cockpit TV passa o endereço do último commit (evita a cache de ~5 min do GitHub)
 D=/usr/lib/cockpit-yt
 CONF=/etc/cockpit-yt.conf
 echo "== Cockpit · YouTube na box =="
