@@ -12,6 +12,7 @@ Comandos:  python3 solarcharge_box.py            corre o serviço
            python3 solarcharge_box.py teste      lê o inversor e o carro uma vez (não envia comandos)
 """
 import base64, collections, hashlib, json, math, os, re, socket, ssl, struct, sys, threading, time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import urllib.error, urllib.parse, urllib.request
 
 VERSION = "1.0"
@@ -702,8 +703,8 @@ class WS:
 SESS_FILE = [None]; SESS_JSON = ["[]"]
 STATUS = {"json": json.dumps({"ok": False, "app": "solarcharge-box", "estado": "a iniciar"})}
 
-def serve(ws, q, tok):
-    resp = Resp(ws, int(q.get("id", 0)))
+def serve(ws, q, tok, resp=None):
+    resp = resp or Resp(ws, int(q.get("id", 0)))
     try:
         path = q.get("p", "/")
         u = urllib.parse.urlsplit(path); qs = dict(urllib.parse.parse_qsl(u.query))
@@ -747,7 +748,45 @@ def serve(ws, q, tok):
         try: resp.error(e)
         except Exception: pass
 
+
+class LanResp:
+    """Responde a um pedido HTTP da rede local com a mesma API que o relay (serve() não muda)."""
+    def __init__(self, h): self.h = h
+    def full(self, code, ctype, body):
+        if isinstance(body, str): body = body.encode()
+        self.h.send_response(code); self.h.send_header("Content-Type", ctype)
+        self.h.send_header("Content-Length", str(len(body))); self.h.send_header("Cache-Control", "no-store")
+        self.h.send_header("Access-Control-Allow-Origin", "*"); self.h.end_headers(); self.h.wfile.write(body)
+    def error(self, why): self.full(500, "text/plain; charset=utf-8", str(why))
+
+LAN_TOK = [""]
+
+class LanHandler(BaseHTTPRequestHandler):
+    def log_message(self, *a): pass
+    def do_GET(self):
+        u = urllib.parse.urlsplit(self.path); qs = dict(urllib.parse.parse_qsl(u.query))
+        tok = qs.pop("tok", "")
+        if not LAN_TOK[0] or tok != LAN_TOK[0]:
+            return LanResp(self).full(403, "text/plain", "Token errado.")
+        q = urllib.parse.urlencode(qs)
+        serve(None, {"id": 0, "p": "/t/%s%s%s" % (tok, u.path, "?" + q if q else "")}, tok, resp=LanResp(self))
+
+def lan_start(c):
+    port = c.i("lan_porta", 8099)
+    if port <= 0: return
+    proxy = c.s("proxy").rstrip("/")
+    sec = c.s("chave").strip() or proxy
+    if not sec: slog("LAN: sem chave/proxy: servidor local não arrancou"); return
+    LAN_TOK[0] = keys(sec)[1]
+    try:
+        srv = ThreadingHTTPServer(("0.0.0.0", port), LanHandler)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        slog("Rede local: a box responde em http://<ip-da-box>:%d (sem cloud)" % port)
+    except Exception as e: slog("LAN: não arrancou na porta %d (%s)" % (port, e))
+
 def relay_loop(c):
+    if not c.b("relay_ativo", True):
+        slog("Relay cloud desligado (relay_ativo=0): a app liga-se à box pela rede local"); return
     proxy = c.s("proxy").rstrip("/")
     sec = c.s("chave").strip() or proxy
     rb = c.s("relay").rstrip("/") or relay_base(proxy)
@@ -818,6 +857,7 @@ def run():
     slog("SolarCharge na box v%s · %s · hora %s · janela %s-%s · %d–%d A · margem %s · pasta %s" % (
         VERSION, "CONTROLO ATIVO" if p["live"] else "só observação (controlo=0)", time.strftime("%H:%M"), fmt_hm(p["win"][0]), fmt_hm(p["win"][1]),
         p["min_a"], p["max_a"], "automática (começa em %d W)" % sol.margin_w if p["auto"] else "%d W" % p["fixed_margin"], d or "(sem disco: só memória)"))
+    lan_start(c)
     threading.Thread(target=relay_loop, args=(c,), daemon=True).start()
     n = 0
     while True:
