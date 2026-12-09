@@ -14,7 +14,7 @@ Usa só a biblioteca padrão do Python. Configuração em /etc/cockpit-yt.conf:
 import base64, collections, hashlib, json, os, random, re, socket, ssl, struct, sys, threading, time
 import urllib.error, urllib.parse, urllib.request
 
-VERSION = "1.17"
+VERSION = "1.18"
 CONF = os.environ.get("COCKPIT_YT_CONF", "/etc/cockpit-yt.conf")
 ALPH = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 MAXH = 480
@@ -1053,6 +1053,7 @@ _PX_OPENER = urllib.request.build_opener(_NoRedir, urllib.request.HTTPSHandler(c
 
 PX_LIVE = {"resp": None}   # canal em direto que a box está a ir buscar (as contas IPTV costumam aceitar só 1 ligação)
 PX_LOCK = threading.Lock()
+PX_BAD = {}   # anfitrião -> até quando não vale a pena tentar
 
 def _px_kill(r):
     """Corta a ligação ao fornecedor a sério (o close() de outra thread não fecha a socket enquanto alguém lê)."""
@@ -1095,7 +1096,9 @@ def box_proxy(h, q, head=False):
         ln = int(h.headers.get("Content-Length") or 0)
         body = h.rfile.read(ln) if ln else b""
     debug, hops, cur, resp = q.get("debug") == "1", [], target, None
-    live = "/live/" in t.path and not debug and q.get("resolve") != "1"
+    if not debug and PX_BAD.get(t.netloc, 0) > time.time():
+        return out(502, "Servidor %s sem resposta (pausa de 5 min)." % t.netloc)
+    live = bool(re.search(r"/live/[^/]+/[^/]+/\d+(\.ts)?$", t.path)) and not debug and q.get("resolve") != "1"
     if live:   # muda de canal: fecha já a ligação do canal anterior, para o fornecedor libertar o lugar
         with PX_LOCK:
             old, PX_LIVE["resp"] = PX_LIVE["resp"], None
@@ -1107,7 +1110,7 @@ def box_proxy(h, q, head=False):
         for a in range(3):
             try:
                 rq = urllib.request.Request(cur, data=body if i == 0 else None, headers=hd, method=(h.command if i == 0 and h.command in ("GET", "POST", "HEAD") else "GET"))
-                r = _PX_OPENER.open(rq, timeout=25); break
+                r = _PX_OPENER.open(rq, timeout=25 if live else 12); break
             except urllib.error.HTTPError as e:
                 r = e; break
             except Exception as e:
@@ -1115,6 +1118,7 @@ def box_proxy(h, q, head=False):
         if r is None:
             if debug: hops.append({"host": urllib.parse.urlsplit(cur).netloc, "error": str(err)}); break
             ylog("proxy: não consegui ligar a %s: %s" % (urllib.parse.urlsplit(cur).netloc, err))
+            PX_BAD[urllib.parse.urlsplit(cur).netloc] = time.time() + 300
             return out(502, "Não consegui ligar a %s: %s" % (urllib.parse.urlsplit(cur).netloc, err))
         code = r.getcode() if hasattr(r, "getcode") else r.code
         loc = r.headers.get("Location")
@@ -1449,8 +1453,18 @@ def https_start(H, S, dominio):
     import acme_tls
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     ctx.load_cert_chain(acme_tls.FULLCHAIN, acme_tls.PRIVKEY)
-    s = S(("0.0.0.0", 443), H)
-    s.socket = ctx.wrap_socket(s.socket, server_side=True)
+    class TS(S):
+        def process_request_thread(self, request, client_address):
+            try:
+                request.settimeout(20)
+                request = ctx.wrap_socket(request, server_side=True)
+                request.settimeout(None)
+            except Exception:
+                try: request.close()
+                except Exception: pass
+                return
+            super().process_request_thread(request, client_address)
+    s = TS(("0.0.0.0", 443), H)
     HTTPS["srv"] = s
     threading.Thread(target=s.serve_forever, daemon=True).start()
     ylog("https: a servir em https://%s (porta 443)" % dominio)
