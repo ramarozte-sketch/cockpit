@@ -15,7 +15,7 @@ import base64, collections, hashlib, json, math, os, re, socket, ssl, struct, sy
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import urllib.error, urllib.parse, urllib.request
 
-VERSION = "1.3"
+VERSION = "1.4"
 CONF = os.environ.get("SOLARCHARGE_CONF", "/etc/solarcharge.conf")
 ALPH = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 TESSIE = "https://api.tessie.com"
@@ -475,7 +475,7 @@ class Solar:
             self.idle_nocmd(); self.say("token", "Token da Tessie recusado"); return
         # 0b) modo escolhido na app
         if p["modo"] in ("off", "fast"):
-            if self.charging and (self.owned or p["manage"]) and t - self.last_stop > 120:
+            if self.charging and self.owned and t - self.last_stop > 120:   # só para o que a box iniciou
                 self.cmd(p, "stop_charging"); self.last_stop = t; self.charging = False
             self.idle()
             self.say("desligado" if p["modo"] == "off" else "manual", "Modo %s: a box não carrega nesta opção" % ("desligado" if p["modo"] == "off" else "rápido (só na app)"))
@@ -501,11 +501,13 @@ class Solar:
                 slog("Sem dados do inversor há mais de 10 min: carga parada")
             return
         if not in_range(min_now, a, b):
-            if (self.owned or p["manage"]) and self.charging:
+            # fora do horário a box só para o que ela própria iniciou; uma carga iniciada por ti (ex.: horas de vazio) continua
+            if self.owned and self.charging:
                 if t - self.last_stop > 120:
-                    if not self.owned: slog("Carregamento iniciado fora da box e fora do horário: a parar")
                     self.cmd(p, "stop_charging"); self.last_stop = t
                 self.charging = False
+            if self.charging and not self.owned:
+                self.idle(); self.say("manual", "Fora do horário: carga iniciada por ti, a box não mexe"); return
             self.idle(); self.say("fora_janela", "Fora do horário (%s–%s)" % (fmt_hm(a), fmt_hm(b))); return
 
         if p["modo"] == "minpv":
