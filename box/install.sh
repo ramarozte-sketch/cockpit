@@ -14,7 +14,10 @@ if ! python3 -c "import ssl, json, hashlib, urllib.request, threading" 2>/dev/nu
 fi
 [ -n "$(ls /etc/ssl/certs 2>/dev/null)" ] || opkg install ca-certificates >/dev/null 2>&1
 mkdir -p "$D"
+VA=$(sed -n 's/^VERSION = "\(.*\)"/\1/p' "$D/cockpit_yt_box.py" 2>/dev/null)
 dl "$URL/cockpit_yt_box.py" "$D/cockpit_yt_box.py.new" && [ -s "$D/cockpit_yt_box.py.new" ] && mv "$D/cockpit_yt_box.py.new" "$D/cockpit_yt_box.py" || { echo "Não consegui descarregar o programa."; exit 1; }
+VN=$(sed -n 's/^VERSION = "\(.*\)"/\1/p' "$D/cockpit_yt_box.py")
+echo "A instalar a versão ${VN:-?}${VA:+ (estava a $VA)}"
 dl "$URL/acme_tls.py" "$D/acme_tls.py.new" && [ -s "$D/acme_tls.py.new" ] && mv "$D/acme_tls.py.new" "$D/acme_tls.py" || { echo "Não consegui descarregar o módulo de certificados."; exit 1; }
 # pede sempre os parâmetros (na reinstalação mostra os atuais: Enter mantém-nos)
 OP=""; OK=""
@@ -54,6 +57,7 @@ EOT
 chmod 755 /etc/init.d/cockpit-yt
 update-rc.d cockpit-yt defaults 99 >/dev/null 2>&1 || ln -sf ../init.d/cockpit-yt /etc/rc3.d/S99cockpit-yt
 /etc/init.d/cockpit-yt restart
+sleep 4; if /etc/init.d/cockpit-yt status 2>/dev/null | grep -q "a correr"; then echo "Serviço a correr com a versão $VN."; else echo "ATENÇÃO: o serviço não arrancou. Vê: tail -n 20 /tmp/cockpit-yt.log"; fi
 sleep 6
 echo ""
 tail -n 6 /tmp/cockpit-yt.log 2>/dev/null
