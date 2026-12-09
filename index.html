@@ -3673,7 +3673,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v674";
+const APP_VERSION = "v675";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -9164,7 +9164,7 @@ let dashSpd = {kmh:0, src:"", gps:false}, spTgt = 0, spCur = 0, spMax = 0, spRaf
 const SP_MAX = 200, SP_A0 = 135;
 function dashSpeedSource(ds){
   const g = RD.gps;
-  if(g && Date.now() - g.t < 4000 && typeof g.spd === "number" && isFinite(g.spd)) return {kmh: Math.max(0, g.spd * 3.6), src: "GPS do browser", gps: true};
+  if(g && Date.now() - g.t < 4000 && typeof g.spd === "number" && isFinite(g.spd)) return {kmh: Math.max(0, g.spd * 3.6), src: g.how === "posição" ? "GPS (calculada pela posição)" : "GPS do browser", gps: true};
   return {kmh: isFinite(ds.speed) ? Math.max(0, ds.speed * MI) : 0, src: "Carro (Tessie)", gps: false};
 }
 const spCol = v => v < 100 ? "#5cb8ff" : v < 140 ? "#3ddc97" : v < 170 ? "#ffcc33" : "#ff5a5a";
@@ -9315,7 +9315,18 @@ function dashEnter(){
   if(!spRaf) spFrame();
   dashRender(); dashSoundSync();
   if(!dashTimer) dashTimer = setInterval(() => { if(currentView === "dash") dashRender(); }, 1000);
-  if(!dashPoll) dashPoll = setInterval(() => { if(currentView === "dash" && typeof loadState === "function") loadState(); }, 10000);
+  /* v675: com o carro em andamento pede a velocidade à Tessie de 2 em 2 s (antes de 10 em 10 s, o ponteiro ficava parado entre leituras) */
+  if(!dashPoll){ let busy = false, last = 0, full = 0;
+    dashPoll = setInterval(async () => {
+      if(currentView !== "dash" || busy || document.hidden || demo() || cfg.passenger) return;
+      const ds = (car && car.drive_state) || {}, g = RD.gps, now = Date.now();
+      const moving = ["D","R","N"].includes(ds.shift_state) || (ds.speed || 0) > 0 || (g && now - g.t < 5000 && g.kmh > 3);
+      const gpsOk = g && now - g.t < 4000 && typeof g.spd === "number";
+      if(now - last < (moving && !gpsOk ? 2000 : 10000)) return;
+      busy = true; last = now;
+      try{ if(now - full > 10000){ full = now; await loadState(); } else { car = await tessie(cfg.vin + "/state"); driveUpdate(true); } }catch(e){}
+      busy = false;
+    }, 500); }
   if(typeof loadState === "function") loadState();
 }
 function openApp(id){
@@ -9991,7 +10002,20 @@ function rdPos(){
   const d = car?.drive_state || {}; if(!isFinite(d.latitude) || !isFinite(d.longitude)) return null;
   return {lat:+d.latitude, lon:+d.longitude, hd:isFinite(d.heading) ? +d.heading : null, kmh:(d.speed || 0) * MI, t:Date.now()};
 }
-try{ if(window.isSecureContext && navigator.geolocation) navigator.geolocation.watchPosition(p => { RD.gps = {lat:p.coords.latitude, lon:p.coords.longitude, hd:isFinite(p.coords.heading) ? p.coords.heading : null, kmh:(p.coords.speed || 0) * 3.6, spd:p.coords.speed, t:Date.now()}; }, () => {}, {enableHighAccuracy:true, maximumAge:2000}); }catch(e){}
+/* v675: o browser do Tesla muitas vezes não dá a velocidade do GPS (speed = null). Nesse caso calcula-se pela distância entre posições
+   (janela de 2 a 12 s, ignorando o ruído do GPS parado), para o velocímetro acompanhar o carro sem esperar pela Tessie. */
+const RDV = {hist:[]};
+try{ if(window.isSecureContext && navigator.geolocation) navigator.geolocation.watchPosition(p => {
+  const c = p.coords, now = Date.now(), ts = p.timestamp || now, pt = {lat:c.latitude, lon:c.longitude, ts, acc:c.accuracy || 50};
+  let spd = (c.speed != null && isFinite(c.speed)) ? c.speed : null, how = "gps";
+  RDV.hist.push(pt); RDV.hist = RDV.hist.filter(x => ts - x.ts <= 12000);
+  if(spd == null){
+    const old = RDV.hist.find(x => ts - x.ts >= 2000);
+    if(old){ const d = rdDist(old, pt), dt = (ts - old.ts) / 1000, noise = Math.max(old.acc, pt.acc) * 0.6;
+      spd = d < noise ? 0 : d / dt; how = "posição"; }
+  }
+  RD.gps = {lat:c.latitude, lon:c.longitude, hd:isFinite(c.heading) ? c.heading : null, kmh:(spd || 0) * 3.6, spd, how, t:now};
+}, () => {}, {enableHighAccuracy:true, maximumAge:0}); }catch(e){}
 async function rdOverpass(q){
   const u = "https://overpass-api.de/api/interpreter?data=" + encodeURIComponent(q);
   for(const url of [u, HASPX() ? px(u) : null].filter(Boolean)){
