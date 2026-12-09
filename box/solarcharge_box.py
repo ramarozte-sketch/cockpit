@@ -15,7 +15,7 @@ import base64, collections, hashlib, json, math, os, re, socket, ssl, struct, sy
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import urllib.error, urllib.parse, urllib.request
 
-VERSION = "1.4"
+VERSION = "1.5"
 CONF = os.environ.get("SOLARCHARGE_CONF", "/etc/solarcharge.conf")
 ALPH = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 TESSIE = "https://api.tessie.com"
@@ -780,6 +780,17 @@ class LanHandler(BaseHTTPRequestHandler):
         q = urllib.parse.urlencode(qs)
         serve(None, {"id": 0, "p": "/t/%s%s%s" % (tok, u.path, "?" + q if q else "")}, tok, resp=LanResp(self))
 
+def kill_old_copies():
+    """Termina cópias antigas deste serviço (e o ciclo sh delas) que ficaram a correr e a ocupar a porta."""
+    me = {os.getpid(), os.getppid()}
+    for d in os.listdir("/proc"):
+        if not d.isdigit() or int(d) in me: continue
+        try:
+            with open("/proc/%s/cmdline" % d, "rb") as f: cmd = f.read()
+            if b"solarcharge_box.py" in cmd and b"teste" not in cmd and b"detetar" not in cmd:
+                os.kill(int(d), 15); slog("Cópia antiga do serviço terminada (pid %s)" % d)
+        except Exception: pass
+
 def lan_start(c):
     port = c.i("lan_porta", 8098)
     if port == 8099: port = 8098   # a 8099 é do serviço Cockpit YouTube na mesma box
@@ -869,6 +880,8 @@ def run():
     slog("SolarCharge na box v%s · %s · hora %s · janela %s-%s · %d–%d A · margem %s · pasta %s" % (
         VERSION, "CONTROLO ATIVO" if p["live"] else "só observação (controlo=0)", time.strftime("%H:%M"), fmt_hm(p["win"][0]), fmt_hm(p["win"][1]),
         p["min_a"], p["max_a"], "automática (começa em %d W)" % sol.margin_w if p["auto"] else "%d W" % p["fixed_margin"], d or "(sem disco: só memória)"))
+    if sys.platform.startswith("linux") and os.path.isdir("/proc"):
+        kill_old_copies(); time.sleep(1)
     lan_start(c)
     threading.Thread(target=relay_loop, args=(c,), daemon=True).start()
     n = 0

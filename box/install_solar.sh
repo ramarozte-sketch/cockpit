@@ -105,7 +105,9 @@ LOG=/tmp/solarcharge.log
 CONF=/etc/solarcharge.conf
 case "$1" in
   start) start-stop-daemon -S -b -m -p $PID -x /bin/sh -- -c "while :; do python3 -u /usr/lib/solarcharge/solarcharge_box.py >$LOG 2>&1; sleep 5; done" ;;
-  stop) start-stop-daemon -K -p $PID >/dev/null 2>&1; rm -f $PID; for p in $(ps | grep "[s]olarcharge_box.py" | awk "{print \$1}"); do kill $p 2>/dev/null; done; sleep 1 ;;
+  stop) start-stop-daemon -K -p $PID >/dev/null 2>&1; rm -f $PID
+        # mata também cópias antigas (o ciclo sh e o python), procurando em /proc: o «ps» da box pode não as mostrar
+        for i in 1 2 3; do for d in /proc/[0-9]*; do grep -qs "solarcharge_box.py" "$d/cmdline" && kill "${d#/proc/}" 2>/dev/null; done; sleep 1; done ;;
   restart) $0 stop; sleep 1; $0 start ;;
   status) if [ -f $PID ] && kill -0 $(cat $PID) 2>/dev/null; then echo "a correr"; else echo "parado"; fi
           grep -q '^controlo=1' $CONF 2>/dev/null && echo "CONTROLO ATIVO: a box manda no carregamento" || echo "só observação: a box não envia comandos"
