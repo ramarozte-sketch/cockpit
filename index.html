@@ -3672,7 +3672,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v666";
+const APP_VERSION = "v667";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -5530,6 +5530,17 @@ function present(slot){
   let audioOk = v && v.readyState>=1 && v.currentTime>0 && !v.seeking;
   const head = q.length ? q[0].timestamp : (st.decoder && st.decoder.headTs ? st.decoder.headTs() : null);
   const pn = performance.now();
+  /* v666: o relógio do <video> (som) parado com reserva à frente e sem pausa: relança ao fim de 3 s (antes só a partir do relógio de parede, e chegou a ficar 11 s parado) */
+  if(v){
+    if(st.mvV !== v.currentTime){ st.mvV = v.currentTime; st.mvAt = pn; }
+    else if(!v.paused && !v.ended && !v.seeking && !st.userPaused && !v.__cushion && !document.hidden && v.readyState >= 3 && pn - (st.mvAt || pn) > 3000 && (st.kickAt || 0) < pn - 4000){
+      st.kickAt = pn;
+      try{ const b = v.buffered, be = b.length ? b.end(b.length - 1) : 0;
+        if(be - v.currentTime > 0.5) v.currentTime = v.currentTime + 0.05;
+        v.play().catch(() => {});
+        window.__dbgEv && window.__dbgEv(slot, "relógio parado: relança (3 s)", {agora_s:+v.currentTime.toFixed(2), bufferFim_s:+be.toFixed(2)}); }catch(e){}
+    }
+  }
   /* v320 (só medição): quanto tempo o relógio do vídeo esteve parado entre atualizações (causa possível das pausas) */
   if(st.ctAt && !st.wall){
     const stale = pn - st.ctAt; st.ctMaxStale = Math.max(st.ctMaxStale || 0, stale);
@@ -18023,7 +18034,10 @@ body.ahStuck #v-tvinicio .ahFsHint{display:none}
   const ev = (slot, type, data) => { const a = DBG.cur[slot] || DBG.watch[slot]; if(!a) return; if(a.ev.length < (a.res === "em observação" ? 250 : 120)) a.ev.push(Object.assign({t:Math.round(performance.now() - a.t0), e:type}, data || {}));
     /* v253: problemas que valem um registo enviado sozinho (sem esperar que o Rui carregue em «Enviar») */
     try{ if(/^(reinício automático|filme sem dados|sem dados: para|som por software: erro|imagem por software: ainda sem imagens|página esteve parada|canal sem áudio|canal em manutenção)/.test(type)) autoSend(type);
-      else if(type === "andamento: imagem" && data && data.fps < 6){ a.lowFps = (a.lowFps || 0) + 1; if(a.lowFps === 2) autoSend("imagem lenta em andamento"); }
+      else if(type === "andamento: imagem" && data && data.fps < 6){
+        /* v666: vídeo que chegou ao fim (ou parado) não é «imagem lenta»: não envia registo */
+        const vv = $("vid" + slot), fim = !vv || vv.ended || vv.paused || (isFinite(vv.duration) && vv.duration - vv.currentTime < 2) || (!data.descodificadas && !data.fila && !data.porEntregar);
+        if(fim) a.lowFps = 0; else { a.lowFps = (a.lowFps || 0) + 1; if(a.lowFps === 2) autoSend("imagem lenta em andamento"); } }
       else if(type === "som Dolby: níveis" && data && data.tarde > 100 && !a.lateSent){ a.lateSent = 1; autoSend("som Dolby atrasado"); } }catch(e){} };
 
   /* --- uma tentativa por canal escolhido --- */
