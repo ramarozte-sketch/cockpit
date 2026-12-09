@@ -14,7 +14,7 @@ Usa só a biblioteca padrão do Python. Configuração em /etc/cockpit-yt.conf:
 import base64, collections, hashlib, json, os, random, re, socket, ssl, struct, sys, threading, time
 import urllib.error, urllib.parse, urllib.request
 
-VERSION = "1.8"
+VERSION = "1.9"
 CONF = os.environ.get("COCKPIT_YT_CONF", "/etc/cockpit-yt.conf")
 ALPH = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 MAXH = 480
@@ -1154,11 +1154,19 @@ def lan_server(c):
                     ss = int(float(q.get("ss") or 0))
                     cmd = [ff, "-hide_banner", "-loglevel", "error"] + (["-ss", str(ss)] if ss else []) + ["-i", f, "-map", "0:v:0", "-map", "0:a:0?",
                            "-c:v", "copy", "-c:a", "aac", "-b:a", "160k", "-ac", "2", "-f", "mpegts", "pipe:1"]
-                    pr = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+                    pr = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                    first = pr.stdout.read(65536)
+                    if not first:   # o ffmpeg não conseguiu ler nada: quase sempre gravação encriptada (canal pago gravado sem desencriptar)
+                        err = pr.stderr.read().decode("utf-8", "replace").strip().splitlines()[-1:] if pr.poll() is not None else []
+                        try: pr.kill()
+                        except Exception: pass
+                        ylog("gravação ilegível: %s · %s" % (os.path.basename(f), " ".join(err)[:200]))
+                        return self._j({"ok": False, "motivo": "gravação ilegível fora da box (provavelmente encriptada)"}, 422)
                     self.send_response(200); self.send_header("Content-Type", "video/mp2t"); self.send_header("Connection", "close"); self.end_headers()
                     self.close_connection = True
                     try:
                         if not head:
+                            self.wfile.write(first)
                             while True:
                                 chunk = pr.stdout.read(262144)
                                 if not chunk: break
