@@ -34,15 +34,21 @@ export default {
 export class Relay {
   constructor(state, env) {
     this.state = state;
-    this.ws = null;
     this.pend = new Map();
     this.seq = 0;
+    // WebSocket em hibernação: enquanto não há vídeos a passar, o objeto dorme e não gasta "duração".
+    // Antes ficava acordado 24 h por dia por cada ligação (box + telemóvel) e esgotava o limite gratuito
+    // diário de 13 000 GB-s, e o relay passava a dar erro 1101 até à meia-noite UTC.
+    // O "k" de manutenção da box é respondido pela própria Cloudflare sem acordar o objeto.
+    try { state.setWebSocketAutoResponse(new WebSocketRequestResponsePair("k", "k")); } catch (e) {}
   }
+
+  sock() { const a = this.state.getWebSockets(); return a.length ? a[a.length - 1] : null; }
 
   async fetch(req) {
     const u = new URL(req.url);
     if (u.pathname === "/ws") return this.phone(req, u);
-    if (!this.ws) return txt("O telemóvel não está ligado ao relay. Na app Cockpit Cast carrega em «Ligar YouTube para o Tesla».", 503);
+    if (!this.sock()) return txt("O telemóvel não está ligado ao relay. Na app Cockpit Cast carrega em «Ligar YouTube para o Tesla».", 503);
     const path = u.pathname.slice(2) + u.search;   // tira o "/r"
     if (path === "/ping") return txt("ok");
     return this.forward(req, path);
@@ -55,16 +61,16 @@ export class Relay {
     const saved = await this.state.storage.get("tok");
     if (saved && saved !== tok) return txt("Este identificador pertence a outro telemóvel.", 403);
     if (!saved) await this.state.storage.put("tok", tok);
+    const old = this.state.getWebSockets();
+    if (old.length) { for (const o of old) { try { o.close(1000, "substituído"); } catch (e) {} } this.failAll(); }
     const [client, server] = Object.values(new WebSocketPair());
-    server.accept();
-    if (this.ws) { try { this.ws.close(1000, "substituído"); } catch (e) {} this.failAll(); }
-    this.ws = server;
-    server.addEventListener("message", ev => this.onMsg(ev.data));
-    const gone = () => { if (this.ws === server) { this.ws = null; this.failAll(); } };
-    server.addEventListener("close", gone);
-    server.addEventListener("error", gone);
+    this.state.acceptWebSocket(server);
     return new Response(null, { status: 101, webSocket: client });
   }
+
+  webSocketMessage(ws, data) { if (ws === this.sock()) this.onMsg(data); }
+  webSocketClose(ws) { if (!this.state.getWebSockets().some(o => o !== ws)) this.failAll(); }
+  webSocketError(ws) { this.webSocketClose(ws); }
 
   failAll() {
     for (const p of this.pend.values()) { try { p.fail("o telemóvel desligou-se"); } catch (e) {} }
@@ -105,7 +111,7 @@ export class Relay {
           else w.abort(why).catch(() => {});
         },
       });
-      try { this.ws.send(JSON.stringify({ id, m: req.method, p: path, h: { range: req.headers.get("Range") || "" } })); }
+      try { this.sock().send(JSON.stringify({ id, m: req.method, p: path, h: { range: req.headers.get("Range") || "" } })); }
       catch (e) { clearTimeout(timer); this.pend.delete(id); resolve(txt("Não consegui falar com o telemóvel.", 502)); }
     });
   }

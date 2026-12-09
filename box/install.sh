@@ -75,8 +75,8 @@ IP=$(ip -4 addr show 2>/dev/null | sed -n 's/.*inet \([0-9.]*\).*/\1/p' | grep -
 echo "Disco da box para a app Cockpit TV (Definições › Transferências › Box Enigma2):"
 echo "   Endereço: ${IP:-IP-da-box}    Código: $(sed -n 's/^codigo=//p' "$CONF")    Pasta: $(sed -n 's/^pasta=//p' "$CONF")"
 echo ""
-if grep -q "ligado ao relay" /tmp/cockpit-yt.log 2>/dev/null; then
+if tail -n 4 /tmp/cockpit-yt.log 2>/dev/null | grep -q "ligado ao relay"; then
   echo "Pronto: a box está ligada ao relay. No Cockpit, os vídeos do YouTube passam a vir da box (o telemóvel fica de reserva)."
 else
-  echo "Ainda não ligou ao relay. Vê o estado com:  /etc/init.d/cockpit-yt status"
+  echo "Ainda não ligou ao relay (o acesso direto pelo ramaro.ddns.net funciona na mesma). Vê o estado com:  /etc/init.d/cockpit-yt status"
 fi
