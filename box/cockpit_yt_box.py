@@ -14,7 +14,7 @@ Usa só a biblioteca padrão do Python. Configuração em /etc/cockpit-yt.conf:
 import base64, collections, hashlib, json, os, random, re, socket, ssl, struct, sys, threading, time
 import urllib.error, urllib.parse, urllib.request
 
-VERSION = "1.15"
+VERSION = "1.16"
 CONF = os.environ.get("COCKPIT_YT_CONF", "/etc/cockpit-yt.conf")
 ALPH = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 MAXH = 480
@@ -1051,6 +1051,18 @@ class _NoRedir(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, *a, **k): return None
 _PX_OPENER = urllib.request.build_opener(_NoRedir, urllib.request.HTTPSHandler(context=ssl.create_default_context()))
 
+PX_LIVE = {"resp": None}   # canal em direto que a box está a ir buscar (as contas IPTV costumam aceitar só 1 ligação)
+PX_LOCK = threading.Lock()
+
+def _px_kill(r):
+    """Corta a ligação ao fornecedor a sério (o close() de outra thread não fecha a socket enquanto alguém lê)."""
+    try:
+        sk = r.fp.raw._sock
+        sk.shutdown(socket.SHUT_RDWR)
+    except Exception: pass
+    try: r.close()
+    except Exception: pass
+
 def box_proxy(h, q, head=False):
     c = read_conf(); chave = c.get("chave", "").strip()
     def out(code, body, ctype="text/plain; charset=utf-8", extra=None):
@@ -1083,6 +1095,13 @@ def box_proxy(h, q, head=False):
         ln = int(h.headers.get("Content-Length") or 0)
         body = h.rfile.read(ln) if ln else b""
     debug, hops, cur, resp = q.get("debug") == "1", [], target, None
+    live = "/live/" in t.path and not debug and q.get("resolve") != "1"
+    if live:   # muda de canal: fecha já a ligação do canal anterior, para o fornecedor libertar o lugar
+        with PX_LOCK:
+            old, PX_LIVE["resp"] = PX_LIVE["resp"], None
+        if old is not None:
+            _px_kill(old)
+            time.sleep(0.5)
     for i in range(8):
         r, err = None, None
         for a in range(3):
@@ -1135,6 +1154,27 @@ def box_proxy(h, q, head=False):
                 else: lines.append(ab(st))
             return out(code, "\n".join(lines), "application/vnd.apple.mpegurl")
         return out(code, txt, ct or "text/plain")
+    first = b""
+    if live and h.command != "HEAD":
+        # canal em direto: espera pelos primeiros dados; se o fornecedor não envia nada (lugar ainda ocupado), tenta de novo
+        for att in range(3):
+            try: first = (resp.read1 if hasattr(resp, "read1") else resp.read)(65536)
+            except Exception: first = b""
+            if first and code < 400: break
+            _px_kill(resp)
+            ylog("proxy: %s respondeu %s sem dados (tentativa %d)" % (t.netloc, code, att + 1))
+            if att == 2:
+                try: return out(502, "O fornecedor IPTV não enviou dados (conta ocupada noutro aparelho?).")
+                except Exception: return
+            time.sleep(1.5)
+            try:
+                resp = _PX_OPENER.open(urllib.request.Request(cur, headers=hd), timeout=25); code = resp.getcode()
+            except urllib.error.HTTPError as e: resp, code = e, e.code
+            except Exception as e: ylog("proxy: %s: %s" % (t.netloc, e)); resp, code = None, 0
+            if resp is None:
+                try: return out(502, "Não consegui ligar ao fornecedor IPTV.")
+                except Exception: return
+        with PX_LOCK: PX_LIVE["resp"] = resp
     h.send_response(code)
     for k2 in ("Content-Type", "Content-Length", "Content-Range", "Accept-Ranges", "Last-Modified", "ETag"):
         if resp.headers.get(k2): h.send_header(k2, resp.headers.get(k2))
@@ -1145,14 +1185,18 @@ def box_proxy(h, q, head=False):
     h.end_headers()
     try:
         if not head and h.command != "HEAD":
+            if first: h.wfile.write(first)
+            rd = resp.read1 if hasattr(resp, "read1") else resp.read   # devolve o que já chegou (não espera por 64 KB)
             while True:
-                d = resp.read(65536)
+                d = rd(65536)
                 if not d: break
                 h.wfile.write(d)
     except Exception: pass
     finally:
         try: resp.close()
         except Exception: pass
+        with PX_LOCK:
+            if PX_LIVE["resp"] is resp: PX_LIVE["resp"] = None
 
 def lan_server(c):
     code = c.get("codigo", "").strip()
