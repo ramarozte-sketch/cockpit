@@ -15,7 +15,7 @@ import base64, collections, hashlib, json, math, os, re, socket, ssl, struct, sy
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import urllib.error, urllib.parse, urllib.request
 
-VERSION = "1.2"
+VERSION = "1.3"
 CONF = os.environ.get("SOLARCHARGE_CONF", "/etc/solarcharge.conf")
 ALPH = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 TESSIE = "https://api.tessie.com"
@@ -178,7 +178,8 @@ class Inverter:
     def _w(hi, lo, scale):
         """32 bits (palavra alta primeiro) × escala; 0xFFF0-0xFFFF na palavra baixa com a alta a 0 é a falha de registo (6553 W)."""
         if hi == 0 and lo >= 0xFFF0: return None
-        return ((hi << 16) | lo) * scale
+        w = ((hi << 16) | lo) * scale
+        return None if w > 60000 else w   # uma casa não passa dos 60 kW: valor acima é leitura falsa
 
     def read(self):
         c = self.c
@@ -255,6 +256,8 @@ class Solar:
             if time.time() - s.get("owned_at", 0) < 12 * 3600 and s.get("owned"): self.owned = True; slog("Sessão iniciada pela box recuperada após reinício")
             self.margin_w = float(s.get("margin_w", self.margin_w))
             if s.get("day") == self.day: self.today.update(s.get("today", {}))
+            for k in self.today:   # totais impossíveis num dia (leituras falsas de versões antigas) voltam a zero
+                if not 0 <= self.today[k] < 1000: self.today[k] = 0.0
         except Exception:
             pass
 
@@ -382,7 +385,7 @@ class Solar:
             solar_share = min(self.car_kw, max(self.pv / 1000.0 - base / 1000.0, 0.0))
             self.today["pv"] += self.pv / 1000.0 * dt; self.today["car"] += self.car_kw * dt; self.today["car_solar"] += solar_share * dt
             g = r.grid
-            if g is not None:
+            if g is not None and abs(g) <= 60000:
                 self.today["imp"] += max(g, 0) / 1000.0 * dt; self.today["exp"] += max(-g, 0) / 1000.0 * dt
         self.last_tick = t
         self.track_session(t, wall)
@@ -777,6 +780,7 @@ class LanHandler(BaseHTTPRequestHandler):
 
 def lan_start(c):
     port = c.i("lan_porta", 8098)
+    if port == 8099: port = 8098   # a 8099 é do serviço Cockpit YouTube na mesma box
     if port <= 0: return
     proxy = c.s("proxy").rstrip("/")
     sec = c.s("chave").strip() or proxy
