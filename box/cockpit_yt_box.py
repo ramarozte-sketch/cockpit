@@ -14,7 +14,7 @@ Usa só a biblioteca padrão do Python. Configuração em /etc/cockpit-yt.conf:
 import base64, collections, hashlib, json, os, random, re, socket, ssl, struct, sys, threading, time
 import urllib.error, urllib.parse, urllib.request
 
-VERSION = "1.19"
+VERSION = "1.20"
 CONF = os.environ.get("COCKPIT_YT_CONF", "/etc/cockpit-yt.conf")
 ALPH = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 MAXH = 480
@@ -1490,7 +1490,14 @@ def lan_server(c):
             e = sys.exc_info()[1]
             if isinstance(e, (ConnectionError, socket.timeout, TimeoutError, ssl.SSLError, BrokenPipeError, OSError)): return
             ylog("servidor: erro inesperado de %s: %r" % (client_address[0], e))
-    srv = S(("0.0.0.0", port), H)
+    srv = None
+    for i in range(30):   # num reinício a versão anterior pode ainda estar a largar a porta: espera até 30 s
+        try: srv = S(("0.0.0.0", port), H); break
+        except OSError as e:
+            if i == 0: ylog("porta %d ocupada (%s); a aguardar que fique livre" % (port, e))
+            time.sleep(1)
+    if srv is None:
+        ylog("porta %d continua ocupada: a sair para o serviço arrancar de novo" % port); time.sleep(1); os._exit(4)
     ylog("disco da box: servidor na rede de casa na porta %d · pasta %s" % (port, dl_dir(c)))
     threading.Thread(target=https_manager, args=(c, H, S), daemon=True).start()
     threading.Thread(target=vigia, args=(port,), daemon=True).start()

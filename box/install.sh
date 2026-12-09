@@ -57,7 +57,10 @@ case "$1" in
          start-stop-daemon -S -b -m -p $PID -x /bin/sh -- -c "while :; do python3 -u /usr/lib/cockpit-yt/cockpit_yt_box.py >>$LOG 2>&1; echo \"\$(date +%H:%M:%S) serviço saiu (código \$?); a arrancar de novo\" >>$LOG; sleep 5; done" ;;
   stop) start-stop-daemon -K -p $PID >/dev/null 2>&1; rm -f $PID
         for p in $(ps | grep '[c]ockpit_yt_box.py' | awk '{print $1}'); do kill $p 2>/dev/null; done
-        for p in $(ps | grep '[f]fmpeg.*pipe:1' | awk '{print $1}'); do kill $p 2>/dev/null; done ;;
+        for p in $(ps | grep '[f]fmpeg.*pipe:1' | awk '{print $1}'); do kill $p 2>/dev/null; done
+        # espera que o processo antigo saia mesmo (largando as portas 8099/443); se não sair, força
+        for i in 1 2 3 4 5 6 7 8; do ps | grep -q '[c]ockpit_yt_box.py' || break; sleep 1; done
+        for p in $(ps | grep '[c]ockpit_yt_box.py' | awk '{print $1}'); do kill -9 $p 2>/dev/null; done ;;
   restart) $0 stop; sleep 1; $0 start ;;
   status) if [ -f $PID ] && kill -0 $(cat $PID) 2>/dev/null; then echo "a correr"; else echo "parado"; fi; tail -n 15 $LOG 2>/dev/null ;;
   *) echo "uso: $0 {start|stop|restart|status}" ;;
