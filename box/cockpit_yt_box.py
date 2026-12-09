@@ -14,7 +14,7 @@ Usa só a biblioteca padrão do Python. Configuração em /etc/cockpit-yt.conf:
 import base64, collections, hashlib, json, os, random, re, socket, ssl, struct, sys, threading, time
 import urllib.error, urllib.parse, urllib.request
 
-VERSION = "1.11"
+VERSION = "1.12"
 CONF = os.environ.get("COCKPIT_YT_CONF", "/etc/cockpit-yt.conf")
 ALPH = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 MAXH = 480
@@ -395,11 +395,11 @@ def tc_stop(sid=None):
             except Exception: pass
         TC["proc"] = None; TC["sid"] = None
 
-def tc_serve(resp, src, sid, hh, fps, kb, ss=0):
+def tc_serve(resp, src, sid, hh, fps, kb, ss=0, leve=False):
     ff = shutil.which("ffmpeg")
     if not ff: resp.full(500, "text/plain", "sem ffmpeg na box"); return
     tc_stop()
-    cmd = [ff, "-hide_banner", "-loglevel", "error", "-threads", "0", "-skip_loop_filter", "all"] + (["-user_agent", UA_DL] if src.startswith("http") else ["-re"]) + (["-ss", str(int(ss))] if ss else []) + ["-i", src,
+    cmd = [ff, "-hide_banner", "-loglevel", "error", "-threads", "0", "-skip_loop_filter", "all"] + (["-user_agent", UA_DL] if src.startswith("http") else ["-re"]) + (["-ss", str(int(ss))] if ss else []) + (["-skip_frame", "noref"] if leve else []) + ["-i", src,
            "-vf", "fps=%d,scale=-2:%d:flags=fast_bilinear" % (fps, hh), "-c:v", "libx264", "-preset", "ultrafast", "-tune", "zerolatency",
            "-b:v", "%dk" % kb, "-maxrate", "%dk" % kb, "-bufsize", "%dk" % (kb * 2), "-g", str(fps * 2), "-c:a", "aac", "-b:a", "64k", "-ac", "2",
            "-f", "mpegts", "pipe:1"]
@@ -512,7 +512,7 @@ def _route(resp, q, tok):
         if route == "dftc.ts":
             f = disk_file(read_conf(), qs.get("p"))
             if not f: resp.full(404, "text/plain", "ficheiro não encontrado"); return
-            tc_serve(resp, f, qs.get("s", ""), int(qs.get("h") or 480), int(qs.get("fps") or 25), int(qs.get("kbps") or 1000), int(float(qs.get("ss") or 0))); return
+            tc_serve(resp, f, qs.get("s", ""), int(qs.get("h") or 480), int(qs.get("fps") or 25), int(qs.get("kbps") or 1000), int(float(qs.get("ss") or 0)), qs.get("leve") == "1"); return
         if route == "tcstop":
             tc_stop(qs.get("s") or None); resp.full(200, "application/json; charset=utf-8", '{"ok": true}'); return
         if route == "yl" and qs.get("url"):
@@ -1161,7 +1161,7 @@ def lan_server(c):
                     except Exception: pass
                     if re.search(r"\b(tt|bb|tb|bt)\b", fo) and q.get("forcar") != "copia":
                         ylog("gravação entrelaçada (%s): vai em 480p para a app" % fo.strip().replace("\n", " ")[:60])
-                        return tc_serve(HResp(self), f, "app-" + str(int(time.time())), int(q.get("h") or 480), int(q.get("fps") or 25), int(q.get("kbps") or 1500), ss)
+                        return tc_serve(HResp(self), f, "app-" + str(int(time.time())), int(q.get("h") or 480), int(q.get("fps") or 25), int(q.get("kbps") or 1500), ss, q.get("leve") == "1")
                     cmd = [ff, "-hide_banner", "-loglevel", "error"] + (["-ss", str(ss)] if ss else []) + ["-i", f, "-sn", "-dn",
                            "-c:v", "copy", "-c:a", "aac", "-b:a", "160k", "-ac", "2", "-f", "mpegts", "pipe:1"]
                     pr = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
