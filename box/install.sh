@@ -22,18 +22,23 @@ dl "$URL/acme_tls.py" "$D/acme_tls.py.new" && [ -s "$D/acme_tls.py.new" ] && mv 
 # pede sempre os parâmetros (na reinstalação mostra os atuais: Enter mantém-nos)
 OP=""; OK=""
 [ -s "$CONF" ] && { OP=$(sed -n 's/^proxy=//p' "$CONF"); OK=$(sed -n 's/^chave=//p' "$CONF"); }
+P="$OP"; K="$OK"
+if [ -n "$OP" ] && [ -n "$OK" ] && [ "$1" != "config" ]; then
+  echo "Configuração mantida (Worker $OP e a chave guardada). Para a mudar: wget -qO- $URL/install.sh | sh -s config"
+else
 echo ""
 echo "Endereço do Worker do Cockpit (o mesmo da app Cockpit Cast), ex.: https://cockpit-proxy.aminhaconta.workers.dev"
 [ -n "$OP" ] && echo "Atual: $OP  (Enter para manter)"
 printf "Endereço: "; read P </dev/tty
-[ -z "$P" ] && P="$OP"
+P=$(echo "$P" | tr -d ' \r')
+case "$P" in https://*.workers.dev|https://*.workers.dev/) ;; "") P="$OP" ;; *) echo "Isso não parece um endereço https://….workers.dev: fica o anterior."; P="$OP" ;; esac
 echo "Chave do Cockpit (a mesma da app; vazio se na app também está vazia)"
 [ -n "$OK" ] && echo "Já há uma chave guardada (Enter para manter; escreve - para a apagar)"
 printf "Chave: "; read K </dev/tty
-[ -z "$K" ] && K="$OK"
-[ "$K" = "-" ] && K=""
-P=$(echo "$P" | tr -d ' \r'); K=$(echo "$K" | tr -d '\r')
-case "$P" in https://*.workers.dev|https://*.workers.dev/) ;; *) echo "Aviso: o endereço devia ser https://….workers.dev";; esac
+K=$(echo "$K" | tr -d '\r')
+case "$K" in "") K="$OK" ;; "-") K="" ;; *" "*) echo "Isso parece um comando, não uma chave: fica a anterior."; K="$OK" ;; esac
+fi
+case "$P" in https://*.workers.dev|https://*.workers.dev/) ;; *) echo "Aviso: falta o endereço do Worker (https://….workers.dev); corre de novo com: sh -s config";; esac
 OC=$(sed -n 's/^codigo=//p' "$CONF" 2>/dev/null)
 [ -z "$OC" ] && OC=$(head -c 64 /dev/urandom | tr -dc 'A-HJ-NP-Z2-9' | head -c 6)
 OD=$(sed -n 's/^pasta=//p' "$CONF" 2>/dev/null); [ -z "$OD" ] && OD=/media/hdd/Transferencias

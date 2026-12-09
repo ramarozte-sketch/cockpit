@@ -1295,11 +1295,11 @@ def run():
     proxy = c.get("proxy", "").strip().rstrip("/")
     sec = c.get("chave", "").strip() or proxy
     rb = c.get("relay", "").strip().rstrip("/") or relay_base(proxy)
-    if not sec or not rb:
-        ylog("Configuração em falta: edita %s (proxy=https://cockpit-proxy.<conta>.workers.dev e chave=…)" % CONF)
-        sys.exit(2)
-    try: start_box_disk()
+    try: start_box_disk()   # disco, gravações e HTTPS funcionam mesmo sem o relay configurado
     except Exception as e: ylog("disco da box: %s" % e)
+    if not sec or not rb:
+        ylog("Configuração em falta: corre o instalador com «sh -s config» (Worker https://cockpit-proxy.<conta>.workers.dev e a chave). O disco e as gravações continuam a funcionar.")
+        while True: time.sleep(3600)
     bid, tok = keys(sec)
     url = rb.replace("https://", "wss://", 1) + "/ws/" + bid + "?tok=" + tok
     ylog("Cockpit YouTube na box v%s · relay %s · id %s" % (VERSION, rb.replace("https://", ""), bid))
