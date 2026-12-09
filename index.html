@@ -3673,7 +3673,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v681";
+const APP_VERSION = "v682";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -9165,13 +9165,12 @@ const SP_MAX = 200, SP_A0 = 135;
 /* v679: velocidade fundida. A Tessie (o próprio carro) é a referência quando é recente: se o GPS do browser discorda muito
    (o do Tesla chega a dar ~0 com o carro a andar), vale a Tessie. Entre leituras da Tessie o GPS dá a fluidez. */
 function speedFused(ds){
+  /* v682: o GPS do browser é a fonte principal. A Tessie só entra se o GPS não der velocidade durante 30 s seguidos. */
   ds = ds || (car && car.drive_state) || {};
-  const now = Date.now(), tsT = +ds.timestamp || 0, tFresh = tsT && now - tsT < 15000, tK = isFinite(ds.speed) && ds.speed != null ? Math.max(0, ds.speed * MI) : (["D","R"].includes(ds.shift_state) ? null : 0);
-  const g = RD.gps, gOk = g && now - g.t < 4000 && typeof g.spd === "number" && isFinite(g.spd), gK = gOk ? Math.max(0, g.spd * 3.6) : null;
-  if(gK != null && !(tFresh && tK != null && Math.abs(gK - tK) > Math.max(10, tK * 0.4)))
-    return {kmh:gK, src:g.how === "posição" ? "GPS (calculada pela posição)" : "GPS do browser", gps:true};
-  if(tK != null) return {kmh:tK, src:"Carro (Tessie)" + (gK != null ? " · GPS ignorado (" + Math.round(gK) + " km/h)" : ""), gps:false};
-  return {kmh:gK || 0, src:gK != null ? "GPS do browser" : "Carro (Tessie)", gps:gK != null};
+  const now = Date.now(), g = RD.gps, gOk = g && now - g.t < 30000 && typeof g.spd === "number" && isFinite(g.spd);
+  if(gOk) return {kmh:Math.max(0, g.spd * 3.6), src:g.how === "posição" ? "GPS (calculada pela posição)" : "GPS do browser", gps:true};
+  const tK = isFinite(ds.speed) && ds.speed != null ? Math.max(0, ds.speed * MI) : 0;
+  return {kmh:tK, src:"Carro (Tessie) · sem GPS há 30 s", gps:false};
 }
 function dashSpeedSource(ds){
   if(typeof speedFused === "function") return speedFused(ds);
@@ -10025,7 +10024,7 @@ try{ if(window.isSecureContext && navigator.geolocation) navigator.geolocation.w
   /* v679: o browser do Tesla dá às vezes uma velocidade do GPS quase a zero com o carro a andar (visto: 1 km/h a 31 km/h);
      se a calculada pela posição discorda claramente, vale a calculada */
   let spd = rep0, how = "gps";
-  if(spd == null || (der != null && der * 3.6 > 8 && spd * 3.6 < der * 3.6 * 0.5)){ spd = der; how = "posição"; }
+  if(spd == null && der != null){ spd = der; how = "posição"; }   /* v682: a velocidade do GPS do browser manda; a calculada só quando ele não a dá */
   RD.gps = {lat:c.latitude, lon:c.longitude, hd:isFinite(c.heading) ? c.heading : null, kmh:(spd || 0) * 3.6, spd, how, rep:rep0, der, t:now};
 }, () => {}, {enableHighAccuracy:true, maximumAge:0}); }catch(e){}
 async function rdOverpass(q){
