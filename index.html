@@ -3673,7 +3673,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v679";
+const APP_VERSION = "v680";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -14711,8 +14711,8 @@ function engSample(vk, pw, tsMs){
   const now = performance.now();
   if(E.lastTs == null){ E.v = vk; E.vT = vk; E.acc = 0; }
   else {
-    let dt = tsMs && E.lastTs ? (tsMs - E.lastTs)/1000 : (now - E.lastSampleAt)/1000;
-    dt = Math.max(.4, Math.min(8, dt));
+    let dt = (now - E.lastSampleAt)/1000;
+    dt = Math.max(.35, Math.min(8, dt));
     const a = Math.max(-9, Math.min(9, (vk - E.lastV)/3.6/dt));
     E.acc = E.acc*.3 + a*.7;
   }
@@ -14724,12 +14724,7 @@ async function engPoll(){
   try{
     const st = await tessie(cfg.vin + "/state"); const ds = st && st.drive_state || {};
     if(!E.on) return;
-    if(E.srcNow === "gps"){ E.err = ""; car = st; driveUpdate(true);   /* v679: no modo GPS a Tessie confirma a velocidade; se o GPS falha, manda ela */
-      try{ const fz = speedFused(ds); if(!fz.gps){ engSample(fz.kmh, ds.power, ds.timestamp || null); E.gpsInfo = Math.round(fz.kmh) + " km/h (Tessie)"; } }catch(e){}
-      return; }
-    if(E.srcNow !== "tessie") return;
-    const ts = ds.timestamp || st.timestamp || null;
-    if(ts == null || ts !== E.lastTs) engSample((ds.speed || 0)*MI, ds.power, ts);
+    /* v680: a Tessie só atualiza o estado do carro; a velocidade do motor vem da mesma fonte do velocímetro (engTick → speedFused) */
     E.err = ""; car = st; driveUpdate(true);
   }catch(e){ E.err = e.message; }
   finally{ E.polling = false; }
@@ -14763,8 +14758,7 @@ function engSetSource(){
       }
     }
     E.gpsInfo = Math.round(vk) + " km/h (" + how + (c.accuracy ? ", ±" + Math.round(c.accuracy) + " m" : "") + ")";
-    try{ const fz = speedFused(); if(!fz.gps){ vk = fz.kmh; how = "Tessie (GPS discordava)"; E.gpsInfo = Math.round(vk) + " km/h (" + how + ")"; } }catch(e){}
-    engSample(Math.max(0, Math.min(400, vk)), null, ts);
+    /* v680: a amostra para o motor é tirada no engTick (speedFused), igual ao velocímetro */
   }, err => { E.err = "GPS: " + GEO.msg(err); try{ if(err.code === 1) toast("GPS: " + GEO.msg(err), true); }catch(x){} });
   $("engSim").hidden = s !== "sim";
   clearInterval(E.pollT); if(s === "tessie" || (s === "gps" && !demo())){ engPoll(); E.pollT = setInterval(engPoll, s === "tessie" ? 2000 : 3000); }
@@ -14775,6 +14769,14 @@ function engTick(){
   const k = x => 1 - Math.exp(-dt/x);
   // dados -> velocidade, aceleração, acelerador
   let pedal = null;
+  if(E.srcNow !== "sim" && now - (E.fzAt || 0) > 400){
+    /* v680: o motor segue exatamente a velocidade do velocímetro (GPS do browser quando está bom, Tessie quando não) */
+    E.fzAt = now;
+    try{ const ds = (car && car.drive_state) || {}, fz = speedFused(ds), tFresh = ds.timestamp && Date.now() - ds.timestamp < 15000;
+      E.gpsInfo = Math.round(fz.kmh) + " km/h (" + fz.src + ")";
+      if(Math.abs(fz.kmh - (E.lastV || 0)) > 0.05 || now - E.lastSampleAt > 1500) engSample(Math.max(0, Math.min(400, fz.kmh)), tFresh && isFinite(ds.power) ? ds.power : null, null);
+    }catch(e){}
+  }
   if(E.srcNow === "sim"){ E.vT = E.sim.v; if(E.sim.pedal > 0) pedal = E.sim.pedal/100; E.acc = (E.vT - E.v)/3.6/1.2; }
   else if(now - E.lastSampleAt > 4000) E.acc *= Math.pow(.9, dt*10);
   E.v += (E.vT - E.v)*k(E.srcNow === "tessie" ? .6 : .25);
