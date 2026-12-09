@@ -1630,6 +1630,13 @@ def vigia_avisos(c):
     if not re.match(r"^[A-Za-z0-9_-]{8,64}$", topico): return
     dom = (c.get("dominio") or "").strip()
     time.sleep(90)
+    mk = "/etc/cockpit-yt-aviso.ok"
+    try: ja = open(mk).read().strip() == topico
+    except Exception: ja = False
+    if not ja:   # primeira vez com este tópico: mensagem de teste para confirmar que chega ao telemóvel
+        avisar(topico, "Avisos da box ligados", "A box %s vai avisar-te aqui se o domínio, o relay, o disco, o certificado ou a SolarCharge tiverem problemas." % (dom or ""), "default", "tada")
+        try: open(mk, "w").write(topico)
+        except Exception: pass
     # o processo anterior caiu? (o ciclo do init.d escreve «serviço saiu (código N)» no registo)
     try:
         cauda = open("/tmp/cockpit-yt.log", encoding="utf-8", errors="replace").read()[-6000:]
