@@ -335,6 +335,10 @@ class Solar:
         steady = not near or (max(near) - min(near)) < 0.4
         settling = self.last_amp_change > 0 and t - self.last_amp_change < 75
         car_at = (sum(near) / len(near)) if near else self.car_kw
+        # a Tessie por vezes ainda diz 0 kW enquanto o carro já carrega: nesse caso usa os amperes reais (× 230 V, monofásico)
+        est_w = self.car_act * 230.0 if (self.car_state == "Charging" and self.car_act > 0) else 0.0
+        if est_w > 0 and car_at * 1000 < 0.8 * est_w:
+            car_at = est_w / 1000.0
         stale_car = load < car_at * 1000 - 300
         if stale_car:
             slog("Amostra da base ignorada: consumo total %d W < carro %d W (leitura do carro desatualizada)" % (load, car_at * 1000)); return
