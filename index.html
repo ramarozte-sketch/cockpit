@@ -3673,7 +3673,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v672";
+const APP_VERSION = "v673";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -15697,7 +15697,7 @@ function dkCast(){
     const buf = snd.ac.createBuffer(2, n, 24000), L = buf.getChannelData(0), R = buf.getChannelData(1);
     for(let i = 0; i < n; i++){ L[i] = a[2*i] / 32768; R[i] = a[2*i+1] / 32768; }
     const src = snd.ac.createBufferSource(); src.buffer = buf; src.connect(snd.ac.destination);
-    const now = snd.ac.currentTime; if(snd.nt < now + 0.02) snd.nt = now + 0.15; else if(snd.nt > now + 0.7) return;
+    const now = snd.ac.currentTime; if(snd.nt < now + 0.01) snd.nt = now + 0.06; else if(snd.nt > now + 0.25) snd.nt = now + 0.06;   /* v673: som com ~60 ms de margem; se acumular atraso, salta para o presente (fica certo com a imagem) */
     src.start(snd.nt); snd.nt += buf.duration;
   };
   const srvLabel = () => { btn("srv").textContent = "Servidor: " + CAST_SRV.find(x => x[0] === castMode())[1]; };
@@ -15769,21 +15769,22 @@ function dkCast(){
   const onDc = ev => { try{ const m = JSON.parse(ev.data); if(m.t === "app"){ apps.set(m.p, m); btn("apps").hidden = false; btn("apps").textContent = "Apps do telemóvel (" + apps.size + ")"; if(!appsEl.hidden) drawApps(); } else if(m.t === "err") toast(m.m || "Erro no telemóvel.", true); }catch(e){} };
   (async () => {
     let offer = null;
+    const rtcP = castRtcConfig();   /* v673: prepara já os servidores de ligação enquanto espera pelo telemóvel */
     for(let i = 0; i < 300 && alive && !offer; i++){
       for(const b of castBases()){   /* o telemóvel pode ter combinado pela box ou pela Cloudflare: procura nos dois */
         try{ const r = await fetch(syncUrl(b.base, b.key, code), {cache:"no-store"}); if(r.ok){ offer = await r.json(); base = b.base; key = b.key; window.__castSig = b.base; break; } }catch(e){}
       }
-      if(!offer) await wait(2000);
+      if(!offer) await wait(i < 60 ? 600 : 2000);   /* v673: procura o pedido do telemóvel mais vezes no 1.º minuto (liga mais depressa) */
     }
     if(!offer || !alive){ if(alive) st.textContent = "O código expirou. Fecha e abre o Cast outra vez."; return; }
     st.textContent = "Pedido do telemóvel recebido. A ligar…";
-    pc = new RTCPeerConnection(await castRtcConfig());
+    pc = new RTCPeerConnection(await rtcP);
     let dg = box.querySelector(".castdiag"); if(!dg){ dg = document.createElement("div"); dg.className = "castdiag small mono"; dg.style.cssText = "position:absolute;left:8px;right:8px;bottom:8px;z-index:5;background:#000b;color:#fff;padding:6px 8px;border-radius:8px;font-size:11px"; box.appendChild(dg); }
     rtcDiag(pc, dg);
     pc.ondatachannel = e => {
       if(e.channel.label === "aud"){ e.channel.binaryType = "arraybuffer"; e.channel.onmessage = ev => { if(typeof ev.data !== "string"){ if(btn("snd").hidden){ btn("snd").hidden = false; sndLabel(); } playPcm(ev.data); } }; return; }
       dc = e.channel; dc.onmessage = onDc; dc.onopen = sendQ; if(dc.readyState === "open") sendQ(); };
-    pc.ontrack = e => { try{ if(e.receiver){ if("jitterBufferTarget" in e.receiver) e.receiver.jitterBufferTarget = 60; if("playoutDelayHint" in e.receiver) e.receiver.playoutDelayHint = 0.06; } }catch(x){} vid.srcObject = e.streams[0] || new MediaStream([e.track]); vid.play().catch(() => { vid.muted = true; vid.play().catch(()=>{}); }); box.classList.add("live"); };
+    pc.ontrack = e => { try{ if(e.receiver){ if("jitterBufferTarget" in e.receiver) e.receiver.jitterBufferTarget = 0; if("playoutDelayHint" in e.receiver) e.receiver.playoutDelayHint = 0; } }catch(x){} vid.srcObject = e.streams[0] || new MediaStream([e.track]); vid.play().catch(() => { vid.muted = true; vid.play().catch(()=>{}); }); box.classList.add("live"); };
     const fitWin = () => { if(!vid.videoWidth || w.el.classList.contains("max")) return; const area = $("dkWins"), bar = w.el.querySelector(".dkbar").offsetHeight; let ww = w.el.offsetWidth, hh = Math.round(ww * vid.videoHeight / vid.videoWidth) + bar; const mh = area.clientHeight - w.el.offsetTop - 6; if(hh > mh){ hh = mh; ww = Math.round((hh - bar) * vid.videoWidth / vid.videoHeight); } w.el.style.width = Math.max(260, ww) + "px"; w.el.style.height = Math.max(180, hh) + "px"; };
     vid.addEventListener("loadedmetadata", fitWin); let lastAR = 0; vid.addEventListener("resize", () => { const ar = vid.videoWidth / vid.videoHeight; if(Math.abs(ar - lastAR) > 0.05){ lastAR = ar; fitWin(); } });
     const lostW = rtcLostWatch(pc, () => { box.classList.remove("live"); st.textContent = "Ligação terminada. Fecha e abre o Cast para voltar a ligar."; box.querySelector(".castdiag") && (box.querySelector(".castdiag").style.display = ""); });
@@ -15799,7 +15800,7 @@ function dkCast(){
     await pc.setRemoteDescription(offer);
     const ans = await pc.createAnswer(); { const q0 = QS[qi]; ans.sdp = castTuneSdp(ans.sdp, q0.br > 0 ? Math.min(q0.br, 6000) : 4000, 1200); }
     await pc.setLocalDescription(ans);
-    await iceDone(pc);
+    await iceDone(pc, 2000);
     const r = await fetch(syncUrl(base, key, castRev(code)), {method:"POST", body:JSON.stringify(pc.localDescription)});
     if(!r.ok) st.textContent = "Não consegui responder ao PC (" + r.status + ").";
   })().catch(e => { st.textContent = "Erro: " + e.message; });
