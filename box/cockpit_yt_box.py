@@ -14,7 +14,7 @@ Usa só a biblioteca padrão do Python. Configuração em /etc/cockpit-yt.conf:
 import base64, collections, hashlib, json, os, random, re, socket, ssl, struct, sys, threading, time
 import urllib.error, urllib.parse, urllib.request
 
-VERSION = "1.14"
+VERSION = "1.15"
 CONF = os.environ.get("COCKPIT_YT_CONF", "/etc/cockpit-yt.conf")
 ALPH = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 MAXH = 480
@@ -1040,6 +1040,120 @@ def cast_route(h, path, q):
     if not v: return out(404, "Não encontrado ou expirado.")
     return out(200, v[1], "application/json")
 
+# ---------------------------------------------------------------- proxy da box (mesma API do Worker: /?k=<chave>&url=…)
+# O Cockpit no GitHub Pages é https e o browser bloqueia canais em http ("conteúdo misto"). Pela box, em
+# https://ramaro.ddns.net, o vídeo sai pela internet de casa (IP de casa, não de datacenter) e chega ao Tesla em https.
+import http.client as _hc
+UA_BROWSER = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+UA_BY_NAME = {"IOS": UA_IOS, "ANDROID_VR": UA_VR}
+
+class _NoRedir(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *a, **k): return None
+_PX_OPENER = urllib.request.build_opener(_NoRedir, urllib.request.HTTPSHandler(context=ssl.create_default_context()))
+
+def box_proxy(h, q, head=False):
+    c = read_conf(); chave = c.get("chave", "").strip()
+    def out(code, body, ctype="text/plain; charset=utf-8", extra=None):
+        b = body.encode() if isinstance(body, str) else body
+        h.send_response(code); h.send_header("Content-Type", ctype); h.send_header("Content-Length", str(len(b)))
+        h.send_header("Access-Control-Allow-Origin", "*"); h.send_header("Cache-Control", "no-store")
+        for k2, v2 in (extra or {}).items(): h.send_header(k2, v2)
+        h.end_headers()
+        if not head: h.wfile.write(b)
+    if not chave or q.get("k", "") != chave: return out(403, "Chave errada.")
+    target = q.get("url", "")
+    try: t = urllib.parse.urlsplit(target)
+    except Exception: return out(400, "URL inválido.")
+    if t.scheme not in ("http", "https") or not t.netloc: return out(400, "Só http e https.")
+    hd = {"User-Agent": UA_DL}
+    for k2 in ("Authorization", "Range", "Content-Type"):
+        if h.headers.get(k2): hd[k2] = h.headers.get(k2)
+    for k2, v2 in h.headers.items():
+        if k2.lower().startswith("x-fwd-"): hd[k2[6:]] = v2
+    ref = q.get("ref", "")
+    if re.match(r"^https?://", ref):
+        hd["Referer"] = ref
+        try: o = urllib.parse.urlsplit(ref); hd["Origin"] = "%s://%s" % (o.scheme, o.netloc)
+        except Exception: pass
+    ua = q.get("ua", "")
+    if ua == "1": hd["User-Agent"] = UA_BROWSER
+    elif ua in UA_BY_NAME: hd["User-Agent"] = UA_BY_NAME[ua]
+    body = None
+    if h.command == "POST":
+        ln = int(h.headers.get("Content-Length") or 0)
+        body = h.rfile.read(ln) if ln else b""
+    debug, hops, cur, resp = q.get("debug") == "1", [], target, None
+    for i in range(8):
+        r, err = None, None
+        for a in range(3):
+            try:
+                rq = urllib.request.Request(cur, data=body if i == 0 else None, headers=hd, method=(h.command if i == 0 and h.command in ("GET", "POST", "HEAD") else "GET"))
+                r = _PX_OPENER.open(rq, timeout=25); break
+            except urllib.error.HTTPError as e:
+                r = e; break
+            except Exception as e:
+                err = e; time.sleep(0.4 * (a + 1))
+        if r is None:
+            if debug: hops.append({"host": urllib.parse.urlsplit(cur).netloc, "error": str(err)}); break
+            return out(502, "Não consegui ligar a %s: %s" % (urllib.parse.urlsplit(cur).netloc, err))
+        code = r.getcode() if hasattr(r, "getcode") else r.code
+        loc = r.headers.get("Location")
+        if q.get("resolve") == "1" and i == 0:
+            try: r.close()
+            except Exception: pass
+            return out(200, json.dumps({"status": code, "location": urllib.parse.urljoin(cur, loc) if loc else None}), "application/json")
+        if 300 <= code < 400 and loc:
+            nx = urllib.parse.urljoin(cur, loc)
+            if debug: hops.append({"host": urllib.parse.urlsplit(cur).netloc, "status": code, "redirect": urllib.parse.urlsplit(nx).netloc, "server": r.headers.get("Server", "")})
+            try: r.close()
+            except Exception: pass
+            cur = nx; continue
+        resp = r
+        if debug:
+            try: sn = r.read(240)
+            except Exception: sn = b""
+            hops.append({"host": urllib.parse.urlsplit(cur).netloc, "status": code, "type": r.headers.get("Content-Type", ""), "server": r.headers.get("Server", ""),
+                         "snippet": "(dados de vídeo)" if re.search(rb"[\x00-\x08\x0e-\x1f]", sn) else sn.decode("utf-8", "replace")[:160]})
+        break
+    if debug: return out(200, json.dumps({"hops": hops, "via": "box"}), "application/json")
+    if resp is None: return out(508, "Demasiados redirecionamentos.")
+    code = resp.getcode() if hasattr(resp, "getcode") else resp.code
+    ct = resp.headers.get("Content-Type", "")
+    path = urllib.parse.urlsplit(cur).path
+    if code < 400 and (re.search(r"mpegurl", ct, re.I) or path.lower().endswith(".m3u8") or "/api/manifest/hls_" in path):
+        txt = resp.read().decode("utf-8", "replace"); resp.close()
+        if "#EXT-X-" in txt or txt.startswith("#EXTM3U"):
+            host = h.headers.get("Host", "")
+            selfu = "https://%s/?k=%s&%s%surl=" % (host, urllib.parse.quote(chave, safe=""), ("ref=" + urllib.parse.quote(ref, safe="") + "&") if ref else "", ("ua=" + urllib.parse.quote(ua, safe="") + "&") if ua else "")
+            if not isinstance(h.connection, ssl.SSLSocket): selfu = "http" + selfu[5:]
+            ab = lambda p_: selfu + urllib.parse.quote(urllib.parse.urljoin(cur, p_), safe="")
+            lines = []
+            for ln_ in txt.split("\n"):
+                st = ln_.strip()
+                if not st: lines.append(ln_)
+                elif st.startswith("#"): lines.append(re.sub(r'URI="([^"]+)"', lambda m: 'URI="%s"' % ab(m.group(1)), ln_))
+                else: lines.append(ab(st))
+            return out(code, "\n".join(lines), "application/vnd.apple.mpegurl")
+        return out(code, txt, ct or "text/plain")
+    h.send_response(code)
+    for k2 in ("Content-Type", "Content-Length", "Content-Range", "Accept-Ranges", "Last-Modified", "ETag"):
+        if resp.headers.get(k2): h.send_header(k2, resp.headers.get(k2))
+    if not resp.headers.get("Content-Length"): h.send_header("Connection", "close"); h.close_connection = True
+    h.send_header("Access-Control-Allow-Origin", "*")
+    h.send_header("Access-Control-Expose-Headers", "Content-Length, Content-Range, Accept-Ranges, Content-Type")
+    h.send_header("Cache-Control", "no-store")
+    h.end_headers()
+    try:
+        if not head and h.command != "HEAD":
+            while True:
+                d = resp.read(65536)
+                if not d: break
+                h.wfile.write(d)
+    except Exception: pass
+    finally:
+        try: resp.close()
+        except Exception: pass
+
 def lan_server(c):
     code = c.get("codigo", "").strip()
     _bid, TOK = keys(c.get("chave", "").strip() or c.get("proxy", "").strip().rstrip("/"))
@@ -1056,7 +1170,7 @@ def lan_server(c):
         def do_HEAD(self): self.do_GET(head=True)
         def do_OPTIONS(self):
             self.send_response(204)
-            self.send_header("Access-Control-Allow-Origin", "*"); self.send_header("Access-Control-Allow-Headers", "Range, Content-Type")
+            self.send_header("Access-Control-Allow-Origin", "*"); self.send_header("Access-Control-Allow-Headers", self.headers.get("Access-Control-Request-Headers") or "Range, Content-Type")
             self.send_header("Access-Control-Allow-Methods", "GET, HEAD, POST, OPTIONS"); self.send_header("Content-Length", "0"); self.end_headers()
         def do_GET(self, head=False):
             u = urllib.parse.urlsplit(self.path); q = dict(urllib.parse.parse_qsl(u.query))
@@ -1065,6 +1179,8 @@ def lan_server(c):
                 return _route(HResp(self), {"id": 0, "m": self.command, "p": self.path, "h": {"range": self.headers.get("Range", "")}}, TOK)
             if u.path in ("/sync", "/turn"):
                 return cast_route(self, u.path, q)
+            if u.path in ("/", "/px") and "url" in q:
+                return box_proxy(self, q, head)
             if not code or q.get("k") != code: return self._j({"ok": False, "motivo": "código errado"}, 403)
             p = u.path
             if p == "/api/conf":
