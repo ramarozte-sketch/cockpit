@@ -3673,7 +3673,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v673";
+const APP_VERSION = "v674";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -8419,9 +8419,39 @@ const stFuel = () => ({price:num(cfg.fuelPrice, 1.75), cons:num(cfg.fuelCons, 7)
 const stOff = () => ({s:num(cfg.offStart, 22), e:num(cfg.offEnd, 8)});
 const stIsOff = (h, o) => o.s > o.e ? (h >= o.s || h < o.e) : (h >= o.s && h < o.e);
 
+/* v673: custo real das cargas em casa. A SolarCharge da box regista cada sessão com a energia solar (s) e da rede (g);
+   a energia solar «custa» o que deixaste de vender (tarifa de venda), a da rede custa a tarifa de compra. */
+const SCS = {v:null, at:0, err:""};
+async function stBoxSess(){
+  if(SCS.v && Date.now() - SCS.at < 10*60e3) return SCS.v;
+  const K = solKeys(), rb = (typeof ytRelayBase === "function") ? ytRelayBase() : ""; if(!K || !rb){ SCS.err = "sem chave do proxy"; return null; }
+  try{ const r = await ytFetchT(rb + "/r/" + K.id + "/t/" + K.tok + "/scsess", 8000); if(!r.ok) throw new Error("HTTP " + r.status);
+    const a = await r.json(); if(!Array.isArray(a)) throw new Error("resposta inesperada"); SCS.v = a; SCS.at = Date.now(); SCS.err = ""; return a;
+  }catch(e){ SCS.err = e.message || String(e); return SCS.v; }
+}
+/* sessão da box que coincide no tempo com a carga da Tessie (com 20 min de folga) */
+function stMatchSess(c, sess){
+  const a = c.started_at * 1000 - 20*60e3, b = (c.ended_at || c.started_at) * 1000 + 20*60e3;
+  let best = null, ov = 0;
+  (sess || []).forEach(x => { const o = Math.min(b, x.t1) - Math.max(a, x.t0); if(o > ov && x.k > 0.05){ ov = o; best = x; } });
+  return best;
+}
+function stRealCost(charges, sess, km){
+  const ti = tarIn(), to = tarOut();
+  let sol = 0, rede = 0, semDet = 0, custoCasa = 0, custoFora = 0, foraKwh = 0, nBox = 0, foraSemPreco = 0;
+  charges.forEach(c => { const e = num(c.energy_used, num(c.energy_added, 0));
+    if(c._k === "home"){
+      const x = stMatchSess(c, sess);
+      if(x){ nBox++; const fs = Math.min(1, Math.max(0, x.s / x.k)); sol += e*fs; rede += e*(1 - fs); custoCasa += e*fs*to + e*(1 - fs)*ti; }
+      else { semDet += e; custoCasa += e*ti; }
+    } else { const cc = chargeCost(c); foraKwh += num(c.energy_added, 0); if(isFinite(cc)) custoFora += cc; else foraSemPreco++; }
+  });
+  const total = custoCasa + custoFora, poup = sol*(ti - to);
+  return {sol, rede, semDet, custoCasa, custoFora, foraKwh, total, poup, nBox, foraSemPreco, per100:km > 0 ? total/km*100 : NaN, ti, to};
+}
 async function stCharge(){
   const [from, to] = stRange();
-  const [ch, dr] = await Promise.all([stGet("charges"), stGet("drives").catch(() => ({results:[]}))]);
+  const [ch, dr, bsess] = await Promise.all([stGet("charges"), stGet("drives").catch(() => ({results:[]})), stBoxSess().catch(() => null)]);
   const charges = (ch.results || []).filter(c => num(c.energy_added, 0) > 0.05).sort((a, b) => a.started_at - b.started_at);
   if(!charges.length) return `<p class="muted">Sem carregamentos neste período.</p>`;
   const pl = stPlaces(charges), B = stBuckets(from, to), by = {}, agg = {home:{}, sc:{}, work:{}, other:{}};
@@ -8454,6 +8484,17 @@ async function stCharge(){
       ${stStat("Autonomia adicionada", stN(kmAdded, 0) + " km", "estimada a " + Math.round(eff) + " Wh/km")}
       ${stStat("Poupança vs gasolina", eur(saved), "equivalente a " + eur(gasCost) + " em gasolina")}
     </div>
+    ${(() => { const R = stRealCost(charges, bsess, km), casa = R.sol + R.rede + R.semDet;
+      if(!bsess) return `<h3 style="margin:10px 0 4px">☀ Custo real</h3><p class="small muted" style="margin:0">A SolarCharge da box não respondeu${SCS.err ? " (" + esc(SCS.err) + ")" : ""}: sem a divisão solar/rede das cargas em casa.</p>`;
+      return `<h3 style="margin:10px 0 4px">☀ Custo real <span class="small muted">· solar e rede medidos pela box de casa</span></h3>
+      <div class="stats">
+        ${stStat("Custo real total", eur(R.total), R.foraSemPreco ? R.foraSemPreco + " cargas fora sem preço" : "casa " + eur(R.custoCasa) + " · fora " + eur(R.custoFora))}
+        ${stStat("Por 100 km", isFinite(R.per100) ? eur(R.per100) : "--", km > 0 ? stN(km, 0) + " km no período" : "sem viagens no período")}
+        ${stStat("Casa: solar", stN(R.sol) + " kWh", stN(R.sol/(casa || 1)*100, 0) + " % da carga em casa · a " + eur(R.to) + "/kWh")}
+        ${stStat("Casa: rede", stN(R.rede + R.semDet) + " kWh", "a " + eur(R.ti) + "/kWh" + (R.semDet > 0.05 ? " · " + stN(R.semDet) + " kWh sem dados da box" : ""))}
+        ${stStat("Poupança do solar", eur(R.poup), "vs carregar tudo da rede")}
+        ${stStat("Fora de casa", stN(R.foraKwh) + " kWh", eur(R.custoFora))}
+      </div><p class="small muted" style="margin:4px 0 0">A energia solar conta pelo que deixaste de vender à rede (tarifa de venda); a da rede pela tarifa de compra (Definições › Energia). ${R.nBox} cargas em casa com dados da box.</p>`; })()}
     <div class="row" style="margin-top:6px"><div class="tabs" id="stMetric"><button class="tab" data-m="kwh" aria-selected="${metric === "kwh"}">Total carregado</button><button class="tab" data-m="eur" aria-selected="${metric === "eur"}">Total gasto</button></div><span class="spacer"></span><span class="small muted">${B.gran === "day" ? "por dia" : B.gran === "week" ? "por semana" : "por mês"}</span></div>
     ${stBarChart(B, rows, null, fmt, cols, "")}
     <div class="tablewrap"><table class="ctable"><thead><tr><th>Tipo de local</th><th>Sessões</th><th>Energia</th><th>% do total</th><th>Gasto</th><th>Custo médio</th><th>Tempo</th></tr></thead><tbody>${table}</tbody></table></div>
