@@ -3673,7 +3673,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v683";
+const APP_VERSION = "v684";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -8840,7 +8840,15 @@ function radioStop(){
 function playRadio(st){
   if(!st) return false;
   stopSlot(0); stopSlot(1); radioStop(); radioCur = st;
-  const a = $("radioAud"), src = (/^http:/i.test(st.url) && location.protocol==="https:") ? px(st.url) : st.url;
+  let a = $("radioAud"), src = (/^http:/i.test(st.url) && location.protocol==="https:") ? px(st.url) : st.url;
+  /* v684: depois de o visualizador ligar a rádio ao Web Audio (para ler o som e os BPM), o elemento só toca som de servidores
+     que autorizam a leitura (CORS); senão sai em silêncio — era o que acontecia ao mudar de posto. Solução: com o elemento já
+     ligado, a rádio vai sempre pela box (que autoriza) com crossOrigin; sem box, troca-se o elemento por um novo, limpo. */
+  if(a._amp || a._visAn){
+    const bx = BOXPX();
+    if(bx){ if(!String(src).startsWith(bx)) src = pxVia(bx, cfg.pkey, st.url); a.crossOrigin = "anonymous"; }
+    else { const na = document.createElement("audio"); na.id = "radioAud"; na.hidden = true; a.replaceWith(na); a = na; }
+  }
   const failed = () => { if(radioCur===st){ toast(`A ${st.name} não está a responder. Experimenta outra.`, true); radioStop(); } };
   if(st.hls && window.Hls && Hls.isSupported()){ radioHls = new Hls({maxBufferLength:20}); radioHls.loadSource(src); radioHls.attachMedia(a); radioHls.on(Hls.Events.ERROR, (e,d)=>{ if(d.fatal) failed(); }); }
   else {
@@ -20080,7 +20088,7 @@ html.half #visKar .k1{font-size:19px}
       '<div id="visWrap" hidden><canvas id="visCv"></canvas><div class="visHint" id="visHint"></div><button type="button" class="visFs" id="visFs" aria-label="Ecrã total">⛶</button><button type="button" class="visFs" id="visParty" style="right:66px" aria-label="Modo festa">🎉</button><div id="visBpm"></div><div id="visKar"><div class="k1"></div><div class="k2"></div></div><div id="visBig"><b></b><small></small></div></div>';
     box.innerHTML += '</details>';
     rp.after(box);
-    const S = {on:LS.get("visOn", true), sty:LS.get("visSty", "robo"), src:LS.get("visSrc", "radio"), an:null, ctx:null, mic:null, data:null, wave:null, raf:0, t0:performance.now(), avgB:0.2, beat:0, lastBeat:0, parts:[], stars:[], blink:0, hint:"", corsTried:new WeakSet(), corsBad:new Set(), boxTried:new Set()};
+    const S = {on:LS.get("visOn", true), sty:LS.get("visSty", "robo"), src:LS.get("visSrc", "radio"), an:null, ctx:null, mic:null, data:null, wave:null, raf:0, t0:performance.now(), avgB:0.2, beat:0, lastBeat:0, parts:[], stars:[], blink:0, hint:"", corsTried:new Set(), corsBad:new Set(), boxTried:new Set()};
     const $v = id => document.getElementById(id), cv0 = $v("visCv"), g0 = cv0.getContext("2d"), wrap = $v("visWrap");
     let cv = cv0, g = g0;   /* trocados por momentos para desenhar também no quadro do vídeo do YouTube Music */
     const paintBtns = () => { box.querySelectorAll("[data-s]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.s === S.sty))); box.querySelectorAll("[data-src]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.src === S.src))); $v("visOn").checked = !!S.on; wrap.hidden = !S.on; };
@@ -20121,7 +20129,7 @@ html.half #visKar .k1{font-size:19px}
             el.crossOrigin = "anonymous"; el.addEventListener("error", back, {once:true}); el.addEventListener("playing", ok, {once:true}); el.src = viaBox; el.play().catch(() => {});
             S.hint = ""; return null;
           }
-          if(!S.corsBad.has(u) && !S.corsTried.has(el)){ S.corsTried.add(el); const t = el.currentTime;
+          if(!S.corsBad.has(u) && !S.corsTried.has(u)){ S.corsTried.add(u); const t = el.currentTime;
             el.crossOrigin = "anonymous"; const back = () => { el.removeEventListener("error", back);
               S.corsBad.add(u); el.removeAttribute("crossorigin"); el.src = u; el.play().catch(() => {}); };
             el.addEventListener("error", back, {once:true}); el.src = u; el.play().catch(() => {}); try{ if(t) el.currentTime = t; }catch(e){} }
