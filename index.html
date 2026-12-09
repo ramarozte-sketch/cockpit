@@ -3672,7 +3672,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v667";
+const APP_VERSION = "v668";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -15626,8 +15626,30 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
 function iceDone(pc, ms = 3000){
   return new Promise(res => { if(pc.iceGatheringState === "complete") return res(); const t = setTimeout(res, ms); pc.addEventListener("icegatheringstatechange", () => { if(pc.iceGatheringState === "complete"){ clearTimeout(t); res(); } }); });
 }
+/* v668: o Cast pode combinar a ligação e passar o vídeo pela box de casa (ramaro.ddns.net: /sync, /turn e TURN em UDP 3478)
+   em vez do Worker/TURN da Cloudflare. «Automático» tenta os dois: a box primeiro, a Cloudflare de reserva. */
+const CAST_SRV = [["auto", "Automático"], ["box", "Box"], ["cloudflare", "Cloudflare"]];
+const castMode = () => { const m = LS.get("castSrv", "auto"); return CAST_SRV.some(x => x[0] === m) ? m : "auto"; };
+const castBoxBase = () => String(LS.get("ytBoxDir", "") || "https://ramaro.ddns.net").trim().replace(/\/+$/, "");
+function castBases(){
+  const m = castMode(), out = [];
+  if(m !== "cloudflare" && cfg.pkey) out.push({base:castBoxBase(), key:cfg.pkey, nome:"box"});
+  if(m !== "box" && cfg.proxy) out.push({base:cfg.proxy, key:cfg.pkey, nome:"cloudflare"});
+  return out;
+}
+async function castRtcConfig(){
+  let ice = [], modes = [];
+  await Promise.all(castBases().map(async b => {
+    try{ const ac = new AbortController(), t = setTimeout(() => ac.abort(), 5000);
+      const r = await fetch(String(b.base).replace(/\/+$/, "") + "/turn" + (b.key ? "?k=" + encodeURIComponent(b.key) : ""), {signal:ac.signal}); clearTimeout(t);
+      if(r.ok){ const j = await r.json(); if(j.iceServers) ice = ice.concat(j.iceServers); modes.push(b.nome === "box" ? "box" : (j.turn || "?")); } else modes.push(b.nome + " erro " + r.status);
+    }catch(e){ modes.push(b.nome + " sem ligação"); }
+  }));
+  rtcTurnMode = modes.join(" + ") || "none"; rtcTurnErr = "";
+  return ice.length ? {iceServers:ice} : rtcCfg;
+}
 function dkCast(){
-  if(!cfg.proxy){ toast("O Cast precisa do proxy (Definições › Proxy), com o KV SYNC.", true); return; }
+  if(!castBases().length){ toast("O Cast precisa da chave do proxy (Definições › Proxy) para usar a box ou a Cloudflare.", true); return; }
   const QS = [{n:"Auto", br:0, fps:30, sc:1}, {n:"Baixa", br:1000, fps:15, sc:2}, {n:"Média", br:2500, fps:24, sc:1.5}, {n:"Alta", br:5000, fps:30, sc:1}, {n:"Máxima", br:10000, fps:30, sc:1}];
   let qi = Math.min(QS.length - 1, Math.max(0, +LS.get("castQ", 3) || 0)), dc = null;
   const sendQ = () => { try{ if(dc && dc.readyState === "open"){ const q = QS[qi]; dc.send(JSON.stringify({br:q.br, fps:q.fps, sc:q.sc})); } }catch(e){} };
@@ -15635,9 +15657,9 @@ function dkCast(){
   let alive = true, pc = null;
   if(w.body.dataset.ready) return; w.body.dataset.ready = "1";
   const code = castId(), link = location.origin + location.pathname + "?cast=" + code;
-  w.body.innerHTML = `<div class="dkcast"><video autoplay playsinline disablepictureinpicture></video><div class="dkctl"><button data-a="apps" hidden>Apps do telemóvel</button><button data-a="snd" hidden>🔊 Som</button><button data-a="ctl" aria-pressed="false">🖐 Controlar</button><button data-a="back" hidden>◀ Voltar</button><button data-a="home" hidden>⌂ Início</button><button data-a="rec" hidden>▭ Recentes</button><button data-a="q"></button><button data-a="fit">Vista completa</button><button data-a="fs">Ecrã total</button></div><div class="dkapps" hidden><div class="hd"><input type="search" placeholder="Procurar app…" aria-label="Procurar app"><button data-a="close">Fechar</button></div><div class="dkappgrid"></div></div><div class="dkcastinfo"><div class="small muted">Código</div><div class="dkcode">${code}</div><p>No <b>PC</b> abre <b>${esc(location.origin + location.pathname)}?cast=${code}</b>, carrega em “Partilhar ecrã” e escolhe o ecrã ou a janela. Do <b>telemóvel Android</b>: instala a app <b>Cockpit Cast</b>, escreve este código e carrega em “Começar a transmitir”.</p><p class="small muted" id="castSt">À espera do telemóvel ou do PC…</p></div></div>`;
+  w.body.innerHTML = `<div class="dkcast"><video autoplay playsinline disablepictureinpicture></video><div class="dkctl"><button data-a="srv" title="Por onde passa o Cast (vale na próxima ligação)"></button><button data-a="apps" hidden>Apps do telemóvel</button><button data-a="snd" hidden>🔊 Som</button><button data-a="ctl" aria-pressed="false">🖐 Controlar</button><button data-a="back" hidden>◀ Voltar</button><button data-a="home" hidden>⌂ Início</button><button data-a="rec" hidden>▭ Recentes</button><button data-a="q"></button><button data-a="fit">Vista completa</button><button data-a="fs">Ecrã total</button></div><div class="dkapps" hidden><div class="hd"><input type="search" placeholder="Procurar app…" aria-label="Procurar app"><button data-a="close">Fechar</button></div><div class="dkappgrid"></div></div><div class="dkcastinfo"><div class="small muted">Código</div><div class="dkcode">${code}</div><p>No <b>PC</b> abre <b>${esc(location.origin + location.pathname)}?cast=${code}</b>, carrega em “Partilhar ecrã” e escolhe o ecrã ou a janela. Do <b>telemóvel Android</b>: instala a app <b>Cockpit Cast</b>, escreve este código e carrega em “Começar a transmitir”.</p><p class="small muted" id="castSt">À espera do telemóvel ou do PC…</p></div></div>`;
   const box = w.body.querySelector(".dkcast"), vid = box.querySelector("video"), st = box.querySelector("#castSt");
-  const base = cfg.proxy, key = cfg.pkey;
+  let base = cfg.proxy, key = cfg.pkey;
   const apps = new Map(), gridEl = box.querySelector(".dkappgrid"), appsEl = box.querySelector(".dkapps"), btn = a => box.querySelector('.dkctl [data-a="' + a + '"]');
   let snd = {on:true, ac:null, nt:0};
   const sndLabel = () => { btn("snd").textContent = snd.on ? "🔊 Som" : "🔇 Sem som"; };
@@ -15653,6 +15675,9 @@ function dkCast(){
     const now = snd.ac.currentTime; if(snd.nt < now + 0.02) snd.nt = now + 0.15; else if(snd.nt > now + 0.7) return;
     src.start(snd.nt); snd.nt += buf.duration;
   };
+  const srvLabel = () => { btn("srv").textContent = "Servidor: " + CAST_SRV.find(x => x[0] === castMode())[1]; };
+  srvLabel();
+  btn("srv").onclick = () => { const i = CAST_SRV.findIndex(x => x[0] === castMode()); LS.set("castSrv", CAST_SRV[(i + 1) % CAST_SRV.length][0]); srvLabel(); toast("Cast pela " + CAST_SRV.find(x => x[0] === castMode())[1] + ": vale na próxima ligação (fecha e abre o Cast). No telemóvel escolhe o mesmo na app Cockpit Cast."); };
   const qLabel = () => { btn("q").textContent = "Qualidade: " + QS[qi].n; };
   qLabel();
   btn("q").onclick = () => { qi = (qi + 1) % QS.length; LS.set("castQ", qi); qLabel(); sendQ(); toast("Qualidade: " + QS[qi].n + (QS[qi].br ? " (" + QS[qi].br / 1000 + " Mbps)" : "")); };
@@ -15720,12 +15745,14 @@ function dkCast(){
   (async () => {
     let offer = null;
     for(let i = 0; i < 300 && alive && !offer; i++){
-      try{ const r = await fetch(syncUrl(base, key, code)); if(r.ok) offer = await r.json(); else if(r.status === 501){ st.textContent = "Falta o KV SYNC no teu Worker (ver proxy-worker.js)."; return; } }catch(e){}
+      for(const b of castBases()){   /* o telemóvel pode ter combinado pela box ou pela Cloudflare: procura nos dois */
+        try{ const r = await fetch(syncUrl(b.base, b.key, code), {cache:"no-store"}); if(r.ok){ offer = await r.json(); base = b.base; key = b.key; break; } }catch(e){}
+      }
       if(!offer) await wait(2000);
     }
     if(!offer || !alive){ if(alive) st.textContent = "O código expirou. Fecha e abre o Cast outra vez."; return; }
     st.textContent = "Pedido do telemóvel recebido. A ligar…";
-    pc = new RTCPeerConnection(await rtcConfig(base, key));
+    pc = new RTCPeerConnection(await castRtcConfig());
     let dg = box.querySelector(".castdiag"); if(!dg){ dg = document.createElement("div"); dg.className = "castdiag small mono"; dg.style.cssText = "position:absolute;left:8px;right:8px;bottom:8px;z-index:5;background:#000b;color:#fff;padding:6px 8px;border-radius:8px;font-size:11px"; box.appendChild(dg); }
     rtcDiag(pc, dg);
     pc.ondatachannel = e => {

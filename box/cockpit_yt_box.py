@@ -14,7 +14,7 @@ Usa só a biblioteca padrão do Python. Configuração em /etc/cockpit-yt.conf:
 import base64, collections, hashlib, json, os, random, re, socket, ssl, struct, sys, threading, time
 import urllib.error, urllib.parse, urllib.request
 
-VERSION = "1.12"
+VERSION = "1.13"
 CONF = os.environ.get("COCKPIT_YT_CONF", "/etc/cockpit-yt.conf")
 ALPH = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 MAXH = 480
@@ -1006,6 +1006,39 @@ def recordings(c):
         except Exception: pass
     return sorted(out, key=lambda x: -x["t"])
 
+# ---------------------------------------------------------------- Cast (telemóvel → Tesla) sem a Cloudflare
+SYNC = {}   # id -> (expira, texto já cifrado na app)
+SYNC_LOCK = threading.Lock()
+
+def cast_route(h, path, q):
+    c = read_conf(); chave = c.get("chave", "").strip()
+    def out(code, body, ctype="text/plain; charset=utf-8"):
+        b = body.encode() if isinstance(body, str) else body
+        h.send_response(code); h.send_header("Content-Type", ctype); h.send_header("Content-Length", str(len(b)))
+        h.send_header("Access-Control-Allow-Origin", "*"); h.send_header("Cache-Control", "no-store"); h.end_headers()
+        if h.command != "HEAD": h.wfile.write(b)
+    if not chave or q.get("k", "") != chave: return out(403, "Chave errada.")
+    if path == "/turn":
+        import turn_box
+        dom = c.get("dominio", "").strip()
+        user, pw = turn_box.credentials(chave)
+        servers = [{"urls": ["stun:%s:3478" % dom]}, {"urls": ["turn:%s:3478?transport=udp" % dom], "username": user, "credential": pw}]
+        return out(200, json.dumps({"iceServers": servers, "turn": "box", "turnErr": ""}), "application/json")
+    sid = q.get("id", "")
+    if not re.match(r"^[A-Z2-9]{6}$", sid): return out(400, "Identificador inválido.")
+    now = time.time()
+    with SYNC_LOCK:
+        for k2 in [k2 for k2, v2 in SYNC.items() if v2[0] < now]: SYNC.pop(k2, None)
+        if h.command == "POST":
+            ln = int(h.headers.get("Content-Length") or 0)
+            body = h.rfile.read(ln) if 0 < ln <= 200000 else b""
+            if not body: return out(413, "Tamanho inválido.")
+            SYNC[sid] = (now + 600, body)
+            return out(200, "ok")
+        v = SYNC.get(sid)
+    if not v: return out(404, "Não encontrado ou expirado.")
+    return out(200, v[1], "application/json")
+
 def lan_server(c):
     code = c.get("codigo", "").strip()
     _bid, TOK = keys(c.get("chave", "").strip() or c.get("proxy", "").strip().rstrip("/"))
@@ -1029,6 +1062,8 @@ def lan_server(c):
             if u.path.startswith("/t/"):
                 # acesso direto (Cockpit web e app Cast): o token do caminho é a autorização, como no relay
                 return _route(HResp(self), {"id": 0, "m": self.command, "p": self.path, "h": {"range": self.headers.get("Range", "")}}, TOK)
+            if u.path in ("/sync", "/turn"):
+                return cast_route(self, u.path, q)
             if not code or q.get("k") != code: return self._j({"ok": False, "motivo": "código errado"}, 403)
             p = u.path
             if p == "/api/conf":
@@ -1288,6 +1323,11 @@ def start_box_disk():
     threading.Thread(target=dl_worker, args=(c,), daemon=True).start()
     threading.Thread(target=rec_worker, args=(c,), daemon=True).start()
     threading.Thread(target=lan_server, args=(c,), daemon=True).start()
+    if c.get("turn", "1") != "0" and c.get("chave", "").strip() and c.get("dominio", "").strip():
+        try:
+            import turn_box
+            turn_box.start(c["chave"].strip(), c["dominio"].strip(), log=ylog)
+        except Exception as e: ylog("turn: não arrancou: %s" % e)
 
 # ------------------------------------------------------------------ principal
 def run():

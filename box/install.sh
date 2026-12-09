@@ -18,6 +18,7 @@ VA=$(sed -n 's/^VERSION = "\(.*\)"/\1/p' "$D/cockpit_yt_box.py" 2>/dev/null)
 dl "$URL/cockpit_yt_box.py" "$D/cockpit_yt_box.py.new" && [ -s "$D/cockpit_yt_box.py.new" ] && mv "$D/cockpit_yt_box.py.new" "$D/cockpit_yt_box.py" || { echo "Não consegui descarregar o programa."; exit 1; }
 VN=$(sed -n 's/^VERSION = "\(.*\)"/\1/p' "$D/cockpit_yt_box.py")
 echo "A instalar a versão ${VN:-?}${VA:+ (estava a $VA)}"
+dl "$URL/turn_box.py" "$D/turn_box.py.new" && [ -s "$D/turn_box.py.new" ] && mv "$D/turn_box.py.new" "$D/turn_box.py" || echo "Aviso: não consegui descarregar o servidor TURN do Cast."
 dl "$URL/acme_tls.py" "$D/acme_tls.py.new" && [ -s "$D/acme_tls.py.new" ] && mv "$D/acme_tls.py.new" "$D/acme_tls.py" || { echo "Não consegui descarregar o módulo de certificados."; exit 1; }
 # pede sempre os parâmetros (na reinstalação mostra os atuais: Enter mantém-nos)
 OP=""; OK=""
