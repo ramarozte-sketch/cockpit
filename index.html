@@ -3673,7 +3673,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v675";
+const APP_VERSION = "v676";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -14578,11 +14578,60 @@ const engCfg = () => ({
   int: cfg.engInt != null && cfg.engInt !== "" ? +cfg.engInt : 60,
   src: cfg.engSrc || "tessie", idle: cfg.engIdle !== false, pops: cfg.engPops !== false
 });
+/* v676: motor por impulsos de combustão. Um ciclo completo do motor (2 voltas; 1 volta nos 2 tempos) é gerado em amostras:
+   cada cilindro dá um impulso de escape (pressão que sobe de repente e decai a oscilar), com a ordem e os intervalos reais
+   de cada arquitetura (V8 cross-plane com o «borbulhar» desigual entre bancadas, V2 a 45° irregular, boxer, 5 cilindros…)
+   e pequenas variações de combustão de ciclo para ciclo. O ciclo toca em loop a uma velocidade proporcional às rpm
+   e passa por um tubo de escape (ressonância por atraso) e pelas ressonâncias da caixa: soa a motor, não a sintetizador. */
+const ENG_FIRE = {
+  v8:  {amp:[1,.7,1,.93,.68,1,.75,.66], jit:.06, ring:110, dec:3.2, pipe:4.4, rough:.12},
+  bb:  {amp:[1,.64,1,.9,.6,1,.7,.6], jit:.08, ring:90, dec:3.8, pipe:5.2, rough:.16},
+  f8:  {jit:.02, ring:260, dec:1.6, pipe:2.6, rough:.04},
+  v12: {jit:.015, ring:320, dec:1.3, pipe:2.1, rough:.03},
+  v10: {jit:.015, ring:420, dec:1.0, pipe:1.7, rough:.03},
+  v6t: {amp:[1,.9,1,.9,1,.9], jit:.03, ring:180, dec:2.2, pipe:3.2, rough:.06},
+  bx6: {amp:[1,.82,.95,1,.8,.93], jit:.04, ring:150, dec:2.6, pipe:3.7, rough:.08},
+  c5t: {amp:[1,.88,.96,.9,.94], jit:.04, ring:170, dec:2.4, pipe:3.4, rough:.08},
+  b4:  {jit:.03, ring:200, dec:2.0, pipe:3.0, rough:.07},
+  rly: {jit:.04, ring:190, dec:2.0, pipe:2.9, rough:.1},
+  dsl: {jit:.05, ring:80, dec:4.5, pipe:4.8, rough:.1, knock:.45},
+  rot: {jit:.02, ring:240, dec:1.2, pipe:2.4, rough:.05, buzz:.5},
+  v2:  {ang:[0, 315], amp:[1,.92], jit:.07, ring:95, dec:4.0, pipe:4.2, rough:.18},
+  kart:{stroke:2, cyl:1, jit:.03, ring:380, dec:1.4, pipe:1.6, rough:.05, buzz:.7}
+};
+const ENG_R0 = 1000;   /* rpm a que o ciclo gerado corresponde (velocidade 1×) */
+function engCycleBuf(ctx, id, p){
+  const F = ENG_FIRE[id] || {}, sr = ctx.sampleRate, stroke = F.stroke || 4, cyl = F.cyl || p.cyl || 4;
+  const cycS = (stroke === 2 ? 1 : 2) * 60 / ENG_R0, len = Math.round(cycS * sr), NC = 12;   /* 12 ciclos diferentes: o loop não se nota */
+  const b = ctx.createBuffer(1, len * NC, sr), d = b.getChannelData(0);
+  const ang = F.ang || Array.from({length:cyl}, (_, i) => i * (stroke === 2 ? 360 : 720) / cyl), span = stroke === 2 ? 360 : 720;
+  const amp = F.amp || Array(cyl).fill(1), ring = F.ring || 180, dec = (F.dec || 2) / 1000, rough = F.rough || .06;
+  let seed = 7; const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  for(let c = 0; c < NC; c++){
+    const cAmp = 1 + (rnd() - .5) * rough * 2;   /* variação de combustão de ciclo para ciclo */
+    ang.forEach((a, i) => {
+      const t0 = Math.round((c + a / span) * len + (rnd() - .5) * (F.jit || .03) * len / cyl);
+      const A = amp[i % amp.length] * cAmp * (1 + (rnd() - .5) * rough), n = Math.round(dec * 9 * sr);
+      const ph = rnd() * 6.283, rf = ring * (1 + (rnd() - .5) * .08);
+      for(let k = 0; k < n; k++){
+        const t = k / sr, env = Math.exp(-t / dec), att = Math.min(1, k / (sr * .00035));
+        let v = (Math.sin(6.283 * rf * t + ph) * .55 + (rnd() * 2 - 1) * .45) * env * att;
+        v += -.35 * Math.exp(-t / (dec * 2.4)) * Math.sin(6.283 * rf * .5 * t) * att;   /* onda de retorno no escape */
+        if(F.knock) v += (rnd() * 2 - 1) * Math.exp(-t / .0006) * F.knock;            /* «claque» do diesel */
+        if(F.buzz) v += Math.sign(Math.sin(6.283 * rf * 2 * t)) * env * .25 * F.buzz;
+        const j = (t0 + k) % d.length; d[j < 0 ? j + d.length : j] += v * A;
+      }
+    });
+  }
+  let mx = 0; for(let i = 0; i < d.length; i++) mx = Math.max(mx, Math.abs(d[i])); if(mx > 0) for(let i = 0; i < d.length; i++) d[i] /= mx;
+  return b;
+}
 function engCurve(k){ const n = 1024, c = new Float32Array(n); for(let i=0;i<n;i++){ const x = i/(n/2) - 1; c[i] = (1+k)*x/(1+k*Math.abs(x)); } return c; }
 function engNoiseBuf(ctx){ const b = ctx.createBuffer(1, ctx.sampleRate*2, ctx.sampleRate), d = b.getChannelData(0); for(let i=0;i<d.length;i++) d[i] = Math.random()*2-1; return b; }
 function engDispose(){
   const n = E.nodes; if(!n) return;
   try{ n.oscs.forEach(o=>{ try{ o.stop(); }catch(e){} try{ o.disconnect(); }catch(e){} }); n.src.stop(); }catch(e){}
+  try{ if(n.cyc){ n.cyc.stop(); n.cyc.disconnect(); } }catch(e){}
   try{ (n.samples || []).forEach(x => { try{ x.src.stop(); x.src.disconnect(); x.g.disconnect(); }catch(e){} }); }catch(e){}
   try{ n.filt.disconnect(); n.bus.disconnect(); }catch(e){}
   E.nodes = null;
@@ -14602,8 +14651,20 @@ function engBuild(){
   });
   mix.connect(bus); bus.connect(E.g);
   const oscs = [], layers = [];
+  /* v676: impulsos de combustão (motores de combustão; o elétrico e os sons reais ficam como estavam) */
+  let cyc = null;
+  const pid = engCfg().prof;
+  if(!p.gearless && !p.real){
+    const F = ENG_FIRE[pid] || {};
+    cyc = ctx.createBufferSource(); cyc.buffer = engCycleBuf(ctx, pid, p); cyc.loop = true; cyc.playbackRate.value = (p.idle || 800) / ENG_R0;
+    const cg = ctx.createGain(); cg.gain.value = 1.4;
+    const pipe = ctx.createDelay(.05), fb = ctx.createGain(), pipeLp = ctx.createBiquadFilter();
+    pipe.delayTime.value = (F.pipe || 3.2) / 1000; fb.gain.value = .5; pipeLp.type = "lowpass"; pipeLp.frequency.value = 2600;
+    cyc.connect(cg); cg.connect(amp); cg.connect(pipe); pipe.connect(pipeLp); pipeLp.connect(fb); fb.connect(pipe); pipeLp.connect(amp);
+    cyc.start(0, Math.random() * cyc.buffer.duration);
+  }
   p.layers.forEach(([type, mult, gain]) => {
-    const o = ctx.createOscillator(), lg = ctx.createGain(); o.type = type; const d0 = (Math.random()-.5)*14; o.detune.value = d0; lg.gain.value = gain;
+    const o = ctx.createOscillator(), lg = ctx.createGain(); o.type = type; const d0 = (Math.random()-.5)*14; o.detune.value = d0; lg.gain.value = cyc ? gain * (mult <= 1 ? .22 : .08) : gain;   /* com impulsos, os osciladores só dão um pouco de corpo */
     o.connect(lg); lg.connect(amp); o.start(); oscs.push(o); layers.push({o, mult, d0, j:0});
   });
   const lfo = ctx.createOscillator(), lfoG = ctx.createGain(); lfo.frequency.value = 6; lfoG.gain.value = 0; lfo.connect(lfoG); lfoG.connect(amp.gain); lfo.start(); oscs.push(lfo);
@@ -14619,7 +14680,7 @@ function engBuild(){
       sr.start(0, Math.random()*Math.max(.1, l.audio.duration - .1)); return {src:sr, g, rpm:l.rpm, load:l.load};
     });
   }
-  E.nodes = {filt, bus, amp, layers, oscs, lfo, lfoG, src, bp, ng, wh, wg, samples};
+  E.nodes = {filt, bus, amp, layers, oscs, lfo, lfoG, src, bp, ng, wh, wg, samples, cyc};
 }
 function engBurst(freq, q, dur, peak, hp){
   const ctx = E.ctx; if(!ctx || !E.on) return; const t = ctx.currentTime;
@@ -14725,6 +14786,7 @@ function engTick(){
     gearTxt = v < 1.5 ? "N" : String(g+1);
   } else { rpm = 0; f = 85 + v*5.4 + E.thr*28; rf = Math.min(1, v/200); }
   const t = ctx.currentTime;
+  if(n.cyc) n.cyc.playbackRate.setTargetAtTime(Math.max(.2, Math.min(16, rpm / ENG_R0)), t, .03);
   n.layers.forEach(L => { L.o.frequency.setTargetAtTime(Math.max(20, Math.min(9000, f*L.mult)), t, .03); L.j = L.j*.92 + (Math.random()-.5)*(ev ? 1.5 : 5 + 7*(1 - rf)); L.o.detune.setTargetAtTime(L.d0 + L.j, t, .08); });
   const cut = p.cut[0] + (p.cut[1] - p.cut[0])*Math.min(1, thrE*.72 + rf*.28 + (ev ? v/260*.3 : 0));
   n.filt.frequency.setTargetAtTime(cut, t, .05);
