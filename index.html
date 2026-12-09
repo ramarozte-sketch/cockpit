@@ -1025,6 +1025,17 @@ body.layout-atv .rail{display:none}
       <style>
         #v-dash{--d-card:linear-gradient(160deg,#18284a 0%,#0c1424 100%);--d-line:#ffffff1a;--d-acc:#5cf2ff}
         #v-dash .d-head h1{background:linear-gradient(90deg,#ffffff,#5cf2ff);-webkit-background-clip:text;background-clip:text;color:transparent}
+        /* v687: fundo com fotografia do carro do som escolhido, vidro e brilho nos mostradores, conta-rotações opcional */
+        #v-dash .dg-photo{position:absolute;inset:0;background-size:cover;background-position:center 60%;opacity:0;transition:opacity .8s ease,background-image .3s;z-index:0;pointer-events:none}
+        #v-dash .dg-photo.on{opacity:.55}
+        #v-dash .dg-photo::after{content:"";position:absolute;inset:0;background:radial-gradient(ellipse at 50% 45%,#0b142600 0%,#0b1426b3 55%,#060b16f2 100%),linear-gradient(180deg,#060b16cc 0%,#060b1600 30%,#060b1600 70%,#060b16e6 100%)}
+        #v-dash .dg-credit{position:absolute;right:12px;bottom:6px;font-size:10px;color:#ffffff66;z-index:2;pointer-events:none}
+        #v-dash .d-speedcard > *:not(.dg-photo){position:relative;z-index:1}
+        #v-dash .dg-row{display:flex;gap:18px;justify-content:center;align-items:center;width:100%;flex-wrap:wrap}
+        #v-dash .dg-row > div{flex:1 1 300px;max-width:460px}
+        #v-dash #dashGauge svg,#v-dash #dashTach svg{filter:drop-shadow(0 0 18px #5cf2ff33) drop-shadow(0 10px 24px #000a)}
+        #v-dash .dg-tog{min-height:40px;border-radius:999px;padding:0 14px;background:#0f1e33cc;color:#eaffff;border:1px solid #5cf2ff55;font:inherit;font-size:14px;cursor:pointer;backdrop-filter:blur(6px)}
+        #v-dash .dg-tog[aria-pressed="true"]{background:#5cf2ff;color:#04121d;border-color:#5cf2ff;box-shadow:0 0 16px #5cf2ff88}
         #v-dash .d-speedcard{grid-column:1 / -1 !important;grid-row:auto !important;background:radial-gradient(circle at 50% 0%,#1d3d66 0%,#0b1426 65%) !important;box-shadow:0 0 0 1px #5cf2ff26,0 16px 40px #0009 !important}
         #v-dash .d-head{display:flex;align-items:baseline;gap:12px;margin-bottom:14px;flex-wrap:wrap}
         #v-dash .d-head h1{margin:0;font-size:34px;letter-spacing:-.5px}
@@ -3673,7 +3684,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v686";
+const APP_VERSION = "v687";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -9246,11 +9257,88 @@ function gHorizon(el){
 }
 /* Velocímetro do dashboard: usa os mesmos mostradores da app Motor (Moderno, Clássico, Retro, Néon, Desportivo) em modo km/h.
    O estilo muda com as setas ou deslizando; a escolha fica guardada (cfg.dashGauge). */
-const DG_ORDER = ["modern", "classic", "retro", "neon", "sport", "futuro"];
-const DG_NAMES = {modern:"Moderno", classic:"Clássico", retro:"Retro", neon:"Néon", sport:"Desportivo", futuro:"Horizontal futurista"};
+const DG_ORDER = ["supercar", "modern", "classic", "retro", "neon", "sport", "futuro"];
+const DG_NAMES = {supercar:"Supercarro", modern:"Moderno", classic:"Clássico", retro:"Retro", neon:"Néon", sport:"Desportivo", futuro:"Horizontal futurista"};
+/* v687: mostrador «Supercarro» — anéis em camadas, arco de progresso em gradiente com brilho, zona vermelha, ponteiro fino
+   com rasto, número digital grande e mudança. Usado também (com outra escala) para o conta-rotações. */
+function gSuper(el, o){
+  o = o || {}; const lo = o.min ?? GAUGE.min, hi = o.max ?? GAUGE.max, red = o.red ?? GAUGE.red, step = o.step ?? GAUGE.step, unit = o.unit || "KM/H", c1 = o.c1 || "#5cf2ff", c2 = o.c2 || "#7a5cff", lblDiv = o.lblDiv || 1;
+  const A0 = 135, SW = 270, cx = 150, cy = 150, R = 118, pt = (f, r) => { const a = (A0 + SW*f)*Math.PI/180; return [cx + r*Math.cos(a), cy + r*Math.sin(a)]; };
+  const arc = (f0, f1, r) => { const [x0, y0] = pt(f0, r), [x1, y1] = pt(f1, r); return `M${x0.toFixed(1)} ${y0.toFixed(1)} A${r} ${r} 0 ${(f1 - f0)*SW > 180 ? 1 : 0} 1 ${x1.toFixed(1)} ${y1.toFixed(1)}`; };
+  const fr = v => Math.max(0, Math.min(1, (v - lo)/(hi - lo))), uid = "s" + Math.random().toString(36).slice(2, 7);
+  let ticks = "";
+  for(let v = lo; v <= hi + 1e-6; v += step/2){ const f = fr(v), maj = Math.round((v - lo)/step*2) % 2 === 0, [a, b] = pt(f, R + 8), [c, d] = pt(f, maj ? R - 6 : R);
+    ticks += `<line x1="${a.toFixed(1)}" y1="${b.toFixed(1)}" x2="${c.toFixed(1)}" y2="${d.toFixed(1)}" stroke="${v >= red ? "#ff4d6d" : "#cfe9ff"}" stroke-opacity="${maj ? .9 : .4}" stroke-width="${maj ? 2.4 : 1.2}" stroke-linecap="round"/>`;
+    if(maj){ const [lx, ly] = pt(f, R - 22); ticks += `<text x="${lx.toFixed(1)}" y="${(ly + 4).toFixed(1)}" text-anchor="middle" font-size="13" font-weight="600" style="fill:${v >= red ? "#ff8fa3" : "#9fc3e0"};font-family:system-ui,sans-serif">${Math.round(v/lblDiv)}</text>`; } }
+  el.innerHTML = `<svg viewBox="0 0 300 300" aria-hidden="true"><defs>
+      <linearGradient id="${uid}g" gradientUnits="userSpaceOnUse" x1="40" y1="250" x2="270" y2="150"><stop offset="0" stop-color="${c1}"/><stop offset=".75" stop-color="${c2}"/><stop offset="1" stop-color="#ff4d6d"/></linearGradient>
+      <radialGradient id="${uid}bg" cx=".5" cy=".42" r=".6"><stop offset="0" stop-color="#16263f"/><stop offset=".7" stop-color="#08101d"/><stop offset="1" stop-color="#03060c"/></radialGradient>
+      <filter id="${uid}f" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="4" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>
+    <circle cx="150" cy="150" r="146" fill="url(#${uid}bg)" stroke="#ffffff1f" stroke-width="2"/>
+    <circle cx="150" cy="150" r="138" fill="none" stroke="#ffffff0d" stroke-width="10"/>
+    <path d="${arc(0, 1, R + 2)}" fill="none" stroke="#ffffff12" stroke-width="12" stroke-linecap="round"/>
+    <path d="${arc(fr(red), 1, R + 2)}" fill="none" stroke="#ff4d6d55" stroke-width="12" stroke-linecap="round"/>
+    <path class="sp" d="${arc(0, .001, R + 2)}" fill="none" stroke="url(#${uid}g)" stroke-width="12" stroke-linecap="round" filter="url(#${uid}f)"/>
+    ${ticks}
+    <g class="nd"><path d="M150 ${150 - R + 4} L153 150 L147 150 Z" fill="#ffffff" filter="url(#${uid}f)"/></g>
+    <circle cx="150" cy="150" r="54" fill="#050a14" stroke="${c1}" stroke-opacity=".35" stroke-width="2"/>
+    <text class="vv" x="150" y="${o.unit ? 158 : 160}" text-anchor="middle" font-size="${o.unit ? 34 : 46}" font-weight="700" style="fill:#ffffff;font-family:system-ui,sans-serif;font-variant-numeric:tabular-nums" filter="url(#${uid}f)">0</text>
+    <text x="150" y="180" text-anchor="middle" font-size="10" letter-spacing="3" style="fill:#8fb4e0;font-family:system-ui,sans-serif">${unit}</text>
+    <text class="gg" x="150" y="250" text-anchor="middle" font-size="30" font-weight="800" style="fill:${c1};font-family:system-ui,sans-serif" filter="url(#${uid}f)"></text></svg>`;
+  const spE = el.querySelector(".sp"), nd = el.querySelector(".nd"), vv = el.querySelector(".vv"), gg = el.querySelector(".gg");
+  const fn = (val, gear, shown) => { const f = fr(val); spE.setAttribute("d", arc(0, Math.max(.001, f), R + 2)); nd.setAttribute("transform", `rotate(${(A0 + SW*f + 90).toFixed(2)} 150 150)`);
+    vv.textContent = Math.round(shown ?? val); gg.textContent = gear || ""; vv.style.fill = val >= red ? "#ff8fa3" : "#ffffff"; };
+  if(!o.min && o.min !== 0) GAUGE.fn = fn; return fn;
+}
+/* ---- conta-rotações (opcional) ---- */
+let TACH = {fn:null, prof:"", cur:0};
+function tachRange(){ const p = (typeof ENG_PROFILES === "object" && ENG_PROFILES[engCfg().prof]) || {idle:800, red:7000};
+  const hi = Math.ceil((p.red + 1000)/1000)*1000; return {min:0, max:hi, red:p.red, step:hi > 10000 ? 2000 : 1000, unit:"RPM", lblDiv:1000, c1:"#ffb703", c2:"#ff6b35", prof:engCfg().prof, ev:!!p.gearless}; }
+function tachBuild(){ const el = $("dashTach"); if(!el) return; const r = tachRange(); TACH.prof = r.prof;
+  if(r.ev){ el.innerHTML = `<div class="small muted" style="display:grid;place-items:center;height:100%;text-align:center">⚡ O som «Futurista» é elétrico:<br>não tem rotações nem mudanças.</div>`; TACH.fn = null; return; }
+  TACH.fn = gSuper(el, r); }
+/* rotações: as do motor do som quando está ligado; senão estima-se com uma caixa automática simples */
+function tachRpm(kmh){
+  try{ if(E.on && E.prof && !E.prof.gearless) return E.rpm || 0; }catch(e){}
+  const p = ENG_PROFILES[engCfg().prof] || {}, G = p.gears || [50]; if(!p.red) return 0;
+  let g = 0; while(g < G.length - 1 && p.red*kmh/G[g] > Math.min(p.red*.6, 3200)) g++;
+  return Math.max(p.idle, p.red*Math.min(1.02, kmh/G[g]));
+}
+/* ---- fotografia do carro de cada som (Wikimedia Commons, licenças livres) ---- */
+const CAR_PHOTO = {
+  v8:"1/1f/2019_Ford_Mustang_GT_5.0_facelift.jpg|Ford Mustang GT", v6t:"e/ef/2009-2010_Nissan_GT-R_%28R35%29_coupe_01.jpg|Nissan GT-R",
+  v12:"4/48/Lamborghini_Countach_-_Flickr_-_exfordy_%282%29_%28cropped-2%29.jpg|Lamborghini Countach", b4:"7/71/2024_Honda_Civic_Type_R%2C_front_right%2C_06-15-2024.jpg|Honda Civic Type R",
+  f8:"0/04/Ferrari_458_Fort_Worth_June_2016_56_%28Ferrari%29_%28cropped-2%29.jpg|Ferrari 458", bx6:"1/12/2025_Porsche_992_Carrera_convertible_DSC_7026.jpg|Porsche 911",
+  c5t:"1/1d/Audi_A3_8Y_Sedan_IMG_5936.jpg|Audi RS 3", rot:"8/8c/1994_Mazda_RX-7_R2_in_Vintage_Red%2C_front_left_%28Lime_Rock%29.jpg|Mazda RX-7",
+  dsl:"5/59/2013_Volkswagen_Golf_SE_BlueMotion_Technology_1.4_Front.jpg|Volkswagen Golf", rly:"d/d0/2022_Subaru_WRX_Sport-Tech_in_World_Rally_Blue_Pearl%2C_Front_Left%2C_06-03-2022.jpg|Subaru WRX",
+  ev:"9/9e/Tesla_Model_S_%28Facelift_ab_04-2016%29_%28cropped%29.jpg|Tesla Model S",
+  v10:"wiki:Lamborghini_Huracán|Lamborghini Huracán", bb:"wiki:Chevrolet_Chevelle|Chevrolet Chevelle SS 454", v2:"wiki:Harley-Davidson_Sportster|Harley-Davidson", kart:"wiki:Kart_racing|Kart"
+};
+async function carPhotoUrl(id){
+  const e = CAR_PHOTO[id]; if(!e) return null; const [src, name] = e.split("|");
+  const thumb = path => { const f = path.split("/").pop(); return "https://upload.wikimedia.org/wikipedia/commons/thumb/" + path + "/1600px-" + f; };
+  if(!src.startsWith("wiki:")) return {url:thumb(src), name};
+  const ck = "carPh_" + id, c = LS.get(ck, null); if(c && c.url) return c;
+  try{ const r = await fetch("https://en.wikipedia.org/api/rest_v1/page/summary/" + encodeURIComponent(src.slice(5))), j = await r.json(), o = j.originalimage || j.thumbnail;
+    if(!o || !o.source) return null; const m = o.source.match(/\/commons\/(?:thumb\/)?([0-9a-f]\/[0-9a-f]{2}\/[^/?]+)/), out = {url:m ? thumb(m[1]) : o.source, name}; LS.set(ck, out); return out; }catch(err){ return null; }
+}
+async function dashPhotoSync(){
+  const ph = $("dgPhoto"), cr = $("dgCredit"), b = $("dgPhotoBtn"); if(!ph) return;
+  const on = cfg.dgPhoto !== false; if(b) b.setAttribute("aria-pressed", on);
+  if(!on){ ph.classList.remove("on"); if(cr) cr.textContent = ""; return; }
+  const id = engCfg().prof, info = await carPhotoUrl(id); if(engCfg().prof !== id) return;
+  if(!info){ ph.classList.remove("on"); if(cr) cr.textContent = ""; return; }
+  const img = new Image(); img.onload = () => { ph.style.backgroundImage = `url("${info.url}")`; ph.classList.add("on"); if(cr) cr.textContent = info.name + " · foto: Wikimedia Commons"; };
+  img.onerror = () => { ph.classList.remove("on"); }; img.src = info.url;
+}
+function dashTachSync(){
+  const on = !!cfg.dgTach, el = $("dashTach"), b = $("dgTachBtn"); if(!el) return;
+  if(b) b.setAttribute("aria-pressed", on); el.hidden = !on;
+  if(on && (!TACH.fn && !el.innerHTML || TACH.prof !== engCfg().prof)) tachBuild();
+}
 const DG_RANGE = {min:0, max:200, red:160, step:20, ev:false, kmh:true};
 let DG = {fn:null, st:""};
-function dashStyle(){ return DG_ORDER.includes(cfg.dashGauge) ? cfg.dashGauge : "modern"; }
+function dashStyle(){ return DG_ORDER.includes(cfg.dashGauge) ? cfg.dashGauge : "supercar"; }
 /* constrói o mostrador com a escala do dashboard sem alterar a escala da app Motor */
 /* guarda e repõe a escala global (inclusive chaves novas, como kmh) */
 function gSnap(){ return {...GAUGE}; }
@@ -9261,7 +9349,7 @@ function dashGaugeBuild(){
   Object.assign(GAUGE, DG_RANGE, {key:""});
   try{
     box.innerHTML = "";
-    if(st === "futuro") gHorizon(box); else if(st === "neon") gNeon(box); else if(st === "sport") gSport(box); else gDial(box, GAUGE_DIALS[st]);
+    if(st === "futuro") gHorizon(box); else if(st === "supercar") gSuper(box); else if(st === "neon") gNeon(box); else if(st === "sport") gSport(box); else gDial(box, GAUGE_DIALS[st]);
     DG.fn = GAUGE.fn;
   } finally { gRestore(saved); }
   DG.st = st;
@@ -9280,9 +9368,12 @@ function dashGaugeStep(d){
   dashGaugeBuild();
 }
 function dashBindGauge(){
+  $("dgTachBtn").onclick = () => { cfg.dgTach = !cfg.dgTach; saveCfg(); TACH.prof = ""; dashTachSync(); };
+  $("dgPhotoBtn").onclick = () => { cfg.dgPhoto = cfg.dgPhoto === false; saveCfg(); dashPhotoSync(); };
+  dashTachSync(); dashPhotoSync();
   $("dgPrev").onclick = () => dashGaugeStep(-1);
   $("dgNext").onclick = () => dashGaugeStep(1);
-  $("dgSndPick").onchange = e => { cfg.engProf = e.target.value; saveCfg(); try{ if(E.on){ E.gear = 0; engBuild(); } engUi(); }catch(err){ toast("Som: " + err.message, true); } dashSoundSync(); };
+  $("dgSndPick").onchange = e => { cfg.engProf = e.target.value; saveCfg(); try{ if(E.on){ E.gear = 0; engBuild(); } engUi(); }catch(err){ toast("Som: " + err.message, true); } dashSoundSync(); TACH.prof = ""; dashTachSync(); dashPhotoSync(); };
   $("dgSound").onclick = () => { try{ if(E.on) engStop(); else engStart(); }catch(e){ toast("Som: " + e.message, true); } dashSoundSync(); };
   const card = $("dashSpeedCard"); let x0 = null, y0 = null;
   card.addEventListener("pointerdown", e => { if(e.target.closest("button")) return; x0 = e.clientX; y0 = e.clientY; });
@@ -9303,8 +9394,11 @@ function dashSoundSync(){
 }
 function dashSpeedHTML(){
   return `<div class="d-card big d-speedcard" id="dashSpeedCard" style="position:relative;overflow:hidden;touch-action:pan-y;user-select:none;align-items:stretch;text-align:left">
-    <div class="row" style="width:100%;justify-content:space-between;margin-bottom:4px"><button class="btn" id="dgPrev" aria-label="Estilo anterior" style="min-width:48px">‹</button><span class="small muted" id="dgName"></span><button class="btn" id="dgNext" aria-label="Estilo seguinte" style="min-width:48px">›</button></div>
-    <div id="dashGauge" style="width:100%;max-width:460px;aspect-ratio:1/1;margin:0 auto"></div>
+    <div class="dg-photo" id="dgPhoto"></div><span class="dg-credit" id="dgCredit"></span>
+    <div class="row" style="width:100%;justify-content:space-between;margin-bottom:4px;gap:8px"><button class="btn" id="dgPrev" aria-label="Estilo anterior" style="min-width:48px">‹</button><span class="small muted" id="dgName"></span>
+      <span class="row" style="gap:8px;margin-left:auto"><button class="dg-tog" id="dgTachBtn" aria-pressed="false">⏱ Conta-rotações</button><button class="dg-tog" id="dgPhotoBtn" aria-pressed="false">🖼 Foto do carro</button></span>
+      <button class="btn" id="dgNext" aria-label="Estilo seguinte" style="min-width:48px">›</button></div>
+    <div class="dg-row"><div id="dashGauge" style="width:100%;max-width:460px;aspect-ratio:1/1;margin:0 auto"></div><div id="dashTach" hidden style="width:100%;aspect-ratio:1/1"></div></div>
     <div class="row small" style="justify-content:space-between;width:100%;margin-top:6px;gap:8px;flex-wrap:wrap"><span id="spSrc" class="small"></span><span id="spMaxL" class="small muted"></span><span class="row" style="gap:8px"><select id="dgSndPick" aria-label="Escolher o som do motor" style="min-height:42px;border-radius:999px;padding:0 12px;background:#0f1e33;color:#eaffff;border:1px solid #5cf2ff66"></select><button class="d-snd" id="dgSound" aria-pressed="false">🔇 Ligar som do motor</button></span></div>
   </div>`;
 }
@@ -9316,6 +9410,7 @@ function spFrame(){
   let gear = (car && car.drive_state && car.drive_state.shift_state) || "P";
   try{ if(E.on && E.prof && !E.prof.gearless && spCur > 1.5 && gear !== "R" && gear !== "P") gear = E.neutral ? "N" : engCfg().prof === "kart" ? "D" : String((E.gear || 0) + 1); }catch(e){}
   dashGaugeSet(spCur, gear);
+  if(cfg.dgTach && TACH.fn){ const r = tachRpm(spCur); TACH.cur += (r - TACH.cur)*.35; TACH.fn(TACH.cur, gear, Math.round(TACH.cur/10)*10); }
 }
 function dashRender(){
   const c = car || {}, cs = c.charge_state || {}, cl = c.climate_state || {}, ds = c.drive_state || {}, vs = c.vehicle_state || {};
