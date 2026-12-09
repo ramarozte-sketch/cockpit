@@ -14,7 +14,7 @@ Usa só a biblioteca padrão do Python. Configuração em /etc/cockpit-yt.conf:
 import base64, collections, hashlib, json, os, random, re, socket, ssl, struct, sys, threading, time
 import urllib.error, urllib.parse, urllib.request
 
-VERSION = "1.10"
+VERSION = "1.11"
 CONF = os.environ.get("COCKPIT_YT_CONF", "/etc/cockpit-yt.conf")
 ALPH = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 MAXH = 480
@@ -1152,6 +1152,16 @@ def lan_server(c):
                     ff = shutil.which("ffmpeg")
                     if not ff: return self._j({"ok": False, "motivo": "sem ffmpeg"}, 500)
                     ss = int(float(q.get("ss") or 0))
+                    # gravações em 1080i (entrelaçadas): muitos telemóveis/TV não as descodificam (o leitor fica sem imagem);
+                    # nesse caso a box recodifica para 480p progressivo, como no Cockpit do carro
+                    fo = ""
+                    try:
+                        fo = subprocess.run([shutil.which("ffprobe") or "ffprobe", "-v", "error", "-select_streams", "v", "-show_entries", "stream=field_order,width",
+                                             "-of", "csv=p=0", "-read_intervals", "%+3", f], capture_output=True, timeout=8).stdout.decode("utf-8", "replace")
+                    except Exception: pass
+                    if re.search(r"\b(tt|bb|tb|bt)\b", fo) and q.get("forcar") != "copia":
+                        ylog("gravação entrelaçada (%s): vai em 480p para a app" % fo.strip().replace("\n", " ")[:60])
+                        return tc_serve(HResp(self), f, "app-" + str(int(time.time())), int(q.get("h") or 480), int(q.get("fps") or 25), int(q.get("kbps") or 1500), ss)
                     cmd = [ff, "-hide_banner", "-loglevel", "error"] + (["-ss", str(ss)] if ss else []) + ["-i", f, "-sn", "-dn",
                            "-c:v", "copy", "-c:a", "aac", "-b:a", "160k", "-ac", "2", "-f", "mpegts", "pipe:1"]
                     pr = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
