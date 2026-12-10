@@ -3688,7 +3688,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v701";
+const APP_VERSION = "v702";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -23974,6 +23974,91 @@ dialog::backdrop{background:#00000080;-webkit-backdrop-filter:blur(4px);backdrop
   const scan = () => document.querySelectorAll("main button, dialog button, .top button, .ahTabs button").forEach(watch);
   if(document.readyState === "loading") document.addEventListener("DOMContentLoaded", scan); else scan();
   setInterval(scan, 2500);
+})();
+</script>
+<style>
+/* ===== v702: Media em separadores + mini-leitor «a tocar agora» ===== */
+#mTabs{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;padding:2px 2px 6px;position:sticky;top:0;z-index:30;background:linear-gradient(var(--bg) 80%,transparent)}
+#mTabs::-webkit-scrollbar{display:none}
+#mTabs button{flex:none;display:inline-flex;align-items:center;gap:8px;min-height:50px;padding:0 18px;border-radius:999px;border:1px solid var(--line);background:var(--panel-2);color:var(--fg);font:600 15px/1 inherit;cursor:pointer;transition:background .15s,border-color .15s}
+#mTabs button i.ic{width:20px;height:20px;background:currentColor;-webkit-mask-size:contain;mask-size:contain;-webkit-mask-repeat:no-repeat;mask-repeat:no-repeat;display:inline-block}
+#mTabs button[aria-selected="true"]{background:linear-gradient(135deg,var(--accent),color-mix(in srgb,var(--accent) 65%,#7a5cff));color:var(--accent-ink);border-color:transparent;box-shadow:0 4px 14px color-mix(in srgb,var(--accent) 28%,transparent)}
+#v-media.mtabs:not(.org) .mWin:not(.mOn){display:none!important}
+#v-media.mtabs .mFold{display:none!important}
+#v-media.mtabs .mpanel.mfold > :not(.mhead):not(.mBar){display:revert!important}
+#v-media.mtabs .mpanel.mfold > .mhead h2::after{display:none}
+#mMini{display:none;position:sticky;top:58px;z-index:29;align-items:center;gap:12px;padding:10px 14px;border-radius:20px;border:1px solid var(--line);background:linear-gradient(135deg,color-mix(in srgb,var(--accent) 16%,var(--panel)),var(--panel));-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);box-shadow:0 10px 26px #0000003d}
+#mMini.on{display:flex}
+#mMini .cv{width:56px;height:56px;border-radius:12px;object-fit:cover;background:#ffffff12;flex:none;display:grid;place-items:center;font-size:26px;overflow:hidden}
+#mMini .cv img{width:100%;height:100%;object-fit:cover}
+#mMini .tt{min-width:0;flex:1 1 160px}
+#mMini .tt b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:16px}
+#mMini .tt span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:13px;color:var(--muted)}
+#mMini canvas.svEq{width:120px;height:36px;flex:none}
+#mMini .cb{display:flex;gap:6px;align-items:center;flex:none}
+#mMini .cb button{width:46px;height:46px;border-radius:50%;border:1px solid var(--line);background:var(--panel-2);color:var(--fg);display:grid;place-items:center;cursor:pointer;padding:0}
+#mMini .cb button.pp{width:54px;height:54px;background:var(--fg);color:var(--bg);border:0}
+#mMini .cb i.ic{width:20px;height:20px;background:currentColor;-webkit-mask-size:contain;mask-size:contain;-webkit-mask-repeat:no-repeat;mask-repeat:no-repeat;display:block}
+#mMini input[type=range]{width:120px;height:30px;flex:none}
+#mMini .somBoxBtn{min-height:46px;border-radius:999px;padding:0 14px;border:1px solid var(--line);background:var(--panel-2);color:var(--fg);font:600 13px/1 inherit;flex:none}
+#mMini .somBoxBtn[aria-pressed="true"]{background:#1d4d33;border-color:#3cff5a}
+@media (max-width:900px){ #mMini canvas.svEq,#mMini input[type=range]{display:none} }
+</style>
+<script>
+(function(){
+  if(window.ANDROID) return;
+  try{
+    const V = document.getElementById("v-media"); if(!V) return;
+    const SECS = [["musica","Música","music"],["radio","Rádio","radio"],["youtube","YouTube","tv"],["spotify","Spotify","music"],["visual","Visual","spark"],["extras","Extras","lock"]];
+    const secOf = e => { const id = e.id || "", h = (e.querySelector("h2") || {}).textContent || "";
+      if(id === "wampPanel") return "musica"; if(id === "radioPanel") return "radio"; if(id === "spotifyPanel") return "spotify";
+      if(id === "ytPanel" || id === "mediaLinks" || /youtube|link|favorit/i.test(h)) return "youtube";
+      if(id === "visPanel" || /anima|visual/i.test(h)) return "visual"; return "extras"; };
+    const tabs = document.createElement("div"); tabs.id = "mTabs"; tabs.setAttribute("role", "tablist"); tabs.setAttribute("aria-label", "Secções da Media");
+    tabs.innerHTML = SECS.map(([k, n, ic]) => `<button type="button" role="tab" data-sec="${k}" aria-selected="false"><i class="ic ic-${ic}" aria-hidden="true"></i>${n}</button>`).join("");
+    const mini = document.createElement("div"); mini.id = "mMini";
+    mini.innerHTML = '<div class="cv"></div><div class="tt"><b></b><span></span></div><canvas class="svEq" width="120" height="36"></canvas>' +
+      '<div class="cb"><button type="button" data-a="prev" aria-label="Anterior"><i class="ic ic-prev"></i></button><button type="button" class="pp" data-a="toggle" aria-label="Tocar ou pausa"><i class="ic ic-pause"></i></button><button type="button" data-a="next" aria-label="Seguinte"><i class="ic ic-next"></i></button></div>' +
+      '<input type="range" min="0" max="100" aria-label="Volume"><button class="somBoxBtn" type="button" aria-pressed="true">🏠 Som pela box</button>';
+    const place = () => { const h1 = V.querySelector("h1"), row = h1 ? (h1.closest("#v-media > .row") || h1) : null; if(!tabs.isConnected){ if(row) row.after(tabs); else V.prepend(tabs); } if(!mini.isConnected) tabs.after(mini); };
+    let cur = LS.get("mediaSec", "musica");
+    const apply = () => {
+      place(); V.classList.add("mtabs");
+      const have = new Set();
+      [...V.children].filter(e => e.classList.contains("mWin")).forEach(e => { const k = secOf(e); e.dataset.msec = k; have.add(k); e.classList.toggle("mOn", k === cur); });
+      tabs.querySelectorAll("button").forEach(b => { b.hidden = !have.has(b.dataset.sec); b.setAttribute("aria-selected", String(b.dataset.sec === cur)); });
+      if(!have.has(cur) && have.size){ cur = [...have][0]; apply(); }
+    };
+    tabs.addEventListener("click", e => { const b = e.target.closest("button[data-sec]"); if(!b) return; cur = b.dataset.sec; LS.set("mediaSec", cur); apply(); try{ V.scrollIntoView({block:"start"}); }catch(x){} });
+    /* «Encolher tudo / Expandir tudo» deixa de fazer falta com os separadores */
+    const foldBar = () => { const b = document.getElementById("mFoldBar"); if(b) b.classList.add("mFold"); };
+    /* mini-leitor */
+    const now = () => { try{ const W = window.__wamp; if(W && W.cur && (W.playing && W.playing() || W.E && !W.E.paused())) return "amp"; }catch(e){} try{ if(typeof radioCur !== "undefined" && radioCur) return "radio"; }catch(e){} try{ const W = window.__wamp; if(W && W.cur) return "amp"; }catch(e){} return ""; };
+    const act = a => { const k = now(), W = window.__wamp, ra = document.getElementById("radioAud");
+      if(k === "amp"){ if(a === "toggle"){ if(W.E) W.E.paused() ? W.E.play() : W.E.pause(); } else { const b = document.querySelector('#wampPanel [data-w="' + a + '"]'); if(b) b.click(); } }
+      else if(k === "radio"){ if(a === "toggle") ra.paused ? ra.play().catch(() => {}) : ra.pause();
+        else { const d = a === "next" ? 1 : -1; const L = (typeof radioTab !== "undefined" && radioTab === "fav") ? radioFavs : radioList; const i = L.findIndex(x => x.id === radioCur.id); const n = L[(i + d + L.length) % L.length]; if(n) playRadio(n); } }
+      setTimeout(paint, 300); };
+    mini.querySelector(".cb").addEventListener("click", e => { const b = e.target.closest("button[data-a]"); if(b) act(b.dataset.a); });
+    const vol = mini.querySelector("input[type=range]");
+    vol.addEventListener("input", () => { const k = now(), v = +vol.value;
+      if(k === "amp"){ const w = document.getElementById("wampVol"); if(w){ w.value = v; w.dispatchEvent(new Event("input", {bubbles:true})); } }
+      else if(k === "radio"){ const ra = document.getElementById("radioAud"); if(ra) ra.volume = v / 100; LS.set("radioVolMini", v); } });
+    let lastKey = "";
+    const paint = () => {
+      const k = now(); mini.classList.toggle("on", !!k); if(!k) return;
+      let t = "", a = "", img = "", playing = false;
+      if(k === "amp"){ const W = window.__wamp, c = W.cur || {}; t = c.title || ""; a = (c.artist || "") + " · Cockpit Amp"; img = c.art || ""; playing = W.E ? !W.E.paused() : true; if(document.activeElement !== vol){ const w = document.getElementById("wampVol"); if(w) vol.value = w.value; } }
+      else { const ra = document.getElementById("radioAud"), tr = document.getElementById("rnTrack"); t = (tr && !tr.hidden && tr.textContent) || radioCur.name; a = tr && !tr.hidden && tr.textContent ? radioCur.name + " · Rádio" : "Rádio"; img = radioCur.logo || radioCur.favicon || ""; playing = ra && !ra.paused; if(document.activeElement !== vol) vol.value = Math.round((ra ? ra.volume : 1) * 100); }
+      const key = t + "|" + a + "|" + img;
+      if(key !== lastKey){ lastKey = key; mini.querySelector(".tt b").textContent = t; mini.querySelector(".tt span").textContent = a;
+        const cv = mini.querySelector(".cv"); cv.innerHTML = ""; if(img){ const im = document.createElement("img"); im.alt = ""; im.src = img; im.onerror = () => { cv.textContent = k === "amp" ? "🎵" : "📻"; }; cv.appendChild(im); } else cv.textContent = k === "amp" ? "🎵" : "📻"; }
+      const pi = mini.querySelector(".pp i"); pi.className = "ic " + (playing ? "ic-pause" : "ic-play");
+      try{ somBoxBtns(); }catch(e){}
+    };
+    const tick = () => { try{ foldBar(); apply(); paint(); }catch(e){} };
+    setTimeout(tick, 800); setInterval(tick, 1500);
+  }catch(e){ console.log("media separadores", e); }
 })();
 </script>
 </body>
