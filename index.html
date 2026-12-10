@@ -1319,7 +1319,7 @@ body.layout-atv .rail{display:none}
       <h1>Media</h1>
       <div class="banner" id="mediaLock" hidden>🔒 Vídeo por link bloqueado: o carro está em andamento. Volta quando parares em P. (YouTube, NOS TV, rádio e Spotify continuam disponíveis.)</div>
       <div class="panel" id="radioPanel">
-        <div class="row"><h2>Rádio</h2><span class="spacer"></span>
+        <div class="row"><h2>Rádio</h2><button class="btn somBoxBtn" type="button" aria-pressed="true">🏠 Som pela box</button><span class="spacer"></span>
           <div class="tabs" role="tablist" aria-label="Rádios">
             <button class="tab" data-rt="pop" aria-selected="true">Portuguesas</button>
             <button class="tab" data-rt="fav" aria-selected="false">★ Favoritas</button>
@@ -3684,7 +3684,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v689";
+const APP_VERSION = "v690";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -3713,6 +3713,18 @@ function BOXPX(){
   return String(LS.get("ytBoxDir", "") || "https://ramaro.ddns.net").trim().replace(/\/+$/, "");
 }
 const needsBox = u => /^http:/i.test(String(u || "")) && !!BOXPX();
+/* v690: interruptor «Som pela box» (rádio e YouTube Music): ligado, o som vem pela box e pode ser lido (espectro, efeitos, BPM) */
+const somBoxOn = () => LS.get("somBox", "1") !== "0";
+function somBox(){ return somBoxOn() ? BOXPX() : ""; }
+function somBoxBtns(){ document.querySelectorAll(".somBoxBtn").forEach(b => { const on = somBoxOn(); b.setAttribute("aria-pressed", String(on)); b.textContent = on ? "🏠 Som pela box" : "📡 Som direto"; b.title = on ? "O som vem pela box de casa (lê o som: espectro, efeitos, BPM). Toca para ligar direto." : "O som vem direto (sem box: o som não pode ser lido). Toca para passar pela box."; }); }
+function somBoxToggle(){
+  LS.set("somBox", somBoxOn() ? "0" : "1"); somBoxBtns();
+  toast(somBoxOn() ? "Rádio e YouTube Music passam pela box (som legível)." : "Rádio e YouTube Music tocam direto, sem a box.");
+  try{ if(typeof radioCur !== "undefined" && radioCur && !$("radioAud").paused) playRadio(radioCur); }catch(e){}
+  try{ const W = window.__wamp; if(W && W.replayYt) W.replayYt(); }catch(e){}
+}
+document.addEventListener("click", e => { const b = e.target.closest && e.target.closest(".somBoxBtn"); if(b){ e.preventDefault(); somBoxToggle(); } });
+document.addEventListener("DOMContentLoaded", () => setTimeout(somBoxBtns, 0));
 function px(url, ref, ua){
   if(!url) return url;
   if(needsBox(url)) return pxVia(BOXPX(), cfg.pkey, url, ref, ua);
@@ -8858,7 +8870,7 @@ function playRadio(st){
      que autorizam a leitura (CORS); senão sai em silêncio — era o que acontecia ao mudar de posto. Solução: com o elemento já
      ligado, a rádio vai sempre pela box (que autoriza) com crossOrigin; sem box, troca-se o elemento por um novo, limpo. */
   if(a._amp || a._visAn){
-    const bx = BOXPX();
+    const bx = somBox();
     if(bx){ if(!String(src).startsWith(bx)) src = pxVia(bx, cfg.pkey, st.url); a.crossOrigin = "anonymous"; }
     else { const na = document.createElement("audio"); na.id = "radioAud"; na.hidden = true; a.replaceWith(na); a = na; }
   }
@@ -20268,7 +20280,7 @@ html.half #visKar .k1{font-size:19px}
           const u = el.currentSrc || el.src;
           /* v677: com a box de casa, a rádio passa por ela (a box autoriza a leitura do som): o analisador lê a música a sério
              e os BPM deixam de ser simulados. Se a box falhar, volta à ligação direta da rádio. */
-          const bx = BOXPX();
+          const bx = somBox();
           if(bx && !u.startsWith(bx) && !S.boxTried.has(u)){
             S.boxTried.add(u); const orig = u, viaBox = pxVia(bx, cfg.pkey, u), oe = el.onerror; el.onerror = null;   /* durante a troca, um erro não pára a rádio */
             const ok = () => { el.removeEventListener("error", back); el.onerror = oe; try{ window.__dbgEv && window.__dbgEv(0, "avatar: rádio pela box (som lido a sério)", {}); }catch(e){} };
@@ -20665,6 +20677,8 @@ html.half #visKar .k1{font-size:19px}
 #wampPanel{background:linear-gradient(#3a3d4a,#23252e);border:2px solid #555a6b;border-radius:14px;padding:12px;color:#dfe3ea;box-shadow:inset 0 1px 0 #ffffff22}
 #wampPanel .wTitle{display:flex;align-items:center;gap:10px;font:800 13px/1 system-ui,sans-serif;letter-spacing:.25em;color:#c9cfdb;background:repeating-linear-gradient(90deg,#d8a93a 0 2px,#0000 2px 5px);background-clip:text;-webkit-background-clip:text}
 #wampPanel .wTitle b{color:#f0c35a;-webkit-text-fill-color:#f0c35a;letter-spacing:.25em}
+#wampPanel .somBoxBtn{font:700 13px/1 system-ui,sans-serif;letter-spacing:0;-webkit-text-fill-color:#e8edf5;color:#e8edf5;background:#2a3140;border:1px solid #4a5468;border-radius:10px;padding:8px 12px;min-height:38px}
+#wampPanel .somBoxBtn[aria-pressed="true"]{background:#1d4d33;border-color:#3cff5a}
 #wampPanel .wMain{display:grid;grid-template-columns:auto 1fr;gap:10px;margin-top:10px}
 #wampLcd{background:#000;border:2px inset #444;border-radius:6px;padding:8px 10px;min-width:150px;font-family:"Courier New",monospace;color:#3cff5a;text-shadow:0 0 6px #3cff5a88}
 #wampTime{font:700 34px/1 "Courier New",monospace;letter-spacing:2px}
@@ -20705,7 +20719,7 @@ select option,select optgroup{background:#fff;color:#111}
   try{
     const rp = document.getElementById("radioPanel"); if(!rp) return;
     const P = document.createElement("div"); P.className = "panel"; P.id = "wampPanel";
-    P.innerHTML = '<div class="wTitle"><b>COCKPIT AMP</b><span style="flex:1;height:8px"></span><span id="wampSrcTag" class="small">Audius · iTunes · YouTube Music</span></div>' +
+    P.innerHTML = '<div class="wTitle"><b>COCKPIT AMP</b><span style="flex:1;height:8px"></span><span id="wampSrcTag" class="small">Audius · iTunes · YouTube Music</span><button class="somBoxBtn" type="button" aria-pressed="true" style="margin-left:8px">🏠 Som pela box</button></div>' +
       '<div class="wMain"><div id="wampLcd"><div id="wampTime">00:00</div><div id="wampKbps">— parado —</div><canvas id="wampSpec" width="150" height="38"></canvas><div id="wampYtBox" hidden><div id="wampYt"></div><canvas id="wampYtCv" hidden></canvas></div></div>' +
       '<div id="wampInfo"><div id="wampMarq"><span>*** Procura um artista ou uma música em baixo ***</span></div><input type="range" id="wampSeek" min="0" max="1000" value="0" aria-label="Posição"></div></div>' +
       '<div class="wCtl"><button data-w="prev" aria-label="Anterior">⏮</button><button data-w="play" aria-label="Tocar ou pausa">⏯</button><button data-w="stop" aria-label="Parar">⏹</button><button data-w="next" aria-label="Seguinte">⏭</button>' +
@@ -20773,7 +20787,7 @@ select option,select optgroup{background:#fff;color:#111}
        Sem box (ou se falhar) toca no leitor do YouTube como antes. */
     const ytBoxAudio = async id => {
       try{
-        if(typeof ytPhoneBase !== "function" || LS.get("wampYtBox", "1") === "0") return null;
+        if(typeof ytPhoneBase !== "function" || (typeof somBoxOn === "function" && !somBoxOn())) return null;
         const b = await ytPhoneBase(); if(!b || !YTP.box) return null;
         const K = ytPhoneKeys(); const r = await ytFetchT(b + "/t/" + K.tok + "/yt?id=" + encodeURIComponent(id) + "&h=144", 30000); const j = await r.json();
         const m = j && j.ok && !j.live ? /\/yh\/([a-z0-9]+)\//.exec(j.hls || j.mp4 || "") : null;
@@ -20796,6 +20810,10 @@ select option,select optgroup{background:#fff;color:#111}
     /* --- tocar --- */
     const tapAn = () => {   /* espectro: só se o servidor deixar ler o som (CORS); senão toca na mesma, sem espectro */
       if(W.an || !a.crossOrigin) return;
+      /* v690: o Amplificador geral liga primeiro os elementos com crossOrigin (som legível); criar outra fonte falhava e o espectro ficava
+         «a música do Amp não deixa ler o som». Nesse caso o analisador pendura-se no ganho do Amplificador, como na rádio. */
+      if(a._amp && a._amp.g){ try{ const c = a._amp.g.context; W.ctx = c; W.an = c.createAnalyser(); W.an.fftSize = 1024; W.an.smoothingTimeConstant = 0.78; a._amp.g.connect(W.an); }catch(e){} return; }
+      a._noAmp = true;
       try{ const AC = window.AudioContext || window.webkitAudioContext; W.ctx = W.ctx || new AC(); const s = W.ctx.createMediaElementSource(a); W.an = W.ctx.createAnalyser(); W.an.fftSize = 1024; W.an.smoothingTimeConstant = 0.78; s.connect(W.an); W.an.connect(W.ctx.destination); a._noAmp = true; }catch(e){}
     };
     const play = i => {
@@ -20844,6 +20862,7 @@ select option,select optgroup{background:#fff;color:#111}
     try{ const _pr = window.playRadio; if(typeof _pr === "function") window.playRadio = function(){ try{ a.pause(); ytP && ytP.pauseVideo && ytP.pauseVideo(); }catch(e){} return _pr.apply(this, arguments); }; }catch(e){}
     W.playing = () => isYt() ? ytState === 1 : (!a.paused && !a.ended && a.currentTime > 0);
     W.audio = a;
+    W.replayYt = () => { const t = W.cur; if(!t || !t.yt || W.i < 0) return; t.boxUrl = undefined; t.viaBox = false; play(W.i); };   /* v690: interruptor «Som pela box» */
 
     /* --- mini espectro no visor --- */
     const sc = $w("wampSpec"), sg = sc.getContext("2d"); let fd = null;
