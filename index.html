@@ -3689,7 +3689,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v713";
+const APP_VERSION = "v714";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -9305,8 +9305,50 @@ function gHorizon(el){
 }
 /* Velocímetro do dashboard: usa os mesmos mostradores da app Motor (Moderno, Clássico, Retro, Néon, Desportivo) em modo km/h.
    O estilo muda com as setas ou deslizando; a escolha fica guardada (cfg.dashGauge). */
-const DG_ORDER = ["supercar", "modern", "classic", "retro", "neon", "sport", "futuro"];
-const DG_NAMES = {supercar:"Supercarro", modern:"Moderno", classic:"Clássico", retro:"Retro", neon:"Néon", sport:"Desportivo", futuro:"Horizontal futurista"};
+const DG_ORDER = ["supercar", "toro", "modern", "classic", "retro", "neon", "sport", "futuro"];
+const DG_NAMES = {supercar:"Supercarro", toro:"Toro (estilo Lamborghini)", modern:"Moderno", classic:"Clássico", retro:"Retro", neon:"Néon", sport:"Desportivo", futuro:"Horizontal futurista"};
+/* v714: mostrador «Toro», desenhado à medida ao estilo dos painéis digitais dos superdesportivos italianos de motor central:
+   moldura hexagonal angulosa, arco de segmentos trapezoidais em amarelo que passam a vermelho na zona alta, mudança enorme
+   num hexágono ao centro, valor digital numa caixa trapezoidal, linhas em «Y» e modo de condução. Sem logótipos nem marcas. */
+function gToro(el, o){
+  o = o || {}; const lo = o.min ?? GAUGE.min, hi = o.max ?? GAUGE.max, red = o.red ?? GAUGE.red, step = o.step ?? GAUGE.step, unit = o.unit || "KM/H", lblDiv = o.lblDiv || 1;
+  const Y = "#ffc400", RD = "#ff3b1f", A0 = 140, SW = 260, cx = 150, cy = 152, N = 46, r1 = 102, r2 = 127;
+  const pt = (f, r) => { const a = (A0 + SW*f)*Math.PI/180; return [cx + r*Math.cos(a), cy + r*Math.sin(a)]; };
+  const fr = v => Math.max(0, Math.min(1, (v - lo)/(hi - lo))), fRed = fr(red), uid = "t" + Math.random().toString(36).slice(2, 7);
+  const hex = (r, x, y, rot) => { let q = ""; for(let i = 0; i < 6; i++){ const a = (60*i + (rot || 0))*Math.PI/180; q += (x + r*Math.cos(a)).toFixed(1) + "," + (y + r*Math.sin(a)).toFixed(1) + " "; } return q; };
+  let segs = "";
+  for(let i = 0; i < N; i++){ const f0 = i/N + .004, f1 = (i + 1)/N - .004, fm = (i + .5)/N, w = fm > fRed ? 1.12 : 1;   /* na zona vermelha os segmentos crescem para fora */
+    const [a, b] = pt(f0, r1), [c, d] = pt(f1, r1), [e, g] = pt(f1, r2 + (w - 1)*45), [h, k] = pt(f0, r2 + (w - 1)*45);
+    segs += `<polygon class="tg" data-f="${fm.toFixed(4)}" points="${a.toFixed(1)},${b.toFixed(1)} ${c.toFixed(1)},${d.toFixed(1)} ${e.toFixed(1)},${g.toFixed(1)} ${h.toFixed(1)},${k.toFixed(1)}" fill="#26262b"/>`; }
+  let lbl = "";
+  for(let v = lo; v <= hi + 1e-6; v += step){ const f = fr(v), [x, y] = pt(f, 88), [t1, t2] = pt(f, r1 - 3), [t3, t4] = pt(f, r1 - 9);
+    lbl += `<line x1="${t1.toFixed(1)}" y1="${t2.toFixed(1)}" x2="${t3.toFixed(1)}" y2="${t4.toFixed(1)}" stroke="${v >= red ? RD : "#d8d8dc"}" stroke-width="2"/>`;
+    lbl += `<text x="${x.toFixed(1)}" y="${(y + 4).toFixed(1)}" text-anchor="middle" font-size="12" font-weight="700" font-style="italic" style="fill:${v >= red ? RD : "#e8e8ec"};font-family:'Arial Narrow',Rajdhani,system-ui,sans-serif">${Math.round(v/lblDiv)}</text>`; }
+  el.innerHTML = `<svg viewBox="0 0 300 300" aria-hidden="true"><defs>
+      <linearGradient id="${uid}bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1b1b1f"/><stop offset=".55" stop-color="#0c0c0e"/><stop offset="1" stop-color="#050506"/></linearGradient>
+      <linearGradient id="${uid}fr" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4a4a52"/><stop offset=".5" stop-color="#1a1a1e"/><stop offset="1" stop-color="#3a3a40"/></linearGradient>
+      <filter id="${uid}gl" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="3" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>
+    <polygon points="${hex(148, 150, 150, 30)}" fill="url(#${uid}bg)" stroke="url(#${uid}fr)" stroke-width="4"/>
+    <polygon points="${hex(139, 150, 150, 30)}" fill="none" stroke="#ffffff10" stroke-width="1.5"/>
+    <path d="M22 112 L22 188 M278 112 L278 188" stroke="${Y}" stroke-width="3" stroke-linecap="square" opacity=".85"/>
+    <path d="M150 262 L150 286 M150 262 L128 248 M150 262 L172 248" stroke="#ffffff30" stroke-width="2" fill="none"/>
+    ${segs}${lbl}
+    <text class="md" x="150" y="84" text-anchor="middle" font-size="8.5" font-weight="800" letter-spacing="4" style="fill:${Y};font-family:'Arial Narrow',system-ui,sans-serif">◀ STRADA ▶</text>
+    <polygon class="hx" points="${hex(50, 150, 140, 30)}" fill="#060607" stroke="${Y}" stroke-width="2.5"/>
+    <polygon points="${hex(43, 150, 140, 30)}" fill="none" stroke="#ffffff14" stroke-width="1"/>
+    <text class="gg" x="150" y="163" text-anchor="middle" font-size="64" font-weight="800" font-style="italic" style="fill:#ffffff;font-family:'Arial Narrow',system-ui,sans-serif" filter="url(#${uid}gl)">P</text>
+    <polygon points="98,198 202,198 192,234 108,234" fill="#0a0a0c" stroke="#ffffff26" stroke-width="1.5"/>
+    <text class="vv" x="150" y="226" text-anchor="middle" font-size="30" font-weight="800" style="fill:#ffffff;font-family:'Arial Narrow',system-ui,sans-serif;font-variant-numeric:tabular-nums">0</text>
+    <text x="150" y="249" text-anchor="middle" font-size="9" font-weight="700" letter-spacing="3" style="fill:#9a9aa2;font-family:system-ui,sans-serif">${unit}</text></svg>`;
+  const segEls = [...el.querySelectorAll(".tg")].map(n => ({n, f:+n.dataset.f})), vv = el.querySelector(".vv"), gg = el.querySelector(".gg"), hx = el.querySelector(".hx"), md = el.querySelector(".md");
+  let lastN = -2;
+  const fn = (val, gear, shown) => { const f = fr(val); let n = -1; segEls.forEach((s, i) => { if(s.f <= f + .5/N) n = i; });
+    if(n !== lastN){ lastN = n; segEls.forEach((s, i) => { const on = i <= n, hot = s.f > fRed; s.n.setAttribute("fill", on ? (hot ? RD : Y) : (hot ? "#3a1512" : "#26262b")); s.n.setAttribute("filter", on && i >= n - 1 ? `url(#${uid}gl)` : ""); }); }
+    vv.textContent = Math.round(shown ?? val); gg.textContent = gear || "";
+    const shift = f >= fRed; hx.setAttribute("stroke", shift ? (Date.now() % 300 < 150 ? RD : "#ffffff") : Y);   /* luz de passagem de caixa a piscar */
+    md.textContent = shift ? "◀ CORSA ▶" : f > .55 ? "◀ SPORT ▶" : "◀ STRADA ▶"; md.style.fill = shift ? RD : f > .55 ? "#ff8a00" : Y; };
+  if(!o.min && o.min !== 0) GAUGE.fn = fn; return fn;
+}
 /* v687: mostrador «Supercarro» — anéis em camadas, arco de progresso em gradiente com brilho, zona vermelha, ponteiro fino
    com rasto, número digital grande e mudança. Usado também (com outra escala) para o conta-rotações. */
 function gSuper(el, o){
@@ -9348,6 +9390,7 @@ function tachBuild(){ const el = $("dashTach"); if(!el) return; const r = tachRa
   if(r.ev){ el.innerHTML = `<div class="small muted" style="display:grid;place-items:center;height:100%;text-align:center">⚡ O som «Futurista» é elétrico:<br>não tem rotações nem mudanças.</div>`; TACH.fn = null; return; }
   el.style.aspectRatio = st === "futuro" ? "3 / 1" : "1 / 1";
   if(st === "supercar"){ TACH.range = null; TACH.fn = gSuper(el, r); return; }
+  if(st === "toro"){ TACH.range = null; TACH.fn = gToro(el, r); return; }
   const saved = gSnap(); TACH.range = {min:0, max:Math.ceil((r.red + 300)/1000)*1000, red:r.red - 500, step:1000, ev:false, kmh:false, key:""};
   Object.assign(GAUGE, TACH.range);
   try{ el.innerHTML = ""; GAUGE.fn = null;
@@ -9372,7 +9415,7 @@ const CAR_PHOTO = {
   c5t:"1/1d/Audi_A3_8Y_Sedan_IMG_5936.jpg|Audi RS 3", rot:"8/8c/1994_Mazda_RX-7_R2_in_Vintage_Red%2C_front_left_%28Lime_Rock%29.jpg|Mazda RX-7",
   dsl:"5/59/2013_Volkswagen_Golf_SE_BlueMotion_Technology_1.4_Front.jpg|Volkswagen Golf", rly:"d/d0/2022_Subaru_WRX_Sport-Tech_in_World_Rally_Blue_Pearl%2C_Front_Left%2C_06-03-2022.jpg|Subaru WRX",
   ev:"9/9e/Tesla_Model_S_%28Facelift_ab_04-2016%29_%28cropped%29.jpg|Tesla Model S",
-  v10:"wiki:Lamborghini_Huracán|Lamborghini Huracán", bb:"wiki:Chevrolet_Chevelle|Chevrolet Chevelle SS 454", v2:"wiki:Harley-Davidson_Sportster|Harley-Davidson", kart:"wiki:Kart_racing|Kart"
+  v10:"wiki:Lamborghini_Huracán|Lamborghini Huracán", lambo:"wiki:Lamborghini_Aventador|Lamborghini Aventador", bb:"wiki:Chevrolet_Chevelle|Chevrolet Chevelle SS 454", v2:"wiki:Harley-Davidson_Sportster|Harley-Davidson", kart:"wiki:Kart_racing|Kart"
 };
 async function carPhotoUrl(id){
   const e = CAR_PHOTO[id]; if(!e) return null; const [src, name] = e.split("|");
@@ -9416,7 +9459,7 @@ function dashGaugeBuild(){
   Object.assign(GAUGE, DG_RANGE, {key:""});
   try{
     box.innerHTML = "";
-    if(st === "futuro") gHorizon(box); else if(st === "supercar") gSuper(box); else if(st === "neon") gNeon(box); else if(st === "sport") gSport(box); else gDial(box, GAUGE_DIALS[st]);
+    if(st === "futuro") gHorizon(box); else if(st === "supercar") gSuper(box); else if(st === "toro") gToro(box); else if(st === "neon") gNeon(box); else if(st === "sport") gSport(box); else gDial(box, GAUGE_DIALS[st]);
     DG.fn = GAUGE.fn;
   } finally { gRestore(saved); }
   DG.st = st;
@@ -14851,6 +14894,7 @@ const ENG_PROFILES = {
   rly: {name:"Rali turbo", ico:"🌲", cyl:4, idle:1100, red:7800, gears:[38,64,92,124,160,200], layers:[["sawtooth",1,.5],["square",1,.2],["sawtooth",2,.25]], cut:[800,7000], drive:2.6, noise:.6, pop:1.5, lump:.1, turbo:1},
   bb:  {name:"Big block 454", ico:"💪", cyl:8, idle:600, red:5600, gears:[44,74,106,142,182,228], layers:[["sawtooth",1,.5],["square",.5,.45],["sawtooth",2,.18]], cut:[350,3800], drive:3.2, noise:.5, pop:1.3, lump:.8, turbo:0},
   v2:  {name:"Moto bicilíndrica", ico:"🏍️", cyl:2, idle:1000, red:8000, gears:[50,80,110,142,175,210], layers:[["sawtooth",1,.5],["square",1,.2],["sawtooth",2,.25]], cut:[400,5500], drive:2.4, noise:.45, pop:.8, lump:.7, turbo:0},
+  lambo:{name:"Lamborghini V12", ico:"🐂", cyl:12, idle:1000, red:8700, gears:[72,112,152,194,238,286,350], layers:[["sawtooth",1,.42],["square",.5,.16],["sawtooth",2,.3],["triangle",3,.14],["sawtooth",4,.08],["sine",6,.05]], cut:[1000,11000], drive:1.6, noise:.3, pop:1.5, lump:0, turbo:0},
   kart:{name:"Kart 2 tempos", ico:"🛞", cyl:2, idle:2500, red:11000, gears:[60,95,130,170,210], layers:[["sawtooth",1,.5],["square",2,.2],["sawtooth",3,.12]], cut:[1200,7500], drive:2, noise:.7, pop:.3, lump:0, turbo:0}
 };
 const E = {on:false, ctx:null, g:null, prof:null, vT:0, v:0, acc:0, pw:null, thr:0, thrHi:0, pwMax:80, gear:0, shiftUntil:0, rpm:800, last:0, lastTs:null, lastV:0, lastSampleAt:0, polling:false, timer:0, pollT:0, gpsId:null, gpsLast:null, popUntil:0, sim:{v:0, pedal:0}, srcNow:"sim", nodes:null};
@@ -14880,6 +14924,7 @@ const ENG_FIRE = {
   dsl: {jit:.05, ring:80, dec:4.5, pipe:4.8, rough:.1, knock:.45},
   rot: {jit:.02, ring:240, dec:1.2, pipe:2.4, rough:.05, buzz:.5},
   v2:  {ang:[0, 315], amp:[1,.92], jit:.07, ring:95, dec:4.0, pipe:4.2, rough:.18},
+  lambo:{jit:.012, ring:380, dec:1.15, pipe:1.9, rough:.035},   /* v714: V12 de aspiração natural: disparo regular e agudo, escape curto e áspero */
   kart:{stroke:2, cyl:1, jit:.03, ring:380, dec:1.4, pipe:1.6, rough:.05, buzz:.7}
 };
 const ENG_R0 = 1000;   /* rpm a que o ciclo gerado corresponde (velocidade 1×) */
@@ -15072,7 +15117,7 @@ function engTick(){
     const TR = ({v8:{t:"man", up:2900, cl:1250}, bb:{t:"man", up:2500, cl:1050}, b4:{t:"man", up:3600, cl:1500}, dsl:{t:"man", up:2200, cl:1000},
       rot:{t:"man", up:4500, cl:2100}, v6t:{t:"auto", up:2500, dn:1250}, v12:{t:"auto", up:3100, dn:1350},
       f8:{t:"dct", up:4600, dn:2700}, v10:{t:"dct", up:7600, dn:5200}, bx6:{t:"dct", up:3600, dn:1900}, c5t:{t:"dct", up:3300, dn:1650},
-      rly:{t:"dct", up:4800, dn:3000}, v2:{t:"dct", up:4800, dn:2800}, kart:{t:"dir"}})[engCfg().prof] || {t:"auto", up:3000, dn:1300};
+      rly:{t:"dct", up:4800, dn:3000}, lambo:{t:"dct", up:5600, dn:3800}, v2:{t:"dct", up:4800, dn:2800}, kart:{t:"dir"}})[engCfg().prof] || {t:"auto", up:3000, dn:1300};
     const G = TR.t === "dir" ? [G0kart(p)] : p.gears; let g = Math.min(E.gear, G.length-1);
     /* rotações proporcionais à velocidade em cada mudança (como na realidade), com o ralenti como mínimo (embraiagem a patinar) */
     const rpmAt = (gg, vv) => Math.max(p.idle, p.red*Math.min(1.02, vv/G[gg])), th = Math.min(1, E.thr);
@@ -15695,7 +15740,7 @@ const ENG_ART = (() => {
     ev:["ev","Elétrico futurista de linhas fluidas","#5ac8fa"], f8:["super","Supercarro de motor central","#ff3b3b"],
     v10:["f1","Monolugar de corrida (V10)","#f5f5f5"], bx6:["boxer","Desportivo de motor boxer","#f6c945"],
     rot:["boxer","Coupé desportivo de motor rotativo","#ff6bd6"], dsl:["estate","Carrinha diesel","#9aa7b4"],
-    rly:["rally","Carro de rali turbo","#ffd166"], v2:["bike","Moto bicilíndrica","#ff9f43"], kart:["kart","Kart de 2 tempos","#2ee6a6"]
+    rly:["rally","Carro de rali turbo","#ffd166"], lambo:["super","Superdesportivo italiano de motor central (V12)","#ffc400"], v2:["bike","Moto bicilíndrica","#ff9f43"], kart:["kart","Kart de 2 tempos","#2ee6a6"]
   };
   return {A, M};
 })();
@@ -15705,7 +15750,7 @@ const ENG_PHOTO_Q = {
   v8:["Ford Mustang Mach 1","mustang"], bb:["Chevrolet Chevelle SS","chevelle"], v6t:["Nissan GT-R R35","gt-r"], v12:["Ferrari 365 GTB/4 Daytona","daytona"],
   b4:["Honda Civic Type R","civic"], c5t:["Audi RS3","rs3"], ev:["Tesla Model S Plaid","tesla"], f8:["Ferrari F8 Tributo","f8"],
   v10:["Lamborghini Huracan","huracan"], bx6:["Porsche 911 GT3","911"], rot:["Mazda RX-7 FD","rx-7"], dsl:["Volkswagen Golf TDI","golf"],
-  rly:["Subaru Impreza WRX STI rally","subaru"], v2:["Ducati Monster motorcycle","ducati"], kart:["racing kart go-kart","kart"]
+  rly:["Subaru Impreza WRX STI rally","subaru"], lambo:["Lamborghini Aventador","aventador"], v2:["Ducati Monster motorcycle","ducati"], kart:["racing kart go-kart","kart"]
 };
 const engPhotos = LS.get("engPhotos", {});
 async function engPhotoList(id){
