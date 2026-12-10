@@ -3687,7 +3687,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v693";
+const APP_VERSION = "v694";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -9934,7 +9934,8 @@ const SV_INFO = [
   {k:"hora", n:"Hora grande"}, {k:"data", n:"Data"}, {k:"bat", n:"Bateria (%)"}, {k:"aut", n:"Autonomia (km)"},
   {k:"carr", n:"Estado de carga"}, {k:"pot", n:"Potência de carga (kW)"}, {k:"fim", n:"Tempo até carga completa"},
   {k:"vel", n:"Velocidade (km/h)"}, {k:"est", n:"Estado (P/R/N/D)"}, {k:"tint", n:"Temperatura interior"},
-  {k:"text", n:"Temperatura exterior"}, {k:"lock", n:"Trancado"}, {k:"odo", n:"Odómetro (km)"}, {k:"pneu", n:"Pressão dos pneus (bar)"}
+  {k:"text", n:"Temperatura exterior"}, {k:"lock", n:"Trancado"}, {k:"odo", n:"Odómetro (km)"}, {k:"pneu", n:"Pressão dos pneus (bar)"},
+  {k:"sol", n:"Solar da casa agora"}, {k:"mus", n:"Música a tocar"}
 ];
 const SV_DEF = {mode:"model", model:"y22", color:"f4f5f7", bg:"noite", cam:"rodar", speed:4, info:{hora:true, data:true, bat:true, aut:true}};
 function saverCfgGet(){ const c = Object.assign({}, SV_DEF, cfg.saver || {}); if(!SV_EMB[c.model] && c.model !== "glb") c.model = "y22"; if(c.mode !== "model" && c.mode !== "relogio") c.mode = "model"; return c; }
@@ -9999,7 +10000,48 @@ setInterval(() => { if(currentView === "saverCfg") svMiniRender(); }, 1000);
 let saverInfoT = null, svDragging = false;
 function saverPosSave(patch){ cfg.saver = Object.assign({}, cfg.saver || {}, patch); saveCfg(); }
 /* Cartões de informação: cada um com a sua posição; sem posição guardada, ficam alinhados automaticamente. */
-const SV_CARD_W = {hora:340, data:300, pneu:240};
+const SV_CARD_W = {hora:340, data:300, pneu:240, sol:270, mus:340};
+/* v694: cartão «Solar da casa agora»: estado da SolarCharge na box (painéis, casa, excedente), lido de 30 em 30 s */
+const SVSOL = {v:null, at:0, busy:false};
+function svSolGet(){
+  if(SVSOL.busy || Date.now() - SVSOL.at < 30e3) return SVSOL.v;
+  SVSOL.busy = true; SVSOL.at = Date.now();
+  (async () => { try{ const K = solKeys(), rb = (typeof ytRelayBase === "function") ? ytRelayBase() : ""; if(!K || !rb) return;
+    const r = await ytFetchT(rb + "/r/" + K.id + "/t/" + K.tok + "/sc", 8000); const j = await r.json(); if(j && j.ok) SVSOL.v = j; }catch(e){} finally{ SVSOL.busy = false; } })();
+  return SVSOL.v;
+}
+function svSolHtml(){
+  const j = svSolGet(); if(!j || !isFinite(j.pv_w)) return '<div style="font-size:20px;opacity:.7">— sem dados da box —</div>';
+  const kw = w => (w / 1000).toFixed(1) + " kW", ex = +j.excedente_w || 0;
+  return `<div style="font-size:26px;font-weight:600">☀️ ${kw(j.pv_w)}</div><div style="font-size:15px;opacity:.85;margin-top:4px">${j.casa_w != null ? "🏠 casa " + kw(j.casa_w) + " · " : ""}${ex > 0 ? "excedente " + kw(ex) : "sem excedente"}</div>` +
+    (j.carro && j.carro.ligado && j.carro.kw > 0 ? `<div style="font-size:15px;opacity:.85">🔌 carro ${(+j.carro.kw).toFixed(1)} kW${j.amps ? " · " + j.amps + " A" : ""}</div>` : "");
+}
+/* v694: cartão «Música a tocar»: rádio ou Amp, com capa e um equalizador que lê o som (quando passa pela box) */
+function svMusNow(){
+  try{ const W = window.__wamp; if(W && W.cur && W.playing && W.playing()) return {t:W.cur.title || "", a:W.cur.artist || "", img:W.cur.art || "", an:W.an && !(W.cur.yt && !W.cur.viaBox) ? W.an : null, src:"Amp"}; }catch(e){}
+  try{ const el = document.getElementById("radioAud"); if(typeof radioCur !== "undefined" && radioCur && el && !el.paused){ const tr = document.getElementById("rnTrack"); return {t:(tr && !tr.hidden && tr.textContent) || radioCur.name, a:tr && !tr.hidden && tr.textContent ? radioCur.name : "Rádio", img:radioCur.logo || radioCur.favicon || "", an:el._visAn || null, src:"Rádio"}; } }catch(e){}
+  return null;
+}
+function svMusHtml(){
+  const m = svMusNow(); if(!m) return '<div style="font-size:20px;opacity:.7">— nada a tocar —</div>';
+  return `<div style="display:flex;gap:12px;align-items:center">${m.img ? `<img src="${esc(m.img)}" alt="" style="width:64px;height:64px;border-radius:10px;object-fit:cover;flex:none" onerror="this.remove()">` : '<div style="font-size:44px">🎵</div>'}` +
+    `<div style="min-width:0"><div style="font-size:20px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(m.t)}</div><div style="font-size:15px;opacity:.8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(m.a)}</div></div></div>` +
+    '<canvas class="svEq" width="300" height="46" style="width:100%;height:46px;margin-top:8px;display:block"></canvas>';
+}
+(function svEqLoop(){
+  const fd = {d:null}; let ph = 0;
+  const draw = () => { requestAnimationFrame(draw);
+    const cvs = document.querySelectorAll("canvas.svEq"); if(!cvs.length || document.hidden) return;
+    const m = svMusNow(), an = m && m.an; ph += 0.06;
+    if(an){ if(!fd.d || fd.d.length !== an.frequencyBinCount) fd.d = new Uint8Array(an.frequencyBinCount); an.getByteFrequencyData(fd.d); }
+    cvs.forEach(cv => { const g = cv.getContext("2d"), W = cv.width, H = cv.height, n = 24, bw = W / n; g.clearRect(0, 0, W, H); if(!m) return;
+      for(let i = 0; i < n; i++){
+        const v = an ? fd.d[Math.floor(Math.pow(i / n, 1.6) * fd.d.length * 0.6) + 1] / 255 : 0.25 + 0.2 * Math.sin(ph * (1 + i % 5 * 0.3) + i);
+        const h = Math.max(2, v * H); g.fillStyle = `hsl(${200 - i * 7},90%,${an ? 60 : 45}%)`; g.globalAlpha = an ? 1 : 0.45; g.fillRect(i * bw + 1, H - h, bw - 3, h); }
+      g.globalAlpha = 1; });
+  };
+  requestAnimationFrame(draw);
+})();
 function saverItems(c){
   const now = new Date(), cs = car?.charge_state || {}, ds = car?.drive_state || {}, cl = car?.climate_state || {}, vs = car?.vehicle_state || {};
   const num = (v, d, u) => isFinite(v) ? (+v).toFixed(d) + (u || "") : "—";
@@ -10016,7 +10058,9 @@ function saverItems(c){
   const out = [];
   if(c.info.hora) out.push({k:"hora", w:SV_CARD_W.hora, html:`<div style="font-size:88px;font-weight:300;line-height:1">${now.toLocaleTimeString("pt-PT",{hour:"2-digit",minute:"2-digit"})}</div>`});
   if(c.info.data) out.push({k:"data", w:SV_CARD_W.data, html:`<div style="font-size:22px;opacity:.85;text-transform:capitalize">${now.toLocaleDateString("pt-PT",{weekday:"long",day:"numeric",month:"long"})}</div>`});
-  SV_INFO.forEach(i => { if(i.k !== "hora" && i.k !== "data" && c.info[i.k]) out.push({k:i.k, w:SV_CARD_W[i.k] || 170, html:`<small style="opacity:.7">${i.n}</small><div style="font-size:24px;font-weight:500">${val[i.k]}</div>`}); });
+  SV_INFO.forEach(i => { if(i.k === "hora" || i.k === "data" || !c.info[i.k]) return;
+    const body = i.k === "sol" ? svSolHtml() : i.k === "mus" ? svMusHtml() : `<div style="font-size:24px;font-weight:500">${val[i.k]}</div>`;
+    out.push({k:i.k, w:SV_CARD_W[i.k] || 170, html:`<small style="opacity:.7">${i.n}</small>` + body}); });
   return out;
 }
 function saverAutoPos(i){ return {x: .05 + Math.floor(i / 4) * .3, y: .5 + (i % 4) * .11}; }
