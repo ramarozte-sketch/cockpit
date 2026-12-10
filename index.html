@@ -3689,7 +3689,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v712";
+const APP_VERSION = "v713";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -10700,6 +10700,9 @@ $("nvRecenter").onclick = ()=>{ nv.follow = true; const p = nv.pos || carPos(); 
 $("nvTraffic").onclick = ()=> openWazeIn("");
 $("nvSend").onclick = ()=>{ if(nv.dest) navigateTo(nv.dest.full, "tesla"); };
 $("nvWaze").onclick = ()=>{ if(nv.dest) openExt(`https://www.waze.com/ul?ll=${nv.dest.lat},${nv.dest.lon}&navigate=yes`); };
+/* v713: rota no mapa ao vivo do Waze (tempo e alternativas com o trânsito de agora) */
+(() => { try{ const b = document.createElement("button"); b.className = "btn"; b.id = "nvWazeLive"; b.textContent = "🚦 Rota no Waze (ao vivo)"; $("nvWaze").after(b);
+  b.onclick = () => { if(!nv.dest) return; const f = nv.pos || (typeof carPos === "function" ? carPos() : null); openExt(`https://www.waze.com/live-map/directions?to=ll.${nv.dest.lat}%2C${nv.dest.lon}` + (f && isFinite(f.lat) ? `&from=ll.${f.lat}%2C${f.lon}` : "")); }; }catch(e){} })();
 $("nvGmaps").onclick = ()=>{ if(nv.dest) openExt(`https://www.google.com/maps/dir/?api=1&destination=${nv.dest.lat},${nv.dest.lon}&travelmode=driving`); };
 
 /* ---------- Carregadores perto (OpenStreetMap; Open Charge Map se houver chave) ---------- */
@@ -24593,26 +24596,30 @@ dialog[open],.epgdlg:not([hidden]),.trkdlg:not([hidden]){animation:ckIn .18s eas
 
   /* ============ 1) Trânsito e incidentes à frente (Waze) ============ */
   try{
-    const TR = {alerts:[], at:null, t:0, warned:{}, busy:false};
+    const TR = window.__TR = {alerts:[], jams:[], at:null, t:0, warned:{}, busy:false};
     const trOn = () => cfg.trafficOn !== false;
     const ban = document.createElement("div"); ban.id = "trBanner"; ban.hidden = true; document.body.appendChild(ban);
     const TYP = {ACCIDENT:["💥", "Acidente"], HAZARD:["⚠️", "Perigo na estrada"], ROAD_CLOSED:["⛔", "Estrada cortada"], JAM:["🚗", "Trânsito parado"], CONSTRUCTION:["🚧", "Obras"]};
     const SUB = {HAZARD_ON_ROAD_CONSTRUCTION:["🚧", "Obras"], HAZARD_ON_ROAD_OBJECT:["⚠️", "Objeto na estrada"], HAZARD_ON_ROAD_CAR_STOPPED:["⚠️", "Carro parado na via"], HAZARD_ON_SHOULDER_CAR_STOPPED:["⚠️", "Carro parado na berma"], HAZARD_WEATHER_FOG:["🌫️", "Nevoeiro"], HAZARD_WEATHER_FLOOD:["🌊", "Inundação"], HAZARD_ON_ROAD_POT_HOLE:["⚠️", "Buraco na estrada"], JAM_STAND_STILL_TRAFFIC:["🚗", "Trânsito parado"], JAM_HEAVY_TRAFFIC:["🚗", "Trânsito intenso"]};
-    const load = async p => {
-      if(TR.busy) return; if(TR.at && rdDist(TR.at, p) < 4000 && Date.now() - TR.t < 120000) return; TR.busy = true;
-      try{ const d = .14, u = `https://www.waze.com/live-map/api/georss?top=${(p.lat + d).toFixed(4)}&bottom=${(p.lat - d).toFixed(4)}&left=${(p.lon - d * 1.3).toFixed(4)}&right=${(p.lon + d * 1.3).toFixed(4)}&env=row&types=alerts,traffic`;
+    const load = window.__trLoad = async (p, force, span) => {
+      if(TR.busy) return; if(!force && TR.at && rdDist(TR.at, p) < 4000 && Date.now() - TR.t < 120000) return; TR.busy = true;
+      try{ const d = span || .14, u = `https://www.waze.com/live-map/api/georss?top=${(p.lat + d).toFixed(4)}&bottom=${(p.lat - d).toFixed(4)}&left=${(p.lon - d * 1.3).toFixed(4)}&right=${(p.lon + d * 1.3).toFixed(4)}&env=row&types=alerts,traffic`;
         const j = await getJ(u, {direct:false, ref:"https://www.waze.com/live-map/"});
         if(j){ TR.at = {lat:p.lat, lon:p.lon}; TR.t = Date.now();
           const A = (j.alerts || []).filter(a => a.location && TYP[a.type] && a.type !== "POLICE").map(a => { const s = SUB[a.subtype] || TYP[a.type]; return {id:a.uuid || a.id, lat:a.location.y, lon:a.location.x, ico:s[0], txt:s[1], street:a.street || "", bad:a.type === "ACCIDENT" || a.type === "ROAD_CLOSED"}; });
           (j.jams || []).filter(x => x.level >= 3 && x.line && x.line.length).forEach(x => { const s = x.line[0]; A.push({id:"j" + (x.uuid || x.id), lat:s.y, lon:s.x, ico:"🚗", txt:x.level >= 4 ? "Trânsito parado" : "Trânsito lento", street:(x.street || "") + (x.delay > 60 ? " · +" + Math.round(x.delay / 60) + " min" : ""), bad:false, jam:1}); });
-          TR.alerts = A; try{ LZ.log("trânsito: alertas", {n:A.length}); }catch(e){} }
+          TR.alerts = A; TR.jams = (j.jams || []).filter(x => x.line && x.line.length > 1).map(x => ({id:x.uuid || x.id, level:x.level || 0, pts:x.line.map(q => [q.y, q.x]), street:x.street || "", delay:x.delay || 0, speed:x.speedKMH || 0}));
+          try{ LZ.log("trânsito: alertas", {n:A.length, filas:TR.jams.length}); }catch(e){} try{ window.__trDraw && window.__trDraw(); }catch(e){} }
       }catch(e){} TR.busy = false; };
     const tick = () => {
       if(!trOn()){ ban.hidden = true; return; } let p0 = null; try{ p0 = rdPos(); }catch(e){} if(!p0){ ban.hidden = true; return; }
       if(p0.kmh > 15) load(p0);
       const p = rdProject(p0), v = Math.max(1, (p.kmh || 0) / 3.6); let best = null;
-      for(const a of TR.alerts){ const d = rdDist(p, a); if(d > Math.max(2500, v * 90)) continue;
-        if(p.hd != null){ let g = Math.abs(rdBearing(p, a) - p.hd); g = Math.min(g, 360 - g); if(g > (d < 200 ? 75 : 40)) continue; }
+      const RF = window.__trRoute && window.__trRoute(p);   /* v713: com percurso (Cockpit ou Tesla), só o que está no percurso, pela distância ao longo dele */
+      for(const a of TR.alerts){ let d;
+        if(RF){ d = RF(a); if(d == null) continue; if(d > Math.max(5000, v * 180)) continue; }
+        else { d = rdDist(p, a); if(d > Math.max(2500, v * 90)) continue;
+          if(p.hd != null){ let g = Math.abs(rdBearing(p, a) - p.hd); g = Math.min(g, 360 - g); if(g > (d < 200 ? 75 : 40)) continue; } }
         if(!best || d < best.d) best = {a, d}; }
       if(best && p.kmh > 10){ const a = best.a, dt = best.d < 1000 ? Math.round(best.d / 10) * 10 + " m" : (best.d / 1000).toFixed(1) + " km";
         ban.className = a.bad ? "bad" : ""; ban.innerHTML = `${a.ico} ${a.txt} a ${dt}${a.street ? ` <small>${String(a.street).replace(/</g, "&lt;").slice(0, 50)}</small>` : ""}`; ban.hidden = false;
@@ -24777,6 +24784,60 @@ dialog[open],.epgdlg:not([hidden]),.trkdlg:not([hidden]){animation:ckIn .18s eas
       document.body.appendChild(ov); ov.classList.add("on"); const t = setTimeout(() => ov.remove(), 12000);
       ov.addEventListener("click", e => { const b = e.target.closest("[data-p]"); clearTimeout(t); ov.remove(); if(b && b.dataset.p !== cur()) load(b.dataset.p); }); }
   }catch(e){ console.log("perfis", e); }
+})();
+</script>
+<style>
+/* v713: alertas do Waze no mapa e no percurso */
+.wzI{font-size:22px;line-height:1;filter:drop-shadow(0 0 3px #000)}
+#nvAlerts{display:none;flex-direction:column;gap:6px}
+#nvAlerts.on{display:flex}
+#nvAlerts .na{display:flex;align-items:center;gap:10px;padding:8px 12px;border-radius:12px;background:var(--panel-2);border:1px solid var(--line);cursor:pointer}
+#nvAlerts .na b{flex:1;min-width:0;font-weight:600}#nvAlerts .na small{color:var(--muted);white-space:nowrap}
+#nvAlerts .na.bad{border-color:#ff6b6b66}
+.wzChip{position:absolute;left:12px;bottom:12px;z-index:500;padding:6px 12px;border-radius:999px;background:#000b;color:#fff;font:600 13px/1.2 system-ui,sans-serif}
+</style>
+<script>
+(function(){
+  if(window.ANDROID) return;
+  try{
+    const TR = () => window.__TR || {alerts:[], jams:[]};
+    let layer = null, chip = null, lastQ = 0, tRoute = {key:"", pts:null, cum:null};
+    const hv = (a, b) => rdDist({lat:a[0], lon:a[1]}, {lat:b[0], lon:b[1]});
+    /* percurso ativo: o do Cockpit (nv.r) ou, se o Tesla tiver destino, o percurso até lá (OSRM) */
+    const teslaRoute = async () => { try{ const ds = (car && car.drive_state) || {}; const la = +ds.active_route_latitude, lo = +ds.active_route_longitude; if(!isFinite(la) || !isFinite(lo) || !la){ tRoute = {key:"", pts:null}; return; }
+      const key = la.toFixed(4) + "," + lo.toFixed(4); if(tRoute.key === key && tRoute.pts) return; const f = rdPos(); if(!f) return; tRoute.key = key;
+      const j = await fetchJsonCors(`https://router.project-osrm.org/route/v1/driving/${f.lon},${f.lat};${lo},${la}?overview=full&geometries=geojson`);
+      const c = j && j.routes && j.routes[0] && j.routes[0].geometry.coordinates; if(!c) return; const pts = c.map(q => [q[1], q[0]]), cum = [0]; for(let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + hv(pts[i - 1], pts[i]));
+      tRoute = {key, pts, cum, name:String(ds.active_route_destination || "")}; try{ LZ.log("trânsito: percurso do Tesla", {destino:tRoute.name, km:Math.round(cum[cum.length - 1] / 1000)}); }catch(e){} }catch(e){} };
+    setInterval(teslaRoute, 20000); setTimeout(teslaRoute, 4000);
+    const route = () => { try{ if(typeof nv !== "undefined" && nv.r && nv.r.pts) return {pts:nv.r.pts, cum:nv.r.cum}; }catch(e){} return tRoute.pts ? tRoute : null; };
+    const near = (R, pt) => { let bi = -1, bd = Infinity; const st = R.pts.length > 4000 ? 3 : 1; for(let i = 0; i < R.pts.length; i += st){ const d = hv(R.pts[i], pt); if(d < bd){ bd = d; bi = i; } } return {i:bi, d:bd}; };
+    window.__trRoute = p => { const R = route(); if(!R) return null; const me = near(R, [p.lat, p.lon]); if(me.d > 300) return null;   /* fora do percurso: volta ao modo «à frente» */
+      const here = R.cum[me.i]; return a => { const k = near(R, [a.lat, a.lon]); if(k.d > 70) return null; const along = R.cum[k.i] - here; return along > -30 ? Math.max(0, along) : null; }; };
+    /* lista de alertas no percurso, no painel do mapa */
+    const listEl = () => { let el = document.getElementById("nvAlerts"); if(!el){ const host = document.getElementById("nvRoute"); if(!host) return null; el = document.createElement("div"); el.id = "nvAlerts"; const st = document.getElementById("nvSteps"); (st || host.lastElementChild).before(el); } return el; };
+    const renderList = () => { const el = listEl(); if(!el) return; const R = route(); const p = rdPos(); if(!R || !p){ el.classList.remove("on"); return; }
+      const f = window.__trRoute(p); if(!f){ el.classList.remove("on"); return; }
+      const items = TR().alerts.map(a => ({a, d:f(a)})).filter(x => x.d != null).sort((x, y) => x.d - y.d).slice(0, 12);
+      el.innerHTML = '<h2 style="margin:6px 0 2px">Alertas no percurso <span class="small muted">· Waze</span></h2>' + (items.length ? items.map(x => `<div class="na${x.a.bad ? " bad" : ""}" data-la="${x.a.lat}" data-lo="${x.a.lon}"><span style="font-size:20px">${x.a.ico}</span><b>${x.a.txt}${x.a.street ? ` <span class="small muted">${String(x.a.street).replace(/</g, "&lt;").slice(0, 40)}</span>` : ""}</b><small>${x.d < 1000 ? Math.round(x.d / 10) * 10 + " m" : (x.d / 1000).toFixed(1) + " km"}</small></div>`).join("") : '<p class="small muted" style="margin:0">Sem alertas no percurso, para já.</p>');
+      el.classList.add("on"); };
+    document.addEventListener("click", e => { const r = e.target.closest && e.target.closest("#nvAlerts .na"); if(!r || typeof nvMap === "undefined" || !nvMap) return; try{ nv.follow = false; }catch(x){} nvMap.setView([+r.dataset.la, +r.dataset.lo], 16); });
+    /* desenha no mapa: ícones dos alertas e filas a vermelho/laranja */
+    window.__trDraw = () => { if(typeof nvMap === "undefined" || !nvMap || !window.L) return; const L = window.L;
+      if(!layer) layer = L.layerGroup().addTo(nvMap); layer.clearLayers();
+      TR().jams.forEach(j => L.polyline(j.pts, {color:j.level >= 4 ? "#e53935" : j.level >= 3 ? "#ff7043" : "#ffb300", weight:6, opacity:.85}).bindTooltip((j.street || "Fila") + (j.delay > 60 ? " · +" + Math.round(j.delay / 60) + " min" : "") + (j.speed ? " · " + Math.round(j.speed) + " km/h" : "")).addTo(layer));
+      TR().alerts.filter(a => !a.jam).forEach(a => L.marker([a.lat, a.lon], {icon:L.divIcon({className:"", html:'<div class="wzI">' + a.ico + "</div>", iconSize:[24, 24], iconAnchor:[12, 12]}), zIndexOffset:500}).bindTooltip(a.txt + (a.street ? " · " + a.street : "")).addTo(layer));
+      if(!chip){ chip = document.createElement("div"); chip.className = "wzChip"; const box = document.querySelector(".navmapbox"); if(box) box.appendChild(chip); }
+      if(chip) chip.textContent = "Waze: " + TR().alerts.filter(a => !a.jam).length + " alertas · " + TR().jams.length + " filas";
+      renderList(); };
+    /* com o mapa aberto, pede os alertas da zona que estás a ver (de minuto a minuto ou ao mudar de zona) */
+    const tick = () => { try{ if(typeof currentView === "undefined" || currentView !== "nav" || typeof nvMap === "undefined" || !nvMap || !window.__trLoad) return;
+      if(!nvMap._wzHook){ nvMap._wzHook = 1; nvMap.on("moveend", () => { lastQ = 0; }); }
+      const c = nvMap.getCenter(), b = nvMap.getBounds(), span = Math.min(.35, Math.max(.05, (b.getNorth() - b.getSouth()) / 2 + .02));
+      if(Date.now() - lastQ > 60000){ lastQ = Date.now(); window.__trLoad({lat:c.lat, lon:c.lng}, true, span); }
+      renderList(); }catch(e){} };
+    setInterval(tick, 3000);
+  }catch(e){ console.log("waze mapa", e); }
 })();
 </script>
 </body>
