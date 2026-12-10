@@ -125,7 +125,8 @@ echo ""
 echo "A testar a ligação ao inversor e ao carro…"
 python3 "$D/solarcharge_box.py" teste
 echo ""
-if [ -n "$AUTO" ]; then ans="$SC_CONTROLO"; [ "$ans" = "1" ] && ans=s; else printf "Começar já a controlar o carro? (s/N): "; read ans </dev/tty; fi
+# numa atualização sem SC_CONTROLO a box mantém quem comanda (não volta a «só observação»)
+if [ -n "$AUTO" ]; then ans="$SC_CONTROLO"; [ -z "$ans" ] && ans="$(getk controlo)"; [ "$ans" = "1" ] && ans=s; else printf "Começar já a controlar o carro? (s/N): "; read ans </dev/tty; fi
 case "$ans" in s|S|sim|SIM) setk controlo 1; echo "Controlo ATIVO. Desliga o controlo automático na app SolarCharge se ainda não a atualizaste." ;; *) setk controlo 0; echo "Só observação: a box calcula e regista o que faria, sem enviar comandos. Para passar ao controlo real:  /etc/init.d/solarcharge ativar" ;; esac
 /etc/init.d/solarcharge restart
 sleep 8
