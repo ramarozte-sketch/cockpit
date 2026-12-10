@@ -3688,7 +3688,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v704";
+const APP_VERSION = "v705";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -24123,6 +24123,11 @@ dialog[open],.epgdlg:not([hidden]),.trkdlg:not([hidden]){animation:ckIn .18s eas
 #capasV .cB .msg{opacity:.8;text-align:center;padding:20px}
 #capasV .cN{display:flex;align-items:center;gap:10px;justify-content:center;padding:10px 16px 16px}
 #capasV .cT{display:flex;gap:8px;overflow-x:auto;padding:0 16px 14px;scrollbar-width:none}
+#capasV .cC{display:flex;gap:8px;overflow-x:auto;padding:0 16px 8px;scrollbar-width:none}
+#capasV .cC::-webkit-scrollbar{display:none}
+#capasV .cC button{flex:none;min-height:44px;padding:0 16px;border-radius:999px;border:1px solid #ffffff2e;background:#ffffff14;color:#fff;font:600 14px/1 inherit;cursor:pointer}
+#capasV .cC button[aria-selected="true"]{background:linear-gradient(135deg,var(--accent),#7a5cff);color:var(--accent-ink,#001);border-color:transparent}
+#capasV .cC button small{opacity:.7;margin-left:6px}
 #capasV .cT::-webkit-scrollbar{display:none}
 #capasV .cT img{height:74px;border-radius:6px;opacity:.55;cursor:pointer;flex:none;border:2px solid transparent}
 #capasV .cT img.on{opacity:1;border-color:var(--accent)}
@@ -24196,46 +24201,78 @@ dialog[open],.epgdlg:not([hidden]),.trkdlg:not([hidden]){animation:ckIn .18s eas
   try{
     const V = document.createElement("div"); V.id = "capasV"; V.setAttribute("role", "dialog"); V.setAttribute("aria-label", "Capas dos jornais");
     V.innerHTML = '<div class="cH"><b>Capas de hoje · SAPO</b><button type="button" data-c="auto" aria-pressed="false">▶ Automático</button><button type="button" data-c="close" aria-label="Fechar">✕</button></div>' +
-      '<div class="cB"><div class="msg">A carregar as capas…</div></div><div class="cN"><button type="button" data-c="prev" aria-label="Anterior">◀</button><span class="cI" style="min-width:90px;text-align:center;font-weight:600"></span><button type="button" data-c="next" aria-label="Seguinte">▶</button></div><div class="cT"></div>';
+      '<div class="cC"></div><div class="cB"><div class="msg">A carregar as capas…</div></div><div class="cN"><button type="button" data-c="prev" aria-label="Anterior">◀</button><span class="cI" style="min-width:90px;text-align:center;font-weight:600"></span><button type="button" data-c="next" aria-label="Seguinte">▶</button></div><div class="cT"></div>';
     document.body.appendChild(V);
-    const B = V.querySelector(".cB"), T = V.querySelector(".cT"), I = V.querySelector(".cI"), Hb = V.querySelector(".cH b");
-    let list = [], k = 0, auto = 0, cache = {at:0, list:[]};
-    const big = u => u.replace(/([?&])(W|w|width)=\d+/, "$1$2=1200").replace(/([?&])(H|h|height)=\d+/, "$1$2=1600");
-    const parse = (html, base) => {
-      const doc = new DOMParser().parseFromString(html, "text/html"), out = [], seen = new Set();
+    const C = V.querySelector(".cC"), B = V.querySelector(".cB"), T = V.querySelector(".cT"), I = V.querySelector(".cI"), Hb = V.querySelector(".cH b");
+    let list = [], all = [], cat = LS.get("capasCat", "todas"), k = 0, auto = 0, cache = {at:0, list:[]};
+    /* v705: as capas vêm de thumbs.web.sapo.io/?...&epic=… (todas com o mesmo caminho: antes a deduplicação pelo caminho deixava só uma
+       e dava «não encontrei as capas»). Agrupa por tipo: secção da página/endereço e, à falta, pelo nome do jornal. */
+    const big = u => { if(/thumbs\.web\.sapo\.io/i.test(u)){ u = u.replace(/([?&])(W|H)=\d*/gi, "$1").replace(/[?&]+$/, "").replace(/\?&+/, "?"); return u + (u.includes("?") ? "&" : "?") + "W=0&H=1400"; }
+      return u.replace(/([?&])(W|w|width)=\d+/, "$1$2=1200").replace(/([?&])(H|h|height)=\d+/, "$1$2=1600"); };
+    const CATS = [["noticias", "Notícias"], ["desporto", "Desporto"], ["economia", "Economia"], ["revistas", "Revistas"], ["regionais", "Regionais"], ["internacionais", "Internacionais"]];
+    const catOf = (txt, name) => { const t = (txt + " " + name).toLowerCase();
+      if(/desport|sport|bola|record|o jogo|marca|mundo deportivo|gazzetta|l.?[ée]quipe|kicker|benfica|sporting|porto canal|motor|automundo/.test(t)) return "desporto";
+      if(/econ|neg[oó]cio|finan|executive|exame|eco\b|dinheiro|vida econ/.test(t)) return "economia";
+      if(/internac|international|le monde|el pa[ií]s|the |guardian|times|figaro|corriere|repubblica|financial|wall street|new york|abc\b|la vanguardia|frankfurter|die welt/.test(t)) return "internacionais";
+      if(/regiona|local|di[áa]rio de|jornal de leiria|madeira|a[çc]ores|algarve|alentejo|minho|beira|trás|douro|coimbra|aveiro|viseu|braga|setúbal/.test(t)) return "regionais";
+      if(/revista|magazine|vis[ãa]o|s[áa]bado|caras|nova gente|maria|tv 7|tv guia|cristina|activa|selec|geographic|blitz|cosmo|vogue|happy|men.?s|saber viver|lux|flash|teleguia/.test(t)) return "revistas";
+      return "noticias"; };
+    const parse = (html, base, hint) => {
+      const doc = new DOMParser().parseFromString(html, "text/html"), out = [];
       doc.querySelectorAll("img, source").forEach(im => {
         let u = im.getAttribute("data-src") || im.getAttribute("data-original") || im.getAttribute("data-lazy-src") || im.getAttribute("src") || "";
         const ss = im.getAttribute("data-srcset") || im.getAttribute("srcset"); if(ss){ const parts = ss.split(",").map(x => x.trim().split(/\s+/)[0]).filter(Boolean); if(parts.length) u = parts[parts.length - 1]; }
-        if(!u || /^data:/.test(u) || /\.svg(\?|$)|logo|icon|avatar|sprite|pixel|banner|publicidade|ads?\//i.test(u)) return;
+        if(!u || /^data:/.test(u) || /\.svg(\?|$)/i.test(u)) return;
         try{ u = new URL(u, base).href; }catch(e){ return; }
-        if(!/sapo|thumbs|capa|cover|jorna/i.test(u)) return;
-        const a = im.closest("a"), alt = (im.getAttribute("alt") || im.getAttribute("title") || (a && (a.getAttribute("title") || a.textContent)) || "").trim().replace(/\s+/g, " ");
-        const key = u.replace(/[?#].*$/, ""); if(seen.has(key)) return; seen.add(key);
-        out.push({u:big(u), n:alt.slice(0, 80), href:a ? a.href : ""});
+        if(!/thumbs\.web\.sapo\.io|imgs\.sapo|jornais|capa|cover/i.test(u)) return;
+        if(/[?&]H=(\d{1,2})(&|$)/.test(u) || /[?&]png=1/.test(u)) return;   /* logótipos pequenos */
+        const a = im.closest("a"), card = im.closest("article, li, figure, a, div");
+        const alt = (im.getAttribute("alt") || im.getAttribute("title") || "").trim();
+        let n = ((a && (a.getAttribute("title") || a.getAttribute("aria-label"))) || (card && card.textContent) || alt || "").trim().replace(/\s+/g, " ");
+        const dm = n.match(/(\d{2}\/\d{2}\/\d{4})/); const date = dm ? dm[1] : ""; n = n.replace(/\d{2}\/\d{2}\/\d{4}/, "").trim(); if(!n || n.length > 70) n = alt.replace(/-/g, " ");
+        let sec = hint || ""; const href = a ? a.getAttribute("href") || "" : "";
+        if(!sec){ const m = href.match(/\/(nacionais|desporto|economia|regionais|revistas|internacionais|generalistas|semanarios)\b/i); if(m) sec = m[1].toLowerCase(); }
+        if(!sec){ let el = im; for(let d = 0; d < 8 && el && !sec; d++){ el = el.parentElement; const h = el && el.querySelector(":scope > h2, :scope > h3, :scope > header h2, :scope > header h3"); if(h) sec = h.textContent.trim(); } }
+        const cat = /nacion|generalist|semanar/i.test(sec) ? catOf("", n) : catOf(sec, n);
+        out.push({u:big(u), n:n.slice(0, 60), date, href:a ? a.href : "", cat, key:u.replace(/([?&])(W|H|delay|tv|crop)=[^&]*/gi, "")});
       });
-      /* imagens dentro de JSON da página (alguns sites carregam a galeria por script) */
-      if(out.length < 3){ (html.match(/https?:\\?\/\\?\/[^"'\s]+?\.(?:jpe?g|png|webp)(?:\?[^"'\s]*)?/gi) || []).forEach(x => { const u = x.replace(/\\\//g, "/"); const key = u.replace(/[?#].*$/, ""); if(/logo|icon|sprite/i.test(u) || seen.has(key) || !/sapo|capa|cover|jorna/i.test(u)) return; seen.add(key); out.push({u:big(u), n:""}); }); }
       return out;
+    };
+    const getHtml = async u => {
+      const tries = [];
+      try{ if(typeof BOXPX === "function"){ const b = BOXPX() || (cfg.pkey ? "https://ramaro.ddns.net" : ""); if(b) tries.push(pxVia(b, cfg.pkey, u)); } }catch(e){}
+      if(typeof px === "function") tries.push(px(u));
+      for(const t of tries){ try{ const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), 9000); const r = await fetch(t, {signal:ctl.signal}); clearTimeout(tm); if(r.ok){ const h = await r.text(); if(h.length > 2000) return h; } }catch(e){} }
+      return "";
     };
     const load = async () => {
       if(cache.list.length && Date.now() - cache.at < 30 * 60e3) return cache.list;
-      const urls = ["https://jornais.sapo.pt/", "https://www.sapo.pt/noticias/banca/"];
-      for(const u of urls){ try{ const r = await fetch(typeof px === "function" ? px(u) : u); if(!r.ok) continue; const h = await r.text(); const L = parse(h, u); if(L.length >= 3){ cache = {at:Date.now(), list:L}; try{ LZ.log("capas SAPO", {fonte:u, n:L.length}); }catch(e){} return L; } }catch(e){} }
-      throw new Error("não encontrei as capas na página do SAPO");
+      const pages = [["https://jornais.sapo.pt/", ""]].concat(["nacionais", "desporto", "economia", "regionais", "revistas", "internacionais"].map(c => ["https://jornais.sapo.pt/jornais/" + c, c]));
+      const res = await Promise.all(pages.map(async ([u, h]) => { const html = await getHtml(u); return html ? parse(html, u, h) : []; }));
+      const seen = new Map();
+      res.forEach((L, pi) => L.forEach(c => { const o = seen.get(c.key); if(!o) seen.set(c.key, c); else if(pi > 0 && pages[pi][1]) o.cat = catOf(pages[pi][1], o.n); }));
+      const L = [...seen.values()];
+      try{ LZ.log("capas SAPO", {n:L.length, paginas:res.map(x => x.length).join(","), ex:L.slice(0, 2).map(x => x.u.slice(0, 90))}); }catch(e){}
+      if(L.length < 3) throw new Error("não consegui ler a página de capas do SAPO");
+      cache = {at:Date.now(), list:L}; return L;
     };
     const show = i => { if(!list.length) return; k = (i + list.length) % list.length; const c = list[k];
       B.innerHTML = ""; const im = document.createElement("img"); im.alt = c.n || "Capa"; im.style.opacity = 0; im.onload = () => { im.style.opacity = 1; };
       im.onerror = () => { if(!im._px && typeof px === "function"){ im._px = 1; im.src = px(c.u); } else { B.innerHTML = '<div class="msg">Esta capa não abriu.</div>'; } };
-      im.src = c.u; B.appendChild(im); I.textContent = (k + 1) + " / " + list.length; Hb.textContent = (c.n || "Capa") + " · SAPO";
+      im.src = c.u; B.appendChild(im); I.textContent = (k + 1) + " / " + list.length; Hb.textContent = (c.n || "Capa") + (c.date ? " · " + c.date : "") + " · SAPO";
       T.querySelectorAll("img").forEach((t, j) => { t.classList.toggle("on", j === k); if(j === k) try{ t.scrollIntoView({inline:"center", block:"nearest"}); }catch(e){} }); };
     const open = async () => {
       V.classList.add("on"); B.innerHTML = '<div class="msg">A carregar as capas…</div>'; T.innerHTML = ""; I.textContent = "";
-      try{ list = await load(); T.innerHTML = list.map((c, j) => `<img loading="lazy" alt="" data-j="${j}" src="${c.u.replace(/"/g, "%22")}">`).join(""); show(0); }
+      try{ all = await load(); pick(cat); }
       catch(e){ B.innerHTML = '<div class="msg">' + e.message + '.<br><br><button type="button" data-c="ext" class="btn">Abrir o SAPO Jornais</button></div>'; }
     };
+    const pick = c => { const has = {}; all.forEach(x => has[x.cat] = (has[x.cat] || 0) + 1); if(c !== "todas" && !has[c]) c = "todas"; cat = c; LS.set("capasCat", c);
+      C.innerHTML = [["todas", "Todas"]].concat(CATS).filter(([id]) => id === "todas" || has[id]).map(([id, nm]) => `<button type="button" data-cat="${id}" aria-selected="${id === c}">${nm}<small>${id === "todas" ? all.length : has[id]}</small></button>`).join("");
+      list = c === "todas" ? all.slice().sort((a, b) => CATS.findIndex(x => x[0] === a.cat) - CATS.findIndex(x => x[0] === b.cat)) : all.filter(x => x.cat === c);
+      T.innerHTML = list.map((x, j) => `<img loading="lazy" alt="" data-j="${j}" src="${x.u.replace(/"/g, "%22")}">`).join(""); show(0); };
     const close = () => { V.classList.remove("on"); clearInterval(auto); auto = 0; V.querySelector('[data-c="auto"]').setAttribute("aria-pressed", "false"); };
     V.addEventListener("click", e => { const b = e.target.closest("[data-c]"), t = e.target.closest(".cT img");
-      if(t){ show(+t.dataset.j); return; } if(!b) return; const c = b.dataset.c;
+      if(t){ show(+t.dataset.j); return; } const cb = e.target.closest("[data-cat]"); if(cb){ pick(cb.dataset.cat); return; } if(!b) return; const c = b.dataset.c;
       if(c === "close") close(); else if(c === "prev") show(k - 1); else if(c === "next") show(k + 1);
       else if(c === "ext"){ close(); try{ openExtPlain("https://jornais.sapo.pt/"); }catch(x){} }
       else if(c === "auto"){ if(auto){ clearInterval(auto); auto = 0; } else auto = setInterval(() => show(k + 1), 8000); b.setAttribute("aria-pressed", String(!!auto)); b.textContent = auto ? "⏸ Automático" : "▶ Automático"; } });
