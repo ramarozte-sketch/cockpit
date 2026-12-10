@@ -2543,8 +2543,8 @@ function show(view){
   document.querySelectorAll(".nav").forEach(b => b.setAttribute("aria-current", b.dataset.view===view ? "page" : "false"));
   LS.set("view", view);
   if(view==="net") renderNet();
-  if(view==="media" && !ytLoaded) ytLoad("");
-  if(view==="media" && !radioLoaded) loadRadios("");
+  if(view==="media" && !ytLoaded){ const y = LS.get("lastYtQ", ""); if(y && cfg.ytKey){ ytLoaded = true; $("ytQ").value = y; ytSearch(y); } else ytLoad(""); }   /* v704: volta à última pesquisa */
+  if(view==="media" && !radioLoaded) loadRadios(LS.get("lastRadioQ", ""));
   if(view==="energy"){ renderLiveCharge(); loadState().then(renderLiveCharge); loadEnergy(); }
   if(view==="launcher") buildLauncher();
   if(view==="desktop") dkEnter();
@@ -3688,7 +3688,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v703";
+const APP_VERSION = "v704";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -7712,7 +7712,7 @@ let mfavs = LS.get("mfavs", DEFAULT_FAVS);
 const fsWrap = url => $("fsTrick").checked ? "https://www.youtube.com/redirect?q="+encodeURIComponent(url) : url;
 function openUrl(url){ if(mediaBlocked() && isVideoSite(url)){ toast("Vídeo só com o carro parado.", true); mediaLockUi(); return; } const a=document.createElement("a"); a.href=fsWrap(url); a.target="_blank"; a.rel="noopener"; document.body.appendChild(a); a.click(); a.remove(); }
 function openYoutube(q){ openUrl("https://www.youtube.com/results?search_query="+encodeURIComponent(q)); }
-$("ytForm").onsubmit = e => { e.preventDefault(); const q=$("ytQ").value.trim(); if(q) ytSearchOrOpen(q); };
+$("ytForm").onsubmit = e => { e.preventDefault(); const q=$("ytQ").value.trim(); LS.set("lastYtQ", q); if(q) ytSearchOrOpen(q); };   /* v704: a pesquisa fica guardada entre atualizações */
 function renderFavs(){
   $("favList").innerHTML = mfavs.map((f,i)=>`<div class="item"><button class="item" style="padding:0;min-height:0" data-open="${i}"><span class="t"><b>${esc(f.name)}</b><span>${esc(f.url)}</span></span></button><button class="star" data-del="${i}" aria-label="Remover"><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" style="vertical-align:-2px"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" fill="none"/></svg></button></div>`).join("");
   $("favList").querySelectorAll("[data-open]").forEach(b=>b.onclick=()=>openUrl(mfavs[+b.dataset.open].url));
@@ -8967,7 +8967,8 @@ async function playRadioByName(name){
 function radioUpdFav(){ $("rnFav").textContent = radioCur && radioFavs.some(f=>f.id===radioCur.id) ? "★" : "☆"; }
 $("rnFav").onclick = ()=>{ if(!radioCur) return; const i = radioFavs.findIndex(f=>f.id===radioCur.id); if(i>=0) radioFavs.splice(i,1); else radioFavs.unshift(radioCur); LS.set("radioFavs", radioFavs); radioUpdFav(); if(radioTab==="fav") renderRadios(radioFavs); };
 $("rnStop").onclick = radioStop;
-$("radioForm").onsubmit = e => { e.preventDefault(); loadRadios($("radioQ").value.trim()); };
+$("radioForm").onsubmit = e => { e.preventDefault(); const q = $("radioQ").value.trim(); LS.set("lastRadioQ", q); loadRadios(q); };
+try{ const q = LS.get("lastRadioQ", ""); if(q) $("radioQ").value = q; const y = LS.get("lastYtQ", ""); if(y) $("ytQ").value = y; }catch(e){}
 document.querySelectorAll("[data-rt]").forEach(b=>b.onclick=()=>{ if(b.dataset.rt==="fav"){ radioTab="fav"; document.querySelectorAll("[data-rt]").forEach(x=>x.setAttribute("aria-selected", x===b)); renderRadios(radioFavs, "Ainda não tens rádios favoritas. Toca numa rádio e depois em ☆."); } else { $("radioQ").value=""; loadRadios(""); } });
 
 /* ---------- TV bloqueada com o carro em andamento (o modo "só áudio" foi removido) ---------- */
@@ -9382,12 +9383,19 @@ async function carPhotoUrl(id){
 }
 async function dashPhotoSync(){
   const ph = $("dgPhoto"), cr = $("dgCredit"), b = $("dgPhotoBtn"); if(!ph) return;
-  const on = cfg.dgPhoto !== false; if(b) b.setAttribute("aria-pressed", on);
-  if(!on){ ph.classList.remove("on"); if(cr) cr.textContent = ""; return; }
-  const id = engCfg().prof, info = await carPhotoUrl(id); if(engCfg().prof !== id) return;
-  if(!info){ ph.classList.remove("on"); if(cr) cr.textContent = ""; return; }
-  const img = new Image(); img.onload = () => { ph.style.backgroundImage = `url("${info.url}")`; ph.classList.add("on"); if(cr) cr.textContent = info.name + " · foto: Wikimedia Commons"; };
-  img.onerror = () => { ph.classList.remove("on"); }; img.src = info.url;
+  const on = cfg.dgPhoto !== false; if(b) b.setAttribute("aria-pressed", String(on));
+  if(!on){ ph.classList.remove("on"); ph.style.backgroundImage = ""; if(cr) cr.textContent = ""; return; }
+  const id = engCfg().prof, info = await carPhotoUrl(id).catch(() => null); if(engCfg().prof !== id) return;
+  /* v704: a miniatura de 1600 px não existe em várias fotos (a Wikimedia só gera tamanhos-padrão): tenta 1280, 960, o original
+     e, por fim, as fotos da app Motor; antes ficava sem foto e o botão parecia não fazer nada */
+  const cands = [];
+  if(info){ const m = info.url.match(/\/commons\/thumb\/([0-9a-f]\/[0-9a-f]{2}\/([^/]+))\/\d+px-/); if(m){ ["1280", "960"].forEach(w => cands.push({u:"https://upload.wikimedia.org/wikipedia/commons/thumb/" + m[1] + "/" + w + "px-" + m[2], n:info.name})); cands.push({u:"https://upload.wikimedia.org/wikipedia/commons/" + m[1], n:info.name}); } else cands.push({u:info.url, n:info.name}); }
+  try{ const e = typeof engPhotoList === "function" ? await engPhotoList(id) : null; if(e && e.list) e.list.slice(0, 3).forEach(x => cands.push({u:x.url, n:(info && info.name) || x.title})); }catch(e){}
+  const tryOne = i => { if(i >= cands.length){ ph.classList.remove("on"); if(cr) cr.textContent = ""; if(b && b._clicked){ b._clicked = 0; toast("Não encontrei foto para este carro.", true); } return; }
+    const c = cands[i], img = new Image(); img.referrerPolicy = "no-referrer";
+    img.onload = () => { if(engCfg().prof !== id || cfg.dgPhoto === false) return; ph.style.backgroundImage = `url("${c.u}")`; ph.classList.add("on"); if(cr) cr.textContent = c.n + " · foto: Wikimedia Commons"; };
+    img.onerror = () => tryOne(i + 1); img.src = c.u; };
+  tryOne(0);
 }
 function dashTachSync(){
   const on = !!cfg.dgTach, el = $("dashTach"), b = $("dgTachBtn"); if(!el) return;
@@ -9428,7 +9436,7 @@ function dashGaugeStep(d){
 }
 function dashBindGauge(){
   $("dgTachBtn").onclick = () => { cfg.dgTach = !cfg.dgTach; saveCfg(); TACH.prof = ""; dashTachSync(); };
-  $("dgPhotoBtn").onclick = () => { cfg.dgPhoto = cfg.dgPhoto === false; saveCfg(); dashPhotoSync(); };
+  $("dgPhotoBtn").onclick = e => { e.stopPropagation(); cfg.dgPhoto = cfg.dgPhoto === false; saveCfg(); $("dgPhotoBtn")._clicked = 1; dashPhotoSync(); toast(cfg.dgPhoto === false ? "Foto do carro desligada." : "Foto do carro ligada."); };
   dashTachSync(); dashPhotoSync();
   $("dgPrev").onclick = () => dashGaugeStep(-1);
   $("dgNext").onclick = () => dashGaugeStep(1);
@@ -20849,12 +20857,13 @@ select option,select optgroup{background:#fff;color:#111}
         '<span class="n">' + (i + 1) + '. ' + esc2(t.artist) + ' — ' + esc2(t.title) + '</span>' + (t.yt ? '<span class="q yt">YT</span>' : t.full ? "" : '<span class="q">30 s</span>') + '<span class="d">' + fmt(t.dur) + '</span></button>').join("");
     };
     $w("wampForm").addEventListener("submit", async e => {
-      e.preventDefault(); const q = $w("wampQ").value.trim(); if(!q) return;
+      e.preventDefault(); const q = $w("wampQ").value.trim(); LS.set("lastWampQ", q); try{ LS.set("lastWampSrc", $w("wampSrc").value); }catch(x){} if(!q) return;
       const src = $w("wampSrc").value; LS.set("wampSrc", src); $w("wampPl").innerHTML = '<div class="e">A procurar «' + esc2(q) + '»…</div>';
       try{ W.list = src === "itunes" ? await itunes(q) : src === "youtube" ? await youtube(q) : await audius(q); W.i = -1; renderPl(); }
       catch(err){ $w("wampPl").innerHTML = '<div class="e">' + (String(err && err.message) === "nokey" ? "Para o YouTube Music falta a chave da API do YouTube (Definições › YouTube)." : 'Não consegui ligar a ' + (src === "itunes" ? "iTunes" : src === "youtube" ? "YouTube" : "Audius") + (src === "youtube" && err && err.message ? " (" + esc2(err.message) + ")" : "") + '. Experimenta outra fonte.') + '</div>'; }
     });
     try{ $w("wampSrc").value = LS.get("wampSrc", "audius"); }catch(e){}
+    try{ const q = LS.get("lastWampQ", ""); if(q){ $w("wampQ").value = q; setTimeout(() => { try{ const f = $w("wampForm"); if(f && !W.list.length) (f.requestSubmit ? f.requestSubmit() : f.dispatchEvent(new Event("submit", {cancelable:true}))); }catch(e){} }, 1500); } }catch(e){}   /* v704: a última pesquisa do Amp volta depois de atualizar a página */
     $w("wampPl").addEventListener("click", e => { const b = e.target.closest("[data-i]"); if(b) play(+b.dataset.i); });
 
     /* --- leitor do YouTube (vídeo pequeno no visor; o som sai pelo YouTube, por isso o espectro e as animações usam ritmo simulado) --- */
