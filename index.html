@@ -3689,7 +3689,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v710";
+const APP_VERSION = "v711";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -24050,9 +24050,9 @@ dialog::backdrop{background:#00000080;-webkit-backdrop-filter:blur(4px);backdrop
   if(window.ANDROID) return;
   try{
     const V = document.getElementById("v-media"); if(!V) return;
-    const SECS = [["musica","Música","music"],["radio","Rádio","radio"],["youtube","YouTube","tv"],["spotify","Spotify","music"],["visual","Visual","spark"],["extras","Extras","lock"]];
+    const SECS = [["musica","Música","music"],["radio","Rádio","radio"],["youtube","YouTube","tv"],["spotify","Spotify","music"],["audiolivros","Audiolivros","news"],["visual","Visual","spark"],["extras","Extras","lock"]];
     const secOf = e => { const id = e.id || "", h = (e.querySelector("h2") || {}).textContent || "";
-      if(id === "wampPanel") return "musica"; if(id === "radioPanel") return "radio"; if(id === "spotifyPanel") return "spotify";
+      if(id === "wampPanel") return "musica"; if(id === "abPanel") return "audiolivros"; if(id === "radioPanel") return "radio"; if(id === "spotifyPanel") return "spotify";
       if(id === "ytPanel" || id === "mediaLinks" || /youtube|link|favorit/i.test(h)) return "youtube";
       if(id === "visPanel" || /anima|visual/i.test(h)) return "visual"; return "extras"; };
     const tabs = document.createElement("div"); tabs.id = "mTabs"; tabs.setAttribute("role", "tablist"); tabs.setAttribute("aria-label", "Secções da Media");
@@ -24531,6 +24531,250 @@ dialog[open],.epgdlg:not([hidden]),.trkdlg:not([hidden]){animation:ckIn .18s eas
     document.addEventListener("click", () => pop.classList.remove("on"));
     applyRail();
   }catch(e){ console.log("barra lateral", e); }
+})();
+</script>
+<style>
+/* ===== v711: trânsito na rota, relatório de viagem, audiolivros, futebol ao vivo, perfis ===== */
+#trBanner{position:fixed;left:50%;top:64px;transform:translateX(-50%);z-index:8600;display:flex;align-items:center;gap:10px;padding:10px 18px;border-radius:999px;background:#3a2a06ee;border:1px solid #ffb84d88;color:#fff;font:600 18px/1.2 system-ui,sans-serif;box-shadow:0 10px 30px #0009;-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);max-width:92vw}
+#trBanner.bad{background:#5a0f14ee;border-color:#ff6b6b88}
+#trBanner small{opacity:.8;font-weight:500;font-size:14px}
+#tripCard{position:fixed;right:16px;bottom:16px;z-index:8700;width:min(420px,92vw);padding:16px 18px;border-radius:22px;background:color-mix(in srgb,var(--panel) 90%,transparent);-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px);border:1px solid #ffffff24;box-shadow:0 20px 60px #000a;display:none;flex-direction:column;gap:10px;animation:ckIn .2s ease-out}
+#tripCard.on{display:flex}
+.tripG{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.tripG div{padding:8px 10px;border-radius:12px;background:var(--panel-2);border:1px solid var(--line)}
+.tripG small{display:block;color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.06em}
+.tripG b{font-size:18px;font-variant-numeric:tabular-nums}
+.tripCmp{font-size:13px;font-weight:600}.tripCmp.good{color:#3cd98a}.tripCmp.bad{color:#ffb84d}
+#lastTrip{display:none}#lastTrip.on{display:flex}
+#abPanel .abList{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px;max-height:52vh;overflow:auto}
+#abPanel .abItem{display:flex;flex-direction:column;gap:4px;text-align:left;padding:12px;border-radius:16px;border:1px solid var(--line);background:var(--panel-2);color:var(--fg);cursor:pointer}
+#abPanel .abItem b{font-size:15px;line-height:1.25}#abPanel .abItem span{font-size:12px;color:var(--muted)}
+#abPanel .abItem .pb{height:4px;border-radius:4px;background:#ffffff1a;overflow:hidden;margin-top:4px}#abPanel .abItem .pb i{display:block;height:100%;background:var(--accent)}
+#abNow{display:none;flex-direction:column;gap:8px;padding:12px;border-radius:16px;background:linear-gradient(135deg,color-mix(in srgb,var(--accent) 16%,var(--panel)),var(--panel));border:1px solid var(--line)}
+#abNow.on{display:flex}
+#abChap{max-height:200px;overflow:auto;display:flex;flex-direction:column;gap:4px}
+#abChap button{text-align:left;padding:8px 10px;border-radius:10px;border:0;background:transparent;color:var(--fg);cursor:pointer;font:500 14px/1.3 inherit}
+#abChap button.on{background:color-mix(in srgb,var(--accent) 22%,transparent);font-weight:700}
+#fbPanel .fbList{display:flex;flex-direction:column;gap:8px}
+#fbPanel .fbM{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:10px;padding:10px 14px;border-radius:16px;background:var(--panel-2);border:1px solid var(--line)}
+#fbPanel .fbM.live{border-color:#ff4d5e88;background:linear-gradient(135deg,#ff4d5e1a,var(--panel-2))}
+#fbPanel .fbT{display:flex;align-items:center;gap:8px;min-width:0;font-weight:600}#fbPanel .fbT.r{justify-content:flex-end;text-align:right}
+#fbPanel .fbT img{width:28px;height:28px;object-fit:contain;flex:none}
+#fbPanel .fbT span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#fbPanel .fbS{text-align:center;min-width:90px}#fbPanel .fbS b{font:800 24px/1 inherit;font-variant-numeric:tabular-nums}
+#fbPanel .fbS small{display:block;font-size:12px;color:var(--muted);margin-top:3px}
+#fbPanel .fbM.live .fbS small{color:#ff4d5e;font-weight:700}
+#fbPanel .fbL{font-size:12px;color:var(--muted);grid-column:1/-1;text-align:center;margin-top:-4px}
+#profChip{cursor:pointer}
+#profPop{position:fixed;z-index:9000;top:60px;min-width:260px;padding:10px;border-radius:20px;background:color-mix(in srgb,var(--panel) 94%,transparent);-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px);border:1px solid #ffffff24;box-shadow:0 20px 60px #0009;display:none;flex-direction:column;gap:6px}
+#profPop.on{display:flex;animation:ckIn .15s ease-out}
+#profPop button{display:flex;align-items:center;gap:10px;min-height:48px;padding:0 12px;border-radius:12px;border:0;background:transparent;color:var(--fg);font:600 15px/1 inherit;cursor:pointer;text-align:left}
+#profPop button:hover{background:var(--panel-2)}#profPop button.on{background:color-mix(in srgb,var(--accent) 22%,transparent)}
+#profPick{position:fixed;inset:0;z-index:9500;display:none;align-items:center;justify-content:center;background:#000c;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
+#profPick.on{display:flex}
+#profPick .pp{display:flex;flex-direction:column;align-items:center;gap:18px;color:#fff}
+#profPick .pr{display:flex;gap:16px;flex-wrap:wrap;justify-content:center}
+#profPick .pr button{width:150px;height:150px;border-radius:28px;border:1px solid #ffffff2e;background:linear-gradient(160deg,#1d3d66,#0c1424);color:#fff;font:700 18px/1.2 inherit;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;cursor:pointer}
+#profPick .pr button i{font-style:normal;font-size:44px}
+</style>
+<script>
+(function(){
+  if(window.ANDROID) return;
+  const beep = n => { try{ rdBeep(n); }catch(e){} };
+  const say = t => { try{ ckTTS(t); }catch(e){} };
+  const getJ = async (u, opt) => { opt = opt || {};
+    const tries = []; if(opt.direct !== false) tries.push(u);
+    try{ const b = BOXPX() || (cfg.pkey ? "https://ramaro.ddns.net" : ""); if(b) tries.push(pxVia(b, cfg.pkey, u, opt.ref)); }catch(e){}
+    try{ if(typeof px === "function") tries.push(px(u, opt.ref)); }catch(e){}
+    for(const t of tries){ try{ const c = new AbortController(), tm = setTimeout(() => c.abort(), opt.to || 9000); const r = await fetch(t, {signal:c.signal}); clearTimeout(tm); if(r.ok) return await r.json(); }catch(e){} }
+    return null; };
+
+  /* ============ 1) Trânsito e incidentes à frente (Waze) ============ */
+  try{
+    const TR = {alerts:[], at:null, t:0, warned:{}, busy:false};
+    const trOn = () => cfg.trafficOn !== false;
+    const ban = document.createElement("div"); ban.id = "trBanner"; ban.hidden = true; document.body.appendChild(ban);
+    const TYP = {ACCIDENT:["💥", "Acidente"], HAZARD:["⚠️", "Perigo na estrada"], ROAD_CLOSED:["⛔", "Estrada cortada"], JAM:["🚗", "Trânsito parado"], CONSTRUCTION:["🚧", "Obras"]};
+    const SUB = {HAZARD_ON_ROAD_CONSTRUCTION:["🚧", "Obras"], HAZARD_ON_ROAD_OBJECT:["⚠️", "Objeto na estrada"], HAZARD_ON_ROAD_CAR_STOPPED:["⚠️", "Carro parado na via"], HAZARD_ON_SHOULDER_CAR_STOPPED:["⚠️", "Carro parado na berma"], HAZARD_WEATHER_FOG:["🌫️", "Nevoeiro"], HAZARD_WEATHER_FLOOD:["🌊", "Inundação"], HAZARD_ON_ROAD_POT_HOLE:["⚠️", "Buraco na estrada"], JAM_STAND_STILL_TRAFFIC:["🚗", "Trânsito parado"], JAM_HEAVY_TRAFFIC:["🚗", "Trânsito intenso"]};
+    const load = async p => {
+      if(TR.busy) return; if(TR.at && rdDist(TR.at, p) < 4000 && Date.now() - TR.t < 120000) return; TR.busy = true;
+      try{ const d = .14, u = `https://www.waze.com/live-map/api/georss?top=${(p.lat + d).toFixed(4)}&bottom=${(p.lat - d).toFixed(4)}&left=${(p.lon - d * 1.3).toFixed(4)}&right=${(p.lon + d * 1.3).toFixed(4)}&env=row&types=alerts,traffic`;
+        const j = await getJ(u, {direct:false, ref:"https://www.waze.com/live-map/"});
+        if(j){ TR.at = {lat:p.lat, lon:p.lon}; TR.t = Date.now();
+          const A = (j.alerts || []).filter(a => a.location && TYP[a.type] && a.type !== "POLICE").map(a => { const s = SUB[a.subtype] || TYP[a.type]; return {id:a.uuid || a.id, lat:a.location.y, lon:a.location.x, ico:s[0], txt:s[1], street:a.street || "", bad:a.type === "ACCIDENT" || a.type === "ROAD_CLOSED"}; });
+          (j.jams || []).filter(x => x.level >= 3 && x.line && x.line.length).forEach(x => { const s = x.line[0]; A.push({id:"j" + (x.uuid || x.id), lat:s.y, lon:s.x, ico:"🚗", txt:x.level >= 4 ? "Trânsito parado" : "Trânsito lento", street:(x.street || "") + (x.delay > 60 ? " · +" + Math.round(x.delay / 60) + " min" : ""), bad:false, jam:1}); });
+          TR.alerts = A; try{ LZ.log("trânsito: alertas", {n:A.length}); }catch(e){} }
+      }catch(e){} TR.busy = false; };
+    const tick = () => {
+      if(!trOn()){ ban.hidden = true; return; } let p0 = null; try{ p0 = rdPos(); }catch(e){} if(!p0){ ban.hidden = true; return; }
+      if(p0.kmh > 15) load(p0);
+      const p = rdProject(p0), v = Math.max(1, (p.kmh || 0) / 3.6); let best = null;
+      for(const a of TR.alerts){ const d = rdDist(p, a); if(d > Math.max(2500, v * 90)) continue;
+        if(p.hd != null){ let g = Math.abs(rdBearing(p, a) - p.hd); g = Math.min(g, 360 - g); if(g > (d < 200 ? 75 : 40)) continue; }
+        if(!best || d < best.d) best = {a, d}; }
+      if(best && p.kmh > 10){ const a = best.a, dt = best.d < 1000 ? Math.round(best.d / 10) * 10 + " m" : (best.d / 1000).toFixed(1) + " km";
+        ban.className = a.bad ? "bad" : ""; ban.innerHTML = `${a.ico} ${a.txt} a ${dt}${a.street ? ` <small>${String(a.street).replace(/</g, "&lt;").slice(0, 50)}</small>` : ""}`; ban.hidden = false;
+        if(!TR.warned[a.id] && best.d / v <= 40){ TR.warned[a.id] = 1; beep(a.bad ? 3 : 1); say(a.txt + " a " + (best.d < 1000 ? Math.round(best.d / 50) * 50 + " metros" : (best.d / 1000).toFixed(1).replace(".", ",") + " quilómetros")); } }
+      else ban.hidden = true; };
+    setInterval(tick, 1000);
+    /* interruptor junto dos radares */
+    const ctl = () => { const t = document.getElementById("setToll"); if(!t || document.getElementById("setTraffic")) return; const l = document.createElement("label"); l.className = "row small"; l.innerHTML = '<input type="checkbox" id="setTraffic"> Trânsito e incidentes à frente (acidentes, obras, estradas cortadas, filas) — dados do Waze';
+      t.closest("label").after(l); const cb = l.querySelector("input"); cb.checked = cfg.trafficOn !== false; cb.onchange = () => { cfg.trafficOn = cb.checked; saveCfg(); }; };
+    setInterval(ctl, 2000);
+  }catch(e){ console.log("trânsito", e); }
+
+  /* ============ 6) Relatório de cada viagem ============ */
+  try{
+    const card = document.createElement("div"); card.id = "tripCard"; document.body.appendChild(card);
+    let lastShift = "", driveStart = 0, pending = 0;
+    const fmtD = s => { s = Math.round(s); const h = Math.floor(s / 3600), m = Math.round(s % 3600 / 60); return h ? h + " h " + String(m).padStart(2, "0") : m + " min"; };
+    const html = (t, avg, full) => { const wh = t.energy_used && t.odometer_distance ? t.energy_used * 1000 / t.odometer_distance : NaN, secs = t.ended_at - t.started_at, cost = (t.energy_used || 0) * (typeof tarIn === "function" ? tarIn() : .21);
+      const cmp = isFinite(wh) && avg ? Math.round((wh / avg - 1) * 100) : null;
+      return `<div class="row" style="align-items:center"><b style="font-size:17px">🏁 ${full ? "Viagem terminada" : "Última viagem"}</b><span class="spacer"></span>${full ? '<button class="btn" data-x style="min-height:40px">Fechar</button>' : ""}</div>
+        <div class="small muted">${String(t.starting_location || "").replace(/</g, "&lt;").slice(0, 40)} → ${String(t.ending_location || "").replace(/</g, "&lt;").slice(0, 40)}</div>
+        <div class="tripG"><div><small>Distância</small><b>${(+t.odometer_distance || 0).toFixed(1)} km</b></div><div><small>Tempo</small><b>${fmtD(secs)}</b></div><div><small>Média</small><b>${secs > 0 ? Math.round(t.odometer_distance / (secs / 3600)) : "--"} km/h</b></div>
+        <div><small>Consumo</small><b>${isFinite(wh) ? Math.round(wh) : "--"} Wh/km</b></div><div><small>Energia</small><b>${(+t.energy_used || 0).toFixed(1)} kWh</b></div><div><small>Custo</small><b>${cost.toLocaleString("pt-PT", {style:"currency", currency:"EUR"})}</b></div></div>
+        ${cmp != null ? `<div class="tripCmp ${cmp <= 0 ? "good" : "bad"}">${cmp <= 0 ? "▼ " + Math.abs(cmp) + "% abaixo" : "▲ " + cmp + "% acima"} da tua média dos últimos 30 dias (${Math.round(avg)} Wh/km)</div>` : ""}`; };
+    const avgWh = async () => { const c = LS.get("tripAvg", null); if(c && Date.now() - c.t < 864e5) return c.v;
+      try{ const to = Math.floor(Date.now() / 1000), from = to - 30 * 86400; const r = await tessie(cfg.vin + "/drives", {params:{distance_format:"km", from, to}}); const d = (r.results || []).filter(x => x.odometer_distance > 2 && x.energy_used > 0);
+        const km = d.reduce((s, x) => s + x.odometer_distance, 0), e = d.reduce((s, x) => s + x.energy_used, 0); const v = km ? e * 1000 / km : null; LS.set("tripAvg", {t:Date.now(), v}); return v; }catch(e){ return null; } };
+    const renderLast = () => { const t = LS.get("lastTrip", null), host = document.querySelector("#v-car .carSum"); if(!host) return; let el = document.getElementById("lastTrip");
+      if(!el){ el = document.createElement("div"); el.id = "lastTrip"; el.className = "panel"; el.style.flexDirection = "column"; el.style.gap = "10px"; host.after(el); }
+      if(!t){ el.classList.remove("on"); return; } el.innerHTML = html(t.trip, t.avg, false); el.classList.add("on"); };
+    const fetchTrip = async () => { if(!cfg.vin || !cfg.token || demo()) return;
+      try{ const to = Math.floor(Date.now() / 1000), from = Math.floor((driveStart || Date.now() - 4 * 3600e3) / 1000) - 600; const r = await tessie(cfg.vin + "/drives", {params:{distance_format:"km", from, to}});
+        const d = (r.results || []).sort((a, b) => b.ended_at - a.ended_at)[0]; if(!d || d.odometer_distance < 0.5) return; if(LS.get("lastTripId", 0) === d.id) return; LS.set("lastTripId", d.id);
+        const avg = await avgWh(); LS.set("lastTrip", {trip:d, avg}); card.innerHTML = html(d, avg, true); card.classList.add("on"); renderLast();
+        clearTimeout(card._t); card._t = setTimeout(() => card.classList.remove("on"), 45000);
+        try{ LZ.log("viagem: relatório", {km:d.odometer_distance, kwh:d.energy_used}); }catch(e){} }catch(e){} };
+    card.addEventListener("click", e => { if(e.target.closest("[data-x]")) card.classList.remove("on"); });
+    setInterval(() => { try{ const sh = (car && car.drive_state && car.drive_state.shift_state) || "P";
+      if(["D", "R", "N"].includes(sh) && !["D", "R", "N"].includes(lastShift)) driveStart = Date.now();
+      if(sh === "P" && ["D", "R", "N"].includes(lastShift)){ clearTimeout(pending); pending = setTimeout(fetchTrip, 120000); }   /* a Tessie fecha a viagem ~1–2 min depois de parar */
+      if(["D", "R", "N"].includes(sh)) clearTimeout(pending); lastShift = sh; }catch(e){} }, 4000);
+    setTimeout(renderLast, 1500);
+    window.__tripTest = fetchTrip;
+  }catch(e){ console.log("viagem", e); }
+
+  /* ============ 9) Audiolivros (LibriVox, via Internet Archive) ============ */
+  try{
+    const V = document.getElementById("v-media"); if(!V) throw 0;
+    const P = document.createElement("div"); P.className = "panel mWin"; P.id = "abPanel";
+    P.innerHTML = `<div class="row"><h2>Audiolivros</h2><span class="spacer"></span><span class="small muted">LibriVox · domínio público</span></div>
+      <form class="row" id="abForm" style="flex-wrap:nowrap"><input type="search" id="abQ" placeholder="Procurar audiolivro ou autor (ex.: Eça, Camilo, Pessoa)"><button class="btn primary">Procurar</button></form>
+      <div class="tabs" id="abLang"><button class="tab" data-l="Portuguese" aria-selected="true">Português</button><button class="tab" data-l="English" aria-selected="false">Inglês</button><button class="tab" data-l="" aria-selected="false">Todas as línguas</button></div>
+      <div id="abNow"><div class="row" style="align-items:center"><b id="abTitle" style="flex:1;min-width:0"></b><button class="btn" id="abBack" aria-label="Recuar 30 segundos">−30 s</button><button class="btn primary" id="abPlay">⏸ Pausa</button><button class="btn" id="abFwd" aria-label="Avançar 30 segundos">+30 s</button></div>
+        <input type="range" id="abSeek" min="0" max="1000" value="0" aria-label="Posição no capítulo"><div class="small muted" id="abInfo"></div><div id="abChap"></div></div>
+      <div class="abList" id="abList"><p class="small muted">A carregar…</p></div>`;
+    const yt = document.getElementById("ytPanel"); (yt || V.lastElementChild).after(P);
+    const A = new Audio(); A.preload = "auto"; A._noAmp = false; let book = null, chaps = [], ci = 0, lang = LS.get("abLang", "Portuguese");
+    const POS = LS.get("abPos", {});
+    const fmt = s => { s = Math.floor(s || 0); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60; return (h ? h + ":" + String(m).padStart(2, "0") : m) + ":" + String(x).padStart(2, "0"); };
+    const search = async q => { const L = document.getElementById("abList"); L.innerHTML = '<p class="small muted">A procurar…</p>';
+      let qs = "collection:librivoxaudio" + (lang ? ` AND language:(${lang})` : "") + (q ? ` AND (title:(${q}) OR creator:(${q}))` : "");
+      const u = "https://archive.org/advancedsearch.php?q=" + encodeURIComponent(qs) + "&fl[]=identifier&fl[]=title&fl[]=creator&fl[]=runtime&rows=60&output=json&sort[]=downloads+desc";
+      const j = await getJ(u); const docs = (j && j.response && j.response.docs) || [];
+      if(!docs.length){ L.innerHTML = '<p class="small muted">Nada encontrado' + (lang === "Portuguese" ? " em português. Experimenta «Todas as línguas»." : ".") + "</p>"; return; }
+      L.innerHTML = docs.map(d => { const p = POS[d.identifier]; return `<button type="button" class="abItem" data-id="${d.identifier}"><b>${String(d.title || "").replace(/</g, "&lt;")}</b><span>${String([].concat(d.creator || "")[0] || "").replace(/</g, "&lt;")}${d.runtime ? " · " + d.runtime : ""}</span>${p ? `<span>▶ Continuar: capítulo ${p.ci + 1}, ${fmt(p.t)}</span>` : ""}</button>`; }).join(""); };
+    const savePos = () => { if(!book) return; POS[book.id] = {ci, t:Math.floor(A.currentTime || 0), at:Date.now(), title:book.title}; LS.set("abPos", POS); };
+    const playCh = (i, t) => { ci = Math.max(0, Math.min(chaps.length - 1, i)); const c = chaps[ci]; A.src = "https://archive.org/download/" + book.id + "/" + encodeURIComponent(c.name);
+      A.currentTime = 0; A.onloadedmetadata = () => { if(t) A.currentTime = t; }; A.play().catch(() => {});
+      document.getElementById("abChap").querySelectorAll("button").forEach((b, j) => b.classList.toggle("on", j === ci)); document.getElementById("abInfo").textContent = "Capítulo " + (ci + 1) + " de " + chaps.length + " · " + c.title;
+      try{ const W = window.__wamp; if(W && W.E && !W.E.paused()) W.E.pause(); const ra = document.getElementById("radioAud"); if(ra && !ra.paused) ra.pause(); }catch(e){} };
+    const open = async id => { const j = await getJ("https://archive.org/metadata/" + id); if(!j || !j.files){ toast("Não consegui abrir este audiolivro.", true); return; }
+      chaps = j.files.filter(f => /64kb\.mp3$|_64kb\.mp3$/i.test(f.name) || f.format === "64Kbps MP3").sort((a, b) => a.name.localeCompare(b.name, undefined, {numeric:true}))
+        .map(f => ({name:f.name, title:f.title || f.name.replace(/_64kb\.mp3$/i, "").replace(/_/g, " "), len:+f.length || 0}));
+      if(!chaps.length) chaps = j.files.filter(f => /\.mp3$/i.test(f.name)).map(f => ({name:f.name, title:f.title || f.name, len:+f.length || 0}));
+      if(!chaps.length){ toast("Este audiolivro não tem ficheiros de som.", true); return; }
+      book = {id, title:(j.metadata && j.metadata.title) || id}; document.getElementById("abTitle").textContent = book.title;
+      document.getElementById("abChap").innerHTML = chaps.map((c, i) => `<button type="button" data-c="${i}">${i + 1}. ${String(c.title).replace(/</g, "&lt;")}${c.len ? " · " + fmt(c.len) : ""}</button>`).join("");
+      document.getElementById("abNow").classList.add("on"); const p = POS[id]; playCh(p ? p.ci : 0, p ? p.t : 0); if(p) toast("A continuar: capítulo " + (p.ci + 1) + ", " + fmt(p.t)); };
+    P.addEventListener("click", e => { const it = e.target.closest(".abItem"); if(it){ open(it.dataset.id); return; } const c = e.target.closest("#abChap [data-c]"); if(c){ playCh(+c.dataset.c, 0); return; }
+      const l = e.target.closest("#abLang [data-l]"); if(l){ lang = l.dataset.l; LS.set("abLang", lang); P.querySelectorAll("#abLang .tab").forEach(b => b.setAttribute("aria-selected", String(b === l))); search(document.getElementById("abQ").value.trim()); } });
+    P.querySelectorAll("#abLang .tab").forEach(b => b.setAttribute("aria-selected", String(b.dataset.l === lang)));
+    document.getElementById("abForm").onsubmit = e => { e.preventDefault(); const q = document.getElementById("abQ").value.trim(); LS.set("abQ", q); search(q); };
+    document.getElementById("abPlay").onclick = () => { A.paused ? A.play().catch(() => {}) : A.pause(); };
+    document.getElementById("abBack").onclick = () => { A.currentTime = Math.max(0, A.currentTime - 30); };
+    document.getElementById("abFwd").onclick = () => { A.currentTime = Math.min(A.duration || 1e9, A.currentTime + 30); };
+    const sk = document.getElementById("abSeek"); let drag = false; sk.oninput = () => { drag = true; }; sk.onchange = () => { if(A.duration) A.currentTime = A.duration * sk.value / 1000; drag = false; };
+    A.addEventListener("play", () => { document.getElementById("abPlay").textContent = "⏸ Pausa"; }); A.addEventListener("pause", () => { document.getElementById("abPlay").textContent = "▶ Continuar"; savePos(); });
+    A.addEventListener("ended", () => { if(ci < chaps.length - 1) playCh(ci + 1, 0); else { delete POS[book.id]; LS.set("abPos", POS); } });
+    A.addEventListener("timeupdate", () => { if(!drag && A.duration) sk.value = Math.round(A.currentTime / A.duration * 1000); const inf = document.getElementById("abInfo"); if(inf && chaps[ci]) inf.textContent = "Capítulo " + (ci + 1) + " de " + chaps.length + " · " + fmt(A.currentTime) + " / " + fmt(A.duration) + " · " + chaps[ci].title; });
+    setInterval(() => { if(!A.paused) savePos(); }, 10000);
+    let loaded = false; const lazy = () => { if(loaded || V.hidden) return; loaded = true; const q = LS.get("abQ", ""); document.getElementById("abQ").value = q; search(q); };
+    setInterval(lazy, 1500);
+    window.__abAudio = A;
+  }catch(e){ if(e) console.log("audiolivros", e); }
+
+  /* ============ 10) Futebol ao vivo (ESPN) ============ */
+  try{
+    const LEAGUES = [["por.1", "Liga Portugal"], ["por.taca.portugal", "Taça de Portugal"], ["uefa.champions", "Liga dos Campeões"], ["uefa.europa", "Liga Europa"], ["uefa.europa.conf", "Liga Conferência"], ["uefa.nations", "Liga das Nações"], ["fifa.world", "Mundial"], ["uefa.euro", "Europeu"], ["fifa.worldq.uefa", "Qualificação Mundial"], ["fifa.friendly", "Particulares"]];
+    const FOLLOW = () => cfg.fbFollow || ["Benfica", "Porto", "Sporting", "Braga", "Portugal"];
+    const S = {games:[], score:{}, t:0};
+    const N = document.getElementById("v-news");
+    const P = document.createElement("div"); P.className = "panel"; P.id = "fbPanel";
+    P.innerHTML = `<div class="row"><h2>⚽ Futebol hoje</h2><span class="spacer"></span><label class="small row" style="gap:6px"><input type="checkbox" id="fbAll"> Todos os jogos</label><label class="small row" style="gap:6px"><input type="checkbox" id="fbGoal"> Avisar golos</label></div><div class="fbList" id="fbList"><p class="small muted">A carregar…</p></div>`;
+    if(N){ const h = N.querySelector(".nw-head"); (h || N.firstElementChild).after(P); }
+    const fol = name => { const n = String(name || "").toLowerCase(); return FOLLOW().some(f => n.includes(String(f).toLowerCase())); };
+    const load = async () => {
+      const d = new Date(), ymd = d.getFullYear() + String(d.getMonth() + 1).padStart(2, "0") + String(d.getDate()).padStart(2, "0"); const all = [];
+      await Promise.all(LEAGUES.map(async ([id, nm]) => { const j = await getJ(`https://site.api.espn.com/apis/site/v2/sports/soccer/${id}/scoreboard?dates=${ymd}`, {to:7000}); ((j && j.events) || []).forEach(ev => { const c = (ev.competitions || [])[0]; if(!c) return;
+        const H = (c.competitors || []).find(x => x.homeAway === "home"), A = (c.competitors || []).find(x => x.homeAway === "away"); if(!H || !A) return;
+        const st = ev.status || {}, ty = st.type || {};
+        all.push({id:ev.id, lg:nm, date:new Date(ev.date), h:{n:H.team.shortDisplayName || H.team.displayName, l:H.team.logo, s:H.score}, a:{n:A.team.shortDisplayName || A.team.displayName, l:A.team.logo, s:A.score}, live:ty.state === "in", done:ty.state === "post", clock:st.displayClock || "", det:ty.shortDetail || ""}); }); }));
+      all.sort((x, y) => (y.live - x.live) || (x.date - y.date)); S.games = all; S.t = Date.now(); render(); goals(); };
+    const goals = () => { const on = cfg.fbGoals !== false; S.games.forEach(g => { if(!(fol(g.h.n) || fol(g.a.n))) return; const k = g.h.s + "-" + g.a.s, old = S.score[g.id];
+      if(old != null && old !== k && g.live && on){ const [oh, oa] = old.split("-").map(Number), sc = +g.h.s > oh ? g.h.n : +g.a.s > oa ? g.a.n : "";
+        if(sc){ beep(3); toast("⚽ Golo do " + sc + "! " + g.h.n + " " + g.h.s + "–" + g.a.s + " " + g.a.n); say("Golo do " + sc + "! " + g.h.n + " " + g.h.s + ", " + g.a.n + " " + g.a.s); } }
+      S.score[g.id] = k; }); };
+    const render = () => { const L = document.getElementById("fbList"); if(!L) return; const all = document.getElementById("fbAll").checked;
+      const list = S.games.filter(g => all || fol(g.h.n) || fol(g.a.n));
+      if(!list.length){ L.innerHTML = `<p class="small muted">${S.games.length ? "Hoje não há jogos das tuas equipas. Liga «Todos os jogos» para ver os outros (" + S.games.length + ")." : "Sem jogos hoje nas competições seguidas."}</p>`; return; }
+      const tm = (t, r) => `<div class="fbT${r ? " r" : ""}">${r ? "" : (t.l ? `<img src="${t.l}" alt="" loading="lazy">` : "")}<span>${String(t.n).replace(/</g, "&lt;")}</span>${r && t.l ? `<img src="${t.l}" alt="" loading="lazy">` : ""}</div>`;
+      L.innerHTML = list.map(g => `<div class="fbM${g.live ? " live" : ""}">${tm(g.h)}<div class="fbS">${g.live || g.done ? `<b>${g.h.s}–${g.a.s}</b>` : `<b style="font-size:18px">${g.date.toLocaleTimeString("pt-PT", {hour:"2-digit", minute:"2-digit"})}</b>`}<small>${g.live ? "● " + (g.clock || "ao vivo") : g.done ? "Terminado" : "Hoje"}</small></div>${tm(g.a, 1)}<div class="fbL">${g.lg}</div></div>`).join(""); };
+    const fa = document.getElementById("fbAll"), fg = document.getElementById("fbGoal"); fa.checked = !!LS.get("fbAll", false); fg.checked = cfg.fbGoals !== false;
+    fa.onchange = () => { LS.set("fbAll", fa.checked); render(); }; fg.onchange = () => { cfg.fbGoals = fg.checked; saveCfg(); };
+    const loop = () => { const live = S.games.some(g => g.live && (fol(g.h.n) || fol(g.a.n))), soon = S.games.some(g => !g.done && g.date - Date.now() < 15 * 60e3);
+      const every = live ? 30e3 : soon ? 60e3 : 10 * 60e3; if(Date.now() - S.t >= every) load(); };
+    setTimeout(load, 3000); setInterval(loop, 15000);
+    window.__fbReload = load;
+  }catch(e){ console.log("futebol", e); }
+
+  /* ============ 12) Perfis por condutor ============ */
+  try{
+    const CFGK = ["scheme", "dashGauge", "engProf", "dgTach", "dgPhoto", "ttsVoice", "fx", "radarVoice", "trafficOn", "fbFollow", "fbGoals"];
+    const LSK = ["radioFavs", "ytfavs", "tvfavs", "wampVol", "lastRadioQ", "lastYtQ", "lastWampQ", "somBox", "autoNight", "mediaSec", "railOrder", "railHidden", "radioVolMini", "abLang", "fbAll", "capasCat"];
+    const getP = () => LS.get("profiles", {}), cur = () => LS.get("profCur", "");
+    const snap = () => { const o = {cfg:{}, ls:{}}; CFGK.forEach(k => { if(cfg[k] !== undefined) o.cfg[k] = cfg[k]; }); LSK.forEach(k => { const v = LS.get(k, undefined); if(v !== undefined) o.ls[k] = v; }); return o; };
+    const saveCur = () => { const c = cur(); if(!c) return; const P = getP(); P[c] = Object.assign(P[c] || {}, snap(), {ico:(P[c] || {}).ico || "👤"}); LS.set("profiles", P); };
+    const load = name => { const P = getP(), p = P[name]; if(!p) return; saveCur(); Object.assign(cfg, p.cfg || {}); saveCfg(); Object.entries(p.ls || {}).forEach(([k, v]) => LS.set(k, v)); LS.set("profCur", name); location.reload(); };
+    const top = document.querySelector(".top"); const chip = document.createElement("span"); chip.className = "chip"; chip.id = "profChip"; chip.setAttribute("role", "button"); chip.tabIndex = 0;
+    const paint = () => { const c = cur(), P = getP(); chip.innerHTML = (c ? (P[c] && P[c].ico || "👤") + " " + c : "👤 Perfis"); };
+    const car0 = document.getElementById("chipCar"); if(top){ (car0 || top.firstChild).before(chip); } paint();
+    const pop = document.createElement("div"); pop.id = "profPop"; document.body.appendChild(pop);
+    const ICOS = ["👤", "🧔", "👩", "🧑", "👦", "👧", "🚗", "⭐"];
+    const render = () => { const P = getP(), c = cur();
+      pop.innerHTML = Object.keys(P).map(n => `<button type="button" data-p="${n.replace(/"/g, "&quot;")}" class="${n === c ? "on" : ""}">${P[n].ico || "👤"} ${n.replace(/</g, "&lt;")}${n === c ? " ✓" : ""}</button>`).join("") +
+        '<button type="button" data-a="new">＋ Novo perfil (com as definições atuais)</button>' + (c ? '<button type="button" data-a="save">💾 Guardar o estado atual em «' + c.replace(/</g, "&lt;") + '»</button><button type="button" data-a="del">🗑 Apagar «' + c.replace(/</g, "&lt;") + '»</button>' : "") +
+        `<label class="small row" style="padding:6px 10px;gap:8px"><input type="checkbox" id="profAsk" ${LS.get("profAsk", true) ? "checked" : ""}> Perguntar quem conduz ao abrir</label>`; };
+    chip.addEventListener("click", e => { e.stopPropagation(); if(pop.classList.contains("on")){ pop.classList.remove("on"); return; } render(); const r = chip.getBoundingClientRect(); pop.style.left = Math.max(8, Math.min(innerWidth - 280, r.left)) + "px"; pop.style.top = (r.bottom + 8) + "px"; pop.classList.add("on"); });
+    pop.addEventListener("click", e => { e.stopPropagation(); const b = e.target.closest("button"); if(!b) return;
+      if(b.dataset.p){ if(b.dataset.p !== cur()) load(b.dataset.p); else pop.classList.remove("on"); return; }
+      const a = b.dataset.a;
+      if(a === "new"){ const n = (prompt("Nome do perfil (ex.: Rui, Ana)") || "").trim().slice(0, 20); if(!n) return; const P = getP(); if(P[n]){ toast("Já existe um perfil com esse nome.", true); return; }
+        saveCur(); P[n] = Object.assign(snap(), {ico:ICOS[Object.keys(P).length % ICOS.length]}); LS.set("profiles", P); LS.set("profCur", n); paint(); render(); toast("Perfil «" + n + "» criado com as definições atuais."); }
+      if(a === "save"){ saveCur(); toast("Guardado no perfil «" + cur() + "»."); pop.classList.remove("on"); }
+      if(a === "del"){ const c = cur(); if(!confirm("Apagar o perfil «" + c + "»? As definições atuais ficam como estão.")) return; const P = getP(); delete P[c]; LS.set("profiles", P); LS.set("profCur", ""); paint(); render(); } });
+    pop.addEventListener("change", e => { if(e.target.id === "profAsk") LS.set("profAsk", e.target.checked); });
+    document.addEventListener("click", () => pop.classList.remove("on"));
+    setInterval(saveCur, 60000); window.addEventListener("pagehide", saveCur);
+    /* ao abrir: quem conduz? (só com 2 ou mais perfis; escolhe sozinho o atual ao fim de 12 s) */
+    const P0 = getP(), names = Object.keys(P0);
+    if(names.length >= 2 && LS.get("profAsk", true) && !sessionStorage.getItem("profAsked")){ sessionStorage.setItem("profAsked", "1");
+      const ov = document.createElement("div"); ov.id = "profPick"; ov.innerHTML = '<div class="pp"><h2 style="margin:0">Quem conduz?</h2><div class="pr">' + names.map(n => `<button type="button" data-p="${n.replace(/"/g, "&quot;")}"><i>${P0[n].ico || "👤"}</i>${n.replace(/</g, "&lt;")}</button>`).join("") + '</div><div class="small" style="opacity:.7">Continua com «' + (cur() || names[0]).replace(/</g, "&lt;") + '» daqui a 12 s</div></div>';
+      document.body.appendChild(ov); ov.classList.add("on"); const t = setTimeout(() => ov.remove(), 12000);
+      ov.addEventListener("click", e => { const b = e.target.closest("[data-p]"); clearTimeout(t); ov.remove(); if(b && b.dataset.p !== cur()) load(b.dataset.p); }); }
+  }catch(e){ console.log("perfis", e); }
 })();
 </script>
 </body>
