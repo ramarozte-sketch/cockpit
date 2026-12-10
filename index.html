@@ -1238,6 +1238,7 @@ body.layout-atv .rail{display:none}
         <button class="btn" id="btnCinema" aria-pressed="false">Modo cinema</button>
         <button class="btn" id="btnLeavePassenger" hidden>Sair do modo passageiro</button>
         <button class="btn" id="btnFull">Ecrã inteiro</button>
+        <button class="btn" id="btnHttpDir" hidden style="opacity:.6;font-size:.85em;padding:6px 10px" title="Abre a versão http do Cockpit (com as tuas definições): o servidor IPTV http funciona sem proxy">🔓 Sem proxy</button>
       </div>
       <div class="banner" id="tvEmpty" hidden>Ainda não há lista. Em Definições, coloca o link M3U ou os dados Xtream do teu fornecedor IPTV. Esta app não fornece canais nem subscrições.</div>
       <div class="banner" id="tvLock" hidden>🔒 TV bloqueada: o carro está em andamento. Volta a funcionar quando parares em P. (Rádio e podcasts continuam disponíveis.)</div>
@@ -2381,17 +2382,16 @@ function goHttpDirect(){
     location.href = HTTP_MIRROR + "#ckimp=" + encodeURIComponent(btoa(unescape(encodeURIComponent(JSON.stringify(o)))));
   }catch(e){ location.href = HTTP_MIRROR; }
 }
+/* v691: em vez do aviso a meio do ecrã, um botão discreto «🔓 Sem proxy» no menu da TV (só na página https com servidor IPTV http) */
 function offerHttpDirect(why){
   try{
-    if(location.protocol !== "https:" || !/^http:/i.test(cfg.xs || cfg.m3u || "") || document.getElementById("httpDirBar")) return;
-    const b = document.createElement("div"); b.id = "httpDirBar";
-    b.style.cssText = "position:fixed;left:50%;top:12px;transform:translateX(-50%);z-index:99999;background:#1b2436;color:#fff;border:1px solid #7cc4ff;border-radius:14px;padding:12px 14px;display:flex;gap:10px;align-items:center;max-width:92vw;font:600 15px/1.3 system-ui,sans-serif;box-shadow:0 8px 30px #0008";
-    b.innerHTML = '<span>O servidor IPTV ' + (why ? "(" + esc(why) + ") " : "") + 'só funciona sem proxy na versão <b>http</b> do Cockpit. Abrir lá, com as tuas definições?</span><button class="btn primary" id="httpDirGo">Abrir sem proxy</button><button class="btn" id="httpDirNo"><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" style="vertical-align:-2px"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" fill="none"/></svg></button>';
-    document.body.appendChild(b);
-    document.getElementById("httpDirGo").onclick = goHttpDirect;
-    document.getElementById("httpDirNo").onclick = () => b.remove();
+    const b = document.getElementById("btnHttpDir"); if(!b) return;
+    if(location.protocol !== "https:" || !/^http:/i.test(cfg.xs || cfg.m3u || "")){ b.hidden = true; return; }
+    b.hidden = false; if(why) b.title = "O servidor IPTV (" + why + ") só funciona sem proxy na versão http do Cockpit. Toca para abrir lá, com as tuas definições.";
+    if(!b._on){ b._on = 1; b.onclick = goHttpDirect; }
   }catch(e){}
 }
+document.addEventListener("DOMContentLoaded", () => setTimeout(() => offerHttpDirect(""), 0));
 (() => { try{
   const m = /[#&]ckimp=([^&]+)/.exec(location.hash || ""); if(!m) return;
   const o = JSON.parse(decodeURIComponent(escape(atob(decodeURIComponent(m[1])))));
@@ -3684,7 +3684,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v690";
+const APP_VERSION = "v691";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
