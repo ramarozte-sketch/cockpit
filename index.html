@@ -3687,7 +3687,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v692";
+const APP_VERSION = "v693";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -10005,12 +10005,12 @@ function saverItems(c){
   const num = (v, d, u) => isFinite(v) ? (+v).toFixed(d) + (u || "") : "—";
   const tp = [vs.tpms_pressure_fl, vs.tpms_pressure_fr, vs.tpms_pressure_rl, vs.tpms_pressure_rr];
   const val = {
-    bat: num(cs.battery_level, 0, " %"), aut: num(cs.battery_range, 0, " km"),
+    bat: num(cs.battery_level, 0, " %"), aut: isFinite(cs.battery_range) ? Math.round(cs.battery_range * MI) + " km" : "—",   /* v693: a Tesla dá milhas */
     carr: cs.charging_state ? String(cs.charging_state) : "—", pot: num(cs.charger_power, 1, " kW"),
     fim: isFinite(cs.minutes_to_full_charge) ? cs.minutes_to_full_charge + " min" : "—",
     vel: isFinite(ds.speed) ? Math.round(ds.speed * MI) + " km/h" : "—", est: ds.shift_state ? String(ds.shift_state) : "P",
     tint: num(cl.inside_temp, 1, " °C"), text: num(cl.outside_temp, 1, " °C"),
-    lock: vs.locked == null ? "—" : vs.locked ? "Sim" : "Não", odo: num(vs.odometer, 0, " km"),
+    lock: vs.locked == null ? "—" : vs.locked ? "Sim" : "Não", odo: isFinite(vs.odometer) ? Math.round(vs.odometer * MI).toLocaleString("pt-PT") + " km" : "—",   /* v693: estava em milhas (27 903 → 44 905 km) */
     pneu: tp.every(isFinite) ? tp.map(v => (+v).toFixed(1)).join(" · ") : "—"
   };
   const out = [];
