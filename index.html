@@ -3689,7 +3689,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v714";
+const APP_VERSION = "v715";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -9311,44 +9311,42 @@ const DG_NAMES = {supercar:"Supercarro", toro:"Toro (estilo Lamborghini)", moder
    moldura hexagonal angulosa, arco de segmentos trapezoidais em amarelo que passam a vermelho na zona alta, mudança enorme
    num hexágono ao centro, valor digital numa caixa trapezoidal, linhas em «Y» e modo de condução. Sem logótipos nem marcas. */
 function gToro(el, o){
+  /* v715: em formato horizontal (como nos painéis dos superdesportivos de motor central): barra de segmentos inclinados que sobem
+     para a direita, mudança num hexágono, valor digital grande; velocímetro e conta-rotações ficam um por cima do outro */
   o = o || {}; const lo = o.min ?? GAUGE.min, hi = o.max ?? GAUGE.max, red = o.red ?? GAUGE.red, step = o.step ?? GAUGE.step, unit = o.unit || "KM/H", lblDiv = o.lblDiv || 1;
-  const Y = "#ffc400", RD = "#ff3b1f", A0 = 140, SW = 260, cx = 150, cy = 152, N = 46, r1 = 102, r2 = 127;
-  const pt = (f, r) => { const a = (A0 + SW*f)*Math.PI/180; return [cx + r*Math.cos(a), cy + r*Math.sin(a)]; };
-  const fr = v => Math.max(0, Math.min(1, (v - lo)/(hi - lo))), fRed = fr(red), uid = "t" + Math.random().toString(36).slice(2, 7);
-  const hex = (r, x, y, rot) => { let q = ""; for(let i = 0; i < 6; i++){ const a = (60*i + (rot || 0))*Math.PI/180; q += (x + r*Math.cos(a)).toFixed(1) + "," + (y + r*Math.sin(a)).toFixed(1) + " "; } return q; };
+  const Y = "#ffc400", RD = "#ff3b1f", N = 48, X0 = 34, X1 = 566, BY = 104, uid = "t" + Math.random().toString(36).slice(2, 7);
+  const fr = v => Math.max(0, Math.min(1, (v - lo)/(hi - lo))), fRed = fr(red), W = (X1 - X0)/N;
+  const hgt = f => 22 + 46*Math.pow(f, 1.35);   /* os segmentos crescem para a direita */
+  const hex = (r, x, y) => { let q = ""; for(let i = 0; i < 6; i++){ const a = (60*i + 30)*Math.PI/180; q += (x + r*Math.cos(a)).toFixed(1) + "," + (y + r*0.92*Math.sin(a)).toFixed(1) + " "; } return q; };
   let segs = "";
-  for(let i = 0; i < N; i++){ const f0 = i/N + .004, f1 = (i + 1)/N - .004, fm = (i + .5)/N, w = fm > fRed ? 1.12 : 1;   /* na zona vermelha os segmentos crescem para fora */
-    const [a, b] = pt(f0, r1), [c, d] = pt(f1, r1), [e, g] = pt(f1, r2 + (w - 1)*45), [h, k] = pt(f0, r2 + (w - 1)*45);
-    segs += `<polygon class="tg" data-f="${fm.toFixed(4)}" points="${a.toFixed(1)},${b.toFixed(1)} ${c.toFixed(1)},${d.toFixed(1)} ${e.toFixed(1)},${g.toFixed(1)} ${h.toFixed(1)},${k.toFixed(1)}" fill="#26262b"/>`; }
+  for(let i = 0; i < N; i++){ const fm = (i + .5)/N, x = X0 + i*W + 1.2, w = W - 3, h = hgt(fm), sk = 7;
+    segs += `<polygon class="tg" data-f="${fm.toFixed(4)}" points="${(x + sk).toFixed(1)},${(BY - h).toFixed(1)} ${(x + w + sk).toFixed(1)},${(BY - h).toFixed(1)} ${(x + w).toFixed(1)},${BY} ${x.toFixed(1)},${BY}" fill="#26262b"/>`; }
   let lbl = "";
-  for(let v = lo; v <= hi + 1e-6; v += step){ const f = fr(v), [x, y] = pt(f, 88), [t1, t2] = pt(f, r1 - 3), [t3, t4] = pt(f, r1 - 9);
-    lbl += `<line x1="${t1.toFixed(1)}" y1="${t2.toFixed(1)}" x2="${t3.toFixed(1)}" y2="${t4.toFixed(1)}" stroke="${v >= red ? RD : "#d8d8dc"}" stroke-width="2"/>`;
-    lbl += `<text x="${x.toFixed(1)}" y="${(y + 4).toFixed(1)}" text-anchor="middle" font-size="12" font-weight="700" font-style="italic" style="fill:${v >= red ? RD : "#e8e8ec"};font-family:'Arial Narrow',Rajdhani,system-ui,sans-serif">${Math.round(v/lblDiv)}</text>`; }
-  el.innerHTML = `<svg viewBox="0 0 300 300" aria-hidden="true"><defs>
-      <linearGradient id="${uid}bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1b1b1f"/><stop offset=".55" stop-color="#0c0c0e"/><stop offset="1" stop-color="#050506"/></linearGradient>
-      <linearGradient id="${uid}fr" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4a4a52"/><stop offset=".5" stop-color="#1a1a1e"/><stop offset="1" stop-color="#3a3a40"/></linearGradient>
+  for(let v = lo; v <= hi + 1e-6; v += step){ const f = fr(v), x = X0 + f*(X1 - X0);
+    lbl += `<line x1="${x.toFixed(1)}" y1="${BY + 4}" x2="${x.toFixed(1)}" y2="${BY + 11}" stroke="${v >= red ? RD : "#d8d8dc"}" stroke-width="2"/><text x="${x.toFixed(1)}" y="${BY + 26}" text-anchor="middle" font-size="14" font-weight="700" font-style="italic" style="fill:${v >= red ? RD : "#e8e8ec"};font-family:'Arial Narrow',Rajdhani,system-ui,sans-serif">${Math.round(v/lblDiv)}</text>`; }
+  el.innerHTML = `<svg viewBox="0 0 600 200" aria-hidden="true"><defs>
+      <linearGradient id="${uid}bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1b1b1f"/><stop offset=".6" stop-color="#0c0c0e"/><stop offset="1" stop-color="#050506"/></linearGradient>
+      <linearGradient id="${uid}fr" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4a4a52"/><stop offset=".5" stop-color="#18181c"/><stop offset="1" stop-color="#3a3a40"/></linearGradient>
       <filter id="${uid}gl" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="3" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>
-    <polygon points="${hex(148, 150, 150, 30)}" fill="url(#${uid}bg)" stroke="url(#${uid}fr)" stroke-width="4"/>
-    <polygon points="${hex(139, 150, 150, 30)}" fill="none" stroke="#ffffff10" stroke-width="1.5"/>
-    <path d="M22 112 L22 188 M278 112 L278 188" stroke="${Y}" stroke-width="3" stroke-linecap="square" opacity=".85"/>
-    <path d="M150 262 L150 286 M150 262 L128 248 M150 262 L172 248" stroke="#ffffff30" stroke-width="2" fill="none"/>
+    <polygon points="22,4 578,4 596,24 596,176 578,196 22,196 4,176 4,24" fill="url(#${uid}bg)" stroke="url(#${uid}fr)" stroke-width="3"/>
+    <path d="M14 34 L14 166 M586 34 L586 166" stroke="${Y}" stroke-width="3" opacity=".85"/>
     ${segs}${lbl}
-    <text class="md" x="150" y="84" text-anchor="middle" font-size="8.5" font-weight="800" letter-spacing="4" style="fill:${Y};font-family:'Arial Narrow',system-ui,sans-serif">◀ STRADA ▶</text>
-    <polygon class="hx" points="${hex(50, 150, 140, 30)}" fill="#060607" stroke="${Y}" stroke-width="2.5"/>
-    <polygon points="${hex(43, 150, 140, 30)}" fill="none" stroke="#ffffff14" stroke-width="1"/>
-    <text class="gg" x="150" y="163" text-anchor="middle" font-size="64" font-weight="800" font-style="italic" style="fill:#ffffff;font-family:'Arial Narrow',system-ui,sans-serif" filter="url(#${uid}gl)">P</text>
-    <polygon points="98,198 202,198 192,234 108,234" fill="#0a0a0c" stroke="#ffffff26" stroke-width="1.5"/>
-    <text class="vv" x="150" y="226" text-anchor="middle" font-size="30" font-weight="800" style="fill:#ffffff;font-family:'Arial Narrow',system-ui,sans-serif;font-variant-numeric:tabular-nums">0</text>
-    <text x="150" y="249" text-anchor="middle" font-size="9" font-weight="700" letter-spacing="3" style="fill:#9a9aa2;font-family:system-ui,sans-serif">${unit}</text></svg>`;
+    <text class="md" x="40" y="172" font-size="12" font-weight="800" letter-spacing="4" style="fill:${Y};font-family:'Arial Narrow',system-ui,sans-serif">◀ STRADA ▶</text>
+    <polygon points="232,146 368,146 358,188 242,188" fill="#0a0a0c" stroke="#ffffff26" stroke-width="1.5"/>
+    <text class="vv" x="300" y="180" text-anchor="middle" font-size="34" font-weight="800" style="fill:#ffffff;font-family:'Arial Narrow',system-ui,sans-serif;font-variant-numeric:tabular-nums">0</text>
+    <text x="384" y="182" font-size="11" font-weight="700" letter-spacing="3" style="fill:#9a9aa2;font-family:system-ui,sans-serif">${unit}</text>
+    <polygon class="hx" points="${hex(30, 532, 162)}" fill="#060607" stroke="${Y}" stroke-width="2.5"/>
+    <text class="gg" x="532" y="177" text-anchor="middle" font-size="40" font-weight="800" font-style="italic" style="fill:#ffffff;font-family:'Arial Narrow',system-ui,sans-serif" filter="url(#${uid}gl)">P</text></svg>`;
   const segEls = [...el.querySelectorAll(".tg")].map(n => ({n, f:+n.dataset.f})), vv = el.querySelector(".vv"), gg = el.querySelector(".gg"), hx = el.querySelector(".hx"), md = el.querySelector(".md");
   let lastN = -2;
   const fn = (val, gear, shown) => { const f = fr(val); let n = -1; segEls.forEach((s, i) => { if(s.f <= f + .5/N) n = i; });
     if(n !== lastN){ lastN = n; segEls.forEach((s, i) => { const on = i <= n, hot = s.f > fRed; s.n.setAttribute("fill", on ? (hot ? RD : Y) : (hot ? "#3a1512" : "#26262b")); s.n.setAttribute("filter", on && i >= n - 1 ? `url(#${uid}gl)` : ""); }); }
     vv.textContent = Math.round(shown ?? val); gg.textContent = gear || "";
-    const shift = f >= fRed; hx.setAttribute("stroke", shift ? (Date.now() % 300 < 150 ? RD : "#ffffff") : Y);   /* luz de passagem de caixa a piscar */
+    const shift = f >= fRed; hx.setAttribute("stroke", shift ? (Date.now() % 300 < 150 ? RD : "#ffffff") : Y);
     md.textContent = shift ? "◀ CORSA ▶" : f > .55 ? "◀ SPORT ▶" : "◀ STRADA ▶"; md.style.fill = shift ? RD : f > .55 ? "#ff8a00" : Y; };
   if(!o.min && o.min !== 0) GAUGE.fn = fn; return fn;
 }
+
 /* v687: mostrador «Supercarro» — anéis em camadas, arco de progresso em gradiente com brilho, zona vermelha, ponteiro fino
    com rasto, número digital grande e mudança. Usado também (com outra escala) para o conta-rotações. */
 function gSuper(el, o){
@@ -9388,7 +9386,7 @@ function tachRange(){ const p = (typeof ENG_PROFILES === "object" && ENG_PROFILE
    Desportivo, Horizontal), com a escala de rotações do motor do som */
 function tachBuild(){ const el = $("dashTach"); if(!el) return; const r = tachRange(), st = dashStyle(); TACH.prof = r.prof; TACH.st = st;
   if(r.ev){ el.innerHTML = `<div class="small muted" style="display:grid;place-items:center;height:100%;text-align:center">⚡ O som «Futurista» é elétrico:<br>não tem rotações nem mudanças.</div>`; TACH.fn = null; return; }
-  el.style.aspectRatio = st === "futuro" ? "3 / 1" : "1 / 1";
+  el.style.aspectRatio = st === "futuro" || st === "toro" ? "3 / 1" : "1 / 1";
   if(st === "supercar"){ TACH.range = null; TACH.fn = gSuper(el, r); return; }
   if(st === "toro"){ TACH.range = null; TACH.fn = gToro(el, r); return; }
   const saved = gSnap(); TACH.range = {min:0, max:Math.ceil((r.red + 300)/1000)*1000, red:r.red - 500, step:1000, ev:false, kmh:false, key:""};
@@ -9466,7 +9464,9 @@ function dashGaugeBuild(){
   const nm = $("dgName"); if(nm) nm.textContent = DG_NAMES[st] || st;
   try{ if(cfg.dgTach) dashTachSync(); }catch(e){}
   /* a horizontal é mais curta: proporção 3:1 */
-  box.style.aspectRatio = st === "futuro" ? "3 / 1" : "1 / 1"; box.style.maxWidth = st === "futuro" ? "1040px" : "460px";
+  box.style.aspectRatio = st === "futuro" || st === "toro" ? "3 / 1" : "1 / 1"; box.style.maxWidth = st === "futuro" || st === "toro" ? "1040px" : "460px";
+  /* v715: «Toro»: velocímetro e conta-rotações na horizontal, um por cima do outro */
+  try{ document.querySelectorAll(".dg-row").forEach(r => r.classList.toggle("dgStack", st === "toro")); }catch(e){}
 }
 function dashGaugeSet(v, gear){
   if(!DG.fn) return;
@@ -24445,6 +24445,8 @@ dialog[open],.epgdlg:not([hidden]),.trkdlg:not([hidden]){animation:ckIn .18s eas
         #v-engine.dgShared .d-speedcard > *:not(.dg-photo){position:relative;z-index:1}
         #v-engine.dgShared .dg-row{display:flex;gap:18px;justify-content:center;align-items:center;width:100%;flex-wrap:wrap}
         #v-engine.dgShared .dg-row > div{flex:1 1 300px;max-width:460px}
+.dg-row.dgStack{flex-direction:column!important;flex-wrap:nowrap!important;gap:14px!important}
+.dg-row.dgStack > div{flex:0 0 auto!important;width:100%!important;max-width:1040px!important;aspect-ratio:3 / 1!important}
         #v-engine.dgShared #dashGauge svg,#v-engine.dgShared #dashTach svg{filter:drop-shadow(0 0 18px #5cf2ff33) drop-shadow(0 10px 24px #000a)}
         #v-engine.dgShared .dg-tog{min-height:40px;border-radius:999px;padding:0 14px;background:#0f1e33cc;color:#eaffff;border:1px solid #5cf2ff55;font:inherit;font-size:14px;cursor:pointer;backdrop-filter:blur(6px)}
         #v-engine.dgShared .dg-tog[aria-pressed="true"]{background:#5cf2ff;color:#04121d;border-color:#5cf2ff;box-shadow:0 0 16px #5cf2ff88}
