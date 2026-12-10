@@ -15,7 +15,7 @@ import base64, collections, hashlib, json, math, os, re, socket, ssl, struct, sy
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import urllib.error, urllib.parse, urllib.request
 
-VERSION = "1.5"
+VERSION = "1.6"
 CONF = os.environ.get("SOLARCHARGE_CONF", "/etc/solarcharge.conf")
 ALPH = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 TESSIE = "https://api.tessie.com"
@@ -387,39 +387,51 @@ class Solar:
             g = r.grid
             if g is not None and abs(g) <= 60000:
                 self.today["imp"] += max(g, 0) / 1000.0 * dt; self.today["exp"] += max(-g, 0) / 1000.0 * dt
+        dt_h = min((t - self.last_tick) / 3600.0, 0.2) if self.last_tick > 0 else 0.0   # medido ANTES de atualizar last_tick
         self.last_tick = t
-        self.track_session(t, wall)
+        self.track_session(t, wall, dt_h)
 
     # -------- sessões de carga (uma entrada por cada vez que o carro carrega)
-    def track_session(self, t, wall):
+    def track_session(self, t, wall, dt):
         ch = self.car_state == "Charging"
         if ch and self.sess is None:
             self.sess = {"t0": int(wall), "b0": self.battery, "k": 0.0, "s": 0.0, "g": 0.0, "amps_max": 0, "modo": "box"}
             slog("Sessão de carga iniciada (bateria %d%%)" % self.battery)
         if self.sess is None: return
         sx = self.sess
-        if ch and self.last_tick > 0:
-            dt = min((t - self.last_tick) / 3600.0, 0.2)
-            sol_kw = min(self.car_kw, max(self.pv / 1000.0 - max(self.base, 0.0) / 1000.0, 0.0))
-            sx["k"] += self.car_kw * dt; sx["s"] += sol_kw * dt; sx["g"] += max(self.car_kw - sol_kw, 0.0) * dt
+        if ch:
+            sx.pop("parou_em", None)
+            # o kW da Tessie atrasa-se (lê 0 a carregar): então valem os amperes × 230 V
+            kw = self.car_kw; est = max(self.car_act, 0) * 230 / 1000.0
+            if est > 0 and kw < 0.8 * est: kw = est
+            sol_kw = min(kw, max(self.pv / 1000.0 - max(self.base, 0.0) / 1000.0, 0.0))
+            sx["k"] += kw * dt; sx["s"] += sol_kw * dt; sx["g"] += max(kw - sol_kw, 0.0) * dt
             sx["amps_max"] = max(sx["amps_max"], int(max(self.car_act, 0)))
-        sx["t1"] = int(wall); sx["b1"] = self.battery
-        if not ch:
-            # a sessão só fecha quando o carro deixa de carregar durante 2 ciclos (evita fechar por uma leitura falhada)
-            sx["paragens"] = sx.get("paragens", 0) + 1
-            if sx["paragens"] >= 2: self.close_session(sx)
+            sx["t1"] = int(wall); sx["b1"] = self.battery
         else:
-            sx["paragens"] = 0
+            # só fecha quando o carro está parado há 5 minutos: pausas curtas (ou leituras falhadas) não partem a sessão
+            sx.setdefault("parou_em", wall)
+            if wall - sx["parou_em"] >= 300: self.close_session(sx)
+        SESS_NOW[0] = None if self.sess is None else self.session_out(self.sess, True)
 
-    def close_session(self, sx):
-        pe, pi = self.c.x("tarifa_export", 0.05), self.c.x("tarifa_import", 0.21)
+    def session_out(self, sx, on=False):
+        pi = self.c.x("tarifa_import", 0.21)
         # mesmo formato que a app usa no Histórico (t0/t1 em ms; k, s, g, e, c; b0, b1, m), para se importar tal como está
-        out = {"t0": int(sx["t0"]) * 1000, "t1": int(sx.get("t1", sx["t0"])) * 1000,
+        t1 = int(sx.get("t1", sx["t0"]))
+        out = {"t0": int(sx["t0"]) * 1000, "t1": t1 * 1000,
                "k": round(sx["k"], 2), "s": round(sx["s"], 2), "g": round(sx["g"], 2),
                "e": round(sx["s"] * pi, 2), "c": round(sx["g"] * pi, 2), "b0": sx["b0"] if sx["b0"] is not None else -1,
-               "b1": sx["b1"] if sx["b1"] is not None else -1, "m": "box", "amps_max": sx["amps_max"],
-               "inicio": time.strftime("%Y-%m-%d %H:%M", time.localtime(sx["t0"])), "fim": time.strftime("%Y-%m-%d %H:%M", time.localtime(sx.get("t1", sx["t0"])))}
+               "b1": sx.get("b1") if sx.get("b1") is not None else -1, "m": "box", "amps_max": sx["amps_max"],
+               "inicio": time.strftime("%Y-%m-%d %H:%M", time.localtime(sx["t0"])), "fim": time.strftime("%Y-%m-%d %H:%M", time.localtime(t1))}
+        if on: out["on"] = True
+        return out
+
+    def close_session(self, sx):
+        out = self.session_out(sx)
         self.sess = None
+        SESS_NOW[0] = None
+        if out["k"] < 0.05:
+            slog("Sessão sem energia (%s–%s): não registada" % (out["inicio"][11:], out["fim"][11:])); return
         slog("Sessão terminada: %.2f kWh (solar %.2f · rede %.2f)" % (out["k"], out["s"], out["g"]))
         f = SESS_FILE[0]
         if not f: return
@@ -706,6 +718,7 @@ class WS:
         except Exception: pass
 
 SESS_FILE = [None]; SESS_JSON = ["[]"]
+SESS_NOW = [None]
 STATUS = {"json": json.dumps({"ok": False, "app": "solarcharge-box", "estado": "a iniciar"})}
 
 def serve(ws, q, tok, resp=None):
@@ -746,7 +759,11 @@ def serve(ws, q, tok, resp=None):
             slog("Definições atualizadas pela app: " + ", ".join("%s=%s" % kv for kv in sorted(new_vals.items())))
             resp.full(200, "application/json; charset=utf-8", json.dumps({"ok": True, "aplicadas": sorted(new_vals)})); return
         if route == "scsess":                                 # sessões de carga registadas pela box (para o Histórico da app)
-            resp.full(200, "application/json; charset=utf-8", SESS_JSON[0]); return
+            body = SESS_JSON[0]
+            if SESS_NOW[0] is not None:   # a sessão em curso vai no fim, marcada "on": a app mostra-a como «a decorrer»
+                try: body = json.dumps(json.loads(body) + [SESS_NOW[0]], ensure_ascii=False)
+                except Exception: pass
+            resp.full(200, "application/json; charset=utf-8", body); return
         if route == "sclog": resp.full(200, "application/json; charset=utf-8", json.dumps(list(LOG), ensure_ascii=False)); return
         resp.full(404, "text/plain", "nao encontrado")
     except Exception as e:
