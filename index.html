@@ -3687,7 +3687,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v694";
+const APP_VERSION = "v695";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -10002,16 +10002,16 @@ function saverPosSave(patch){ cfg.saver = Object.assign({}, cfg.saver || {}, pat
 /* Cartões de informação: cada um com a sua posição; sem posição guardada, ficam alinhados automaticamente. */
 const SV_CARD_W = {hora:340, data:300, pneu:240, sol:270, mus:340};
 /* v694: cartão «Solar da casa agora»: estado da SolarCharge na box (painéis, casa, excedente), lido de 30 em 30 s */
-const SVSOL = {v:null, at:0, busy:false};
+/* v695: usa a mesma leitura do chip Solar (solPoll); antes havia um pedido à parte que falhava em silêncio */
+const SVSOL = {at:0, busy:false};
 function svSolGet(){
-  if(SVSOL.busy || Date.now() - SVSOL.at < 30e3) return SVSOL.v;
-  SVSOL.busy = true; SVSOL.at = Date.now();
-  (async () => { try{ const K = solKeys(), rb = (typeof ytRelayBase === "function") ? ytRelayBase() : ""; if(!K || !rb) return;
-    const r = await ytFetchT(rb + "/r/" + K.id + "/t/" + K.tok + "/sc", 8000); const j = await r.json(); if(j && j.ok) SVSOL.v = j; }catch(e){} finally{ SVSOL.busy = false; } })();
-  return SVSOL.v;
+  if(typeof SOL !== "undefined" && SOL.j && Date.now() - SOL.at < 60e3) return SOL.j;
+  if(!SVSOL.busy && Date.now() - SVSOL.at > 20e3 && typeof solPoll === "function"){ SVSOL.busy = true; SVSOL.at = Date.now(); solPoll().finally(() => { SVSOL.busy = false; }); }
+  return typeof SOL !== "undefined" ? SOL.j : null;
 }
 function svSolHtml(){
-  const j = svSolGet(); if(!j || !isFinite(j.pv_w)) return '<div style="font-size:20px;opacity:.7">— sem dados da box —</div>';
+  const j = svSolGet(); if(!j || !isFinite(j.pv_w)){ const why = typeof SOL !== "undefined" && SOL.err ? SOL.err : (typeof solKeys === "function" && !solKeys() ? "falta a chave do proxy" : "a ligar à box…");
+    return '<div style="font-size:20px;opacity:.7">— sem dados da box —</div><div style="font-size:13px;opacity:.6;margin-top:4px">' + esc(why) + '</div>'; }
   const kw = w => (w / 1000).toFixed(1) + " kW", ex = +j.excedente_w || 0;
   return `<div style="font-size:26px;font-weight:600">☀️ ${kw(j.pv_w)}</div><div style="font-size:15px;opacity:.85;margin-top:4px">${j.casa_w != null ? "🏠 casa " + kw(j.casa_w) + " · " : ""}${ex > 0 ? "excedente " + kw(ex) : "sem excedente"}</div>` +
     (j.carro && j.carro.ligado && j.carro.kw > 0 ? `<div style="font-size:15px;opacity:.85">🔌 carro ${(+j.carro.kw).toFixed(1)} kW${j.amps ? " · " + j.amps + " A" : ""}</div>` : "");
@@ -14127,13 +14127,13 @@ function solPaint(){
   setChip("chipSolar", cls, txt);
 }
 async function solPoll(){
-  const K = solKeys(), rb = (typeof ytRelayBase === "function") ? ytRelayBase() : ""; if(!K || !rb) return;
+  const K = solKeys(), rb = (typeof ytRelayBase === "function") ? ytRelayBase() : ""; if(!K || !rb){ SOL.err = !K ? "falta a chave do proxy" : "sem endereço do relay"; return; }
   try{
     const r = await ytFetchT(rb + "/r/" + K.id + "/t/" + K.tok + "/sc", 6000);
     if(!r.ok) throw new Error("HTTP " + r.status);
     const j = await r.json(); if(!j || j.app !== "solarcharge-box") throw new Error("resposta inesperada");
-    SOL.j = j; SOL.at = Date.now(); SOL.fails = 0;
-  }catch(e){ if(++SOL.fails >= 3) SOL.j = null; }
+    SOL.j = j; SOL.at = Date.now(); SOL.fails = 0; SOL.err = "";
+  }catch(e){ SOL.err = "box: " + String(e && e.message || e).slice(0, 60); if(++SOL.fails >= 3) SOL.j = null; try{ LZ.log("solar: a box não respondeu", {erro:SOL.err, relay:rb, id:K.id}); }catch(x){} }
   solPaint();
 }
 function solSchedule(){
