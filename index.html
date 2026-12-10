@@ -1160,7 +1160,7 @@ body.layout-atv .rail{display:none}
           </div>
         </div>
         <div class="panel solarPanel">
-          <h2>Produção solar agora <span class="small muted">· Growatt</span></h2>
+          <h2>Produção solar agora <span class="small muted" id="pvSrcLbl">· Growatt</span></h2>
           <div class="banner" id="solarSetup" hidden>Para ver a produção solar, põe o token da Growatt e o Plant ID em Definições › Energia.</div>
           <div class="gauge"><div class="big" id="pvNow">--</div><div class="muted" style="padding-bottom:10px">kW · hoje <span id="pvToday">--</span> kWh</div></div>
           <div class="stats">
@@ -3687,7 +3687,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v698";
+const APP_VERSION = "v699";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -8242,6 +8242,7 @@ async function growattFetch(force){
   LS.set("pvState", pvState); return pvState;
 }
 function surplusAmps(){
+  if(pvState && pvState.box && Date.now() - pvState.t < 150e3) return {surplus:pvState.surBox, amps:pvState.tgtBox};   /* v699: valores da SolarCharge */
   if(!pvState || !isFinite(pvState.w)) return null;
   const phases = +cfg.phases || 1, house = num(cfg.houseW, 600);
   const surplus = pvState.w - house;
@@ -8250,6 +8251,23 @@ function surplusAmps(){
   return {surplus, amps};
 }
 function renderSolar(){
+  /* v699: com a SolarCharge da box a responder, usa os valores dela (inversor lido localmente, a cada poucos segundos). A Growatt na nuvem
+     ficava a 0 kW com sol e o excedente não contava com o carro a carregar (−200 W «insuficiente» com o carro a carregar dos painéis). */
+  let B = null; try{ B = SOL.j && Date.now() - SOL.at < 150e3 && isFinite(SOL.j.pv_w) ? SOL.j : null; if(!B && typeof solPoll === "function" && Date.now() - (SOL.at || 0) > 30e3 && !renderSolar._p){ renderSolar._p = 1; solPoll().finally(() => { renderSolar._p = 0; if(SOL.j) renderSolar(); }); } }catch(e){}
+  if(B){
+    const ph = +cfg.phases || 1, hj = B.hoje || {};
+    $("solarSetup").hidden = true; $("pvSrcLbl").textContent = "· SolarCharge (box)";
+    $("pvNow").textContent = (B.pv_w / 1000).toLocaleString("pt-PT", {maximumFractionDigits:2});
+    $("pvToday").textContent = isFinite(hj.pv) && hj.pv > 0 ? hj.pv.toLocaleString("pt-PT", {maximumFractionDigits:1}) : (pvState && isFinite(pvState.today) ? pvState.today.toLocaleString("pt-PT", {maximumFractionDigits:1}) : "--");
+    $("pvSurplus").textContent = Math.round(B.excedente_w) + " W" + (B.casa_w != null ? " · casa " + Math.round(B.casa_w) + " W" : "");
+    const tgt = +B.alvo_a || Math.max(0, Math.floor(B.excedente_w / (230 * ph)));
+    $("pvAmps").textContent = tgt >= 5 ? tgt + " A" : "insuficiente";
+    $("pvApply").disabled = !(tgt >= 5);
+    $("pvUpdated").textContent = "Atualizado " + hm(SOL.at) + " · inversor há " + (B.inversor_s != null ? B.inversor_s + " s" : "?") + (B.ativo ? " · SolarCharge a ajustar" : "");
+    pvState = Object.assign({}, pvState || {}, {t:SOL.at, w:B.pv_w, box:true, surBox:B.excedente_w, tgtBox:tgt});
+    return;
+  }
+  try{ $("pvSrcLbl").textContent = "· Growatt"; }catch(e){}
   $("solarSetup").hidden = !!(cfg.gwToken && cfg.gwPlant);
   if(!pvState){ ["pvNow","pvToday","pvSurplus","pvAmps"].forEach(id=>$(id).textContent="--"); $("pvApply").disabled = true; return; }
   $("pvNow").textContent = isFinite(pvState.w) ? (pvState.w/1000).toLocaleString("pt-PT",{maximumFractionDigits:2}) : "--";
@@ -8336,7 +8354,7 @@ function renderChargeRows(){
 }
 async function loadEnergy(){
   renderSolar(); renderLiveCharge(); renderSolarForecast().catch(()=>{});
-  growattFetch(false).then(()=>renderSolar()).catch(e=>{ $("pvUpdated").textContent = "Growatt: " + e.message; });
+  growattFetch(false).then(()=>renderSolar()).catch(e=>{ if(!(pvState && pvState.box)) $("pvUpdated").textContent = "Growatt: " + e.message; });
   const vin = demo() ? "x" : cfg.vin;
   const from = Math.floor(Date.now()/1000) - 30*86400, to = Math.floor(Date.now()/1000);
   try{
