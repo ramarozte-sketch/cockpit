@@ -3688,7 +3688,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v706";
+const APP_VERSION = "v707";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -24213,7 +24213,7 @@ dialog[open],.epgdlg:not([hidden]),.trkdlg:not([hidden]){animation:ckIn .18s eas
     /* v706: tipo pelo nome do jornal (listas conhecidas); a secção da página só ajuda quando o nome não é conhecido */
     const norm = t => String(t || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
     const KN = {
-      desporto:["a bola", "record", "o jogo", "marca", "as", "mundo deportivo", "sport", "l equipe", "gazzetta", "corriere dello sport", "tuttosport", "kicker", "o benfica", "jornal sporting", "sporting", "dragoes", "motor", "autosport", "turbo", "auto foco", "bola"],
+      desporto:["la gazzetta dello sport", "gazzetta dello sport", "le figaro sport", "jm desporto", "l esportiu", "il romanista", "france football", "desportivo de guimaraes", "revista liga te", "star sport", "nemzeti sport", "ole", "meridiano", "libero", "placar", "sport cm", "jornal desportivo", "a bola", "record", "o jogo", "marca", "as", "mundo deportivo", "sport", "l equipe", "gazzetta", "corriere dello sport", "tuttosport", "kicker", "o benfica", "jornal sporting", "sporting", "dragoes", "motor", "autosport", "turbo", "auto foco", "bola"],
       economia:["jornal de negocios", "negocios", "jornal economico", "o jornal economico", "expresso economia", "vida economica", "exame", "executive digest", "executive", "eco", "dinheiro vivo", "economia", "fortunas", "forbes"],
       revistas:["visao", "sabado", "caras", "nova gente", "tv 7 dias", "tv guia", "maria", "ana", "lux", "flash", "cristina", "activa", "seleccoes do reader s digest", "national geographic", "blitz", "exame informatica", "wmagazine", "exklusiva", "descendencias magazine", "visao junior", "e", "revista e", "happy woman", "men s health", "women s health", "saber viver", "vogue", "cosmopolitan", "maxima", "telenovelas", "mulher moderna", "vip", "focus", "le monde diplomatique", "courrier internacional", "volta ao mundo", "evasoes", "electra", "jornal de letras", "jl"],
       internacionais:["le monde", "el pais", "el mundo", "abc", "la vanguardia", "the guardian", "the times", "financial times", "new york times", "the new york times", "washington post", "le figaro", "liberation", "corriere della sera", "la repubblica", "frankfurter allgemeine", "die welt", "bild", "the independent", "daily telegraph", "the telegraph", "usa today", "wall street journal", "the wall street journal", "international new york times", "la stampa", "le parisien", "o globo", "folha de s paulo", "estadao", "jornal de angola", "the economist", "time", "newsweek"],
@@ -24256,8 +24256,14 @@ dialog[open],.epgdlg:not([hidden]),.trkdlg:not([hidden]){animation:ckIn .18s eas
       const html = await getHtml("https://jornais.sapo.pt/"); let raw = html ? parse(html, "https://jornais.sapo.pt/", true) : []; if(html && raw.length < 3) raw = parse(html, "https://jornais.sapo.pt/", false);
       /* sem repetidos: a mesma capa aparece várias vezes na página (destaques, secções, tamanhos diferentes) */
       const seen = new Map(); raw.forEach(c => { if(!seen.has(c.key)) seen.set(c.key, c); });
+      /* v707: as capas desportivas (e outras) só estão nas páginas de cada secção: sapo.pt/noticias/jornais/<secção>.
+         Uma página que devolva a lista geral (quase tudo já visto) não muda o tipo de nada. */
+      const SECS = ["desporto", "economia", "regionais", "revistas", "internacionais", "nacionais"], perSec = {};
+      await Promise.all(SECS.map(async sc => { const u = "https://sapo.pt/noticias/jornais/" + sc; const h = await getHtml(u); if(!h) return; let r = parse(h, u, true); if(r.length < 2) r = parse(h, u, false); perSec[sc] = r; }));
+      SECS.forEach(sc => { const r = perSec[sc] || []; if(!r.length) return; const old = r.filter(c => seen.has(c.key)).length, trust = r.length < 80 && old < r.length * 0.9 || sc === "desporto" && r.some(c => catOf("", c.n) === "desporto");
+        r.forEach(c => { const cc = sc === "nacionais" ? catOf("", c.n) : sc; if(!seen.has(c.key)) seen.set(c.key, Object.assign(c, {cat:trust ? cc : catOf("", c.n)})); else if(trust && sc !== "nacionais") seen.get(c.key).cat = cc; }); });
       const L = [...seen.values()];
-      try{ LZ.log("capas SAPO", {n:L.length, brutas:raw.length, tipos:CATS.map(([c]) => c + ":" + L.filter(x => x.cat === c).length).join(" "), ex:L.slice(0, 6).map(x => x.n + " → " + x.cat)}); }catch(e){}
+      try{ LZ.log("capas SAPO", {n:L.length, brutas:raw.length, secoes:Object.keys(perSec).map(k => k + ":" + perSec[k].length).join(" "), tipos:CATS.map(([c]) => c + ":" + L.filter(x => x.cat === c).length).join(" "), ex:L.slice(0, 6).map(x => x.n + " → " + x.cat)}); }catch(e){}
       if(L.length < 3) throw new Error("não consegui ler a página de capas do SAPO");
       cache = {at:Date.now(), list:L}; return L;
     };
@@ -24288,6 +24294,43 @@ dialog[open],.epgdlg:not([hidden]),.trkdlg:not([hidden]){animation:ckIn .18s eas
     /* o botão «Capas de hoje (SAPO Jornais)» das Notícias passa a abrir aqui */
     document.addEventListener("click", e => { const b = e.target.closest && e.target.closest('[data-paper]'); if(!b || !/jornais\.sapo\.pt/.test(b.dataset.paper || "")) return; e.preventDefault(); e.stopImmediatePropagation(); open(); }, true);
   }catch(e){ console.log("capas SAPO", e); }
+})();
+</script>
+<script>
+/* v707: ao andar pela app, a Media guarda onde estavas: separador, deslocamento de cada secção, listas da rádio,
+   e o ponto em que ia cada vídeo do YouTube (leitor do Cockpit e leitor do YouTube) */
+(function(){
+  if(window.ANDROID) return;
+  try{
+    const V = document.getElementById("v-media"); if(!V) return;
+    const scroller = () => { let el = V; while(el && el !== document.body){ const st = getComputedStyle(el); if(/(auto|scroll)/.test(st.overflowY) && el.scrollHeight > el.clientHeight + 4) return el; el = el.parentElement; } return document.scrollingElement || document.documentElement; };
+    const POS = LS.get("mediaScroll", {});
+    const sec = () => LS.get("mediaSec", "musica");
+    let lastSec = sec(), restoring = 0;
+    const save = () => { if(V.hidden || restoring) return; const sc = scroller(); POS[sec()] = sc.scrollTop; const g = document.getElementById("radioGrid"); if(g){ POS._rgL = g.scrollLeft; POS._rgT = g.scrollTop; } LS.set("mediaScroll", POS); };
+    const restore = () => { if(V.hidden) return; restoring = 1; const sc = scroller(), y = POS[sec()] || 0;
+      requestAnimationFrame(() => { sc.scrollTop = y; const g = document.getElementById("radioGrid"); if(g){ if(POS._rgL) g.scrollLeft = POS._rgL; if(POS._rgT) g.scrollTop = POS._rgT; } setTimeout(() => { restoring = 0; }, 400); }); };
+    let tS = 0; window.addEventListener("scroll", () => { clearTimeout(tS); tS = setTimeout(save, 250); }, {passive:true, capture:true});
+    /* troca de separador da Media: guarda o anterior e repõe o novo */
+    document.addEventListener("click", e => { const b = e.target.closest && e.target.closest("#mTabs button[data-sec]"); if(!b) return; POS[lastSec] = scroller().scrollTop; LS.set("mediaScroll", POS); }, true);
+    setInterval(() => { const s2 = sec(); if(s2 !== lastSec){ lastSec = s2; restore(); } }, 300);
+    /* ao voltar à Media vinda de outro ecrã */
+    let wasHidden = V.hidden; new MutationObserver(() => { if(wasHidden && !V.hidden) setTimeout(restore, 60); wasHidden = V.hidden; }).observe(V, {attributes:true, attributeFilter:["hidden"]});
+
+    /* --- ponto de cada vídeo do YouTube --- */
+    const YP = LS.get("ytPos", {});
+    const savePos = (id, t, d) => { if(!id || !isFinite(t)) return; if(d && t > d - 25) delete YP[id]; else if(t > 8) YP[id] = {t:Math.floor(t), at:Date.now()};
+      const ks = Object.keys(YP); if(ks.length > 150) ks.sort((a, b) => YP[a].at - YP[b].at).slice(0, ks.length - 150).forEach(k => delete YP[k]); LS.set("ytPos", YP); };
+    /* leitor do Cockpit (vídeo do YouTube aberto na TV) */
+    setInterval(() => { try{ for(const i of [0, 1]){ const c = lastPlayed && lastPlayed[i], v = document.getElementById("vid" + i); if(c && c.yt && c.kind !== "live" && v && !v.paused && v.currentTime > 0) savePos(String(c.id).replace(/^yt:/, ""), v.currentTime, v.duration); } }catch(e){} }, 3000);
+    ["vid0", "vid1"].forEach((id, i) => { const v = document.getElementById(id); if(!v) return; v.addEventListener("loadedmetadata", () => { try{ const c = lastPlayed && lastPlayed[i]; if(!c || !c.yt || c.kind === "live") return; const p = YP[String(c.id).replace(/^yt:/, "")]; if(p && p.t > 8 && (!isFinite(v.duration) || p.t < v.duration - 25)){ v.currentTime = p.t; toast("A continuar onde ias: " + Math.floor(p.t / 60) + ":" + String(p.t % 60).padStart(2, "0")); } }catch(e){} }); });
+    /* leitor do YouTube dentro da Media: pede o tempo ao leitor e recomeça nesse ponto */
+    window.addEventListener("message", e => { try{ if(!/youtube(-nocookie)?\.com$/.test(new URL(e.origin).hostname)) return; const d = typeof e.data === "string" ? JSON.parse(e.data) : e.data; const t = d && d.info && d.info.currentTime, dur = d && d.info && d.info.duration;
+      if(isFinite(t) && typeof ytCurrent !== "undefined" && ytCurrent && ytCurrent.id) savePos(ytCurrent.id, t, dur); }catch(x){} });
+    new MutationObserver(() => { const f = document.querySelector("#ytFrame iframe"); if(!f || f._pos) return; f._pos = 1;
+      try{ const u = new URL(f.src); const id = (u.pathname.split("/").pop() || ""); const p = YP[id]; u.searchParams.set("enablejsapi", "1"); u.searchParams.set("origin", location.origin); if(p && p.t > 8) u.searchParams.set("start", String(p.t)); f.src = u.href;
+        f.addEventListener("load", () => { const ping = () => { try{ f.contentWindow.postMessage(JSON.stringify({event:"listening", id:1, channel:"widget"}), "*"); }catch(x){} }; ping(); f._pt = setInterval(() => { if(!f.isConnected) clearInterval(f._pt); else ping(); }, 5000); }); }catch(e){} }).observe(document.getElementById("ytFrame") || document.body, {childList:true});
+  }catch(e){ console.log("media posição", e); }
 })();
 </script>
 </body>
