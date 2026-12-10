@@ -2556,6 +2556,7 @@ function show(view){
   if(view==="tempo" && typeof tempoEnter === "function") tempoEnter();
   if(view==="dash" && typeof dashEnter === "function") dashEnter();
   if(view==="engine" && typeof engUi === "function") engUi();
+  try{ if(view === "engine" || view === "dash") dgCardHome(view); }catch(e){ console.log("mostrador partilhado", e); }
   if(view==="dj") setTimeout(() => window.__djFit && window.__djFit(), 60);
   if(view==="tv" && typeof tvLockUi === "function") tvLockUi();
   if(view==="media" && typeof mediaLockUi === "function") mediaLockUi();
@@ -3688,7 +3689,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v707";
+const APP_VERSION = "v708";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -9471,7 +9472,7 @@ function dashSpeedHTML(){
 }
 function spFrame(){
   spRaf = requestAnimationFrame(spFrame);
-  if(currentView !== "dash"){ spRaf = null; return; }
+  if(currentView !== "dash" && currentView !== "engine"){ spRaf = null; return; }   /* v708: o Motor usa o mesmo mostrador do dashboard */
   try{ const fz = speedFused(); spTgt = fz.kmh; dashSpd = fz; spMax = Math.max(spMax, fz.kmh); }catch(e){}   /* v683: alvo atualizado a cada imagem (antes de 1 em 1 s) */
   spCur += (spTgt - spCur) * .3; if(Math.abs(spTgt - spCur) < .05) spCur = spTgt;
   let gear = (car && car.drive_state && car.drive_state.shift_state) || "P";
@@ -9507,6 +9508,15 @@ function dashRender(){
   const bm = $("dashMap"); if(bm) bm.onclick = () => openExt("https://www.google.com/maps?q=" + ds.latitude + "," + ds.longitude);
   $("dashUp").textContent = "atualizado " + new Date().toLocaleTimeString("pt-PT", {hour:"2-digit", minute:"2-digit", second:"2-digit"});
 }
+/* v708: o mostrador do dashboard (estilos, conta-rotações, foto do carro, som) é o mesmo no Motor: o cartão muda de ecrã */
+function dgCardHome(view){
+  if(!$("dashSpeedCard")){ $("dashGrid").innerHTML = dashSpeedHTML() + '<div id="dashRest" style="display:contents"></div>'; dashBindGauge(); dashGaugeBuild(); }
+  const card = $("dashSpeedCard"), eg = $("engGauge");
+  if(view === "engine" && eg){ const pan = eg.closest(".panel"); if(card.parentElement !== pan) pan.insertBefore(card, pan.firstChild); document.getElementById("v-engine").classList.add("dgShared");
+    if(!spRaf) spFrame(); }
+  else if(view === "dash"){ const g = $("dashGrid"), rest = $("dashRest"); if(card.parentElement !== g) g.insertBefore(card, rest || g.firstChild); }
+  try{ dashSoundSync(); dashPhotoSync(); if(cfg.dgTach) dashTachSync(); }catch(e){}
+}
 function dashEnter(){
   if(!$("dashSpeedCard")){ $("dashGrid").innerHTML = dashSpeedHTML() + '<div id="dashRest" style="display:contents"></div>'; dashBindGauge(); dashGaugeBuild(); }
   if(!spRaf) spFrame();
@@ -9515,7 +9525,7 @@ function dashEnter(){
   /* v675: com o carro em andamento pede a velocidade à Tessie de 2 em 2 s (antes de 10 em 10 s, o ponteiro ficava parado entre leituras) */
   if(!dashPoll){ let busy = false, last = 0, full = 0;
     dashPoll = setInterval(async () => {
-      if(currentView !== "dash" || busy || document.hidden || demo() || cfg.passenger) return;
+      if((currentView !== "dash" && currentView !== "engine") || busy || document.hidden || demo() || cfg.passenger) return;
       const ds = (car && car.drive_state) || {}, g = RD.gps, now = Date.now();
       const moving = ["D","R","N"].includes(ds.shift_state) || (ds.speed || 0) > 0 || (g && now - g.t < 5000 && g.kmh > 3);
       if(now - last < (moving ? 2000 : 10000)) return;
@@ -24119,7 +24129,9 @@ dialog[open],.epgdlg:not([hidden]),.trkdlg:not([hidden]){animation:ckIn .18s eas
 #capasV .cH b{font:700 18px/1.2 inherit;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #capasV .cH button,#capasV .cN button{min-width:50px;min-height:50px;border-radius:999px;border:1px solid #ffffff2e;background:#ffffff1f;color:#fff;font:600 15px/1 inherit;padding:0 16px;cursor:pointer}
 #capasV .cB{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;position:relative;touch-action:pan-y}
-#capasV .cB img{max-width:96vw;max-height:100%;object-fit:contain;border-radius:8px;box-shadow:0 20px 60px #000c;transition:opacity .25s}
+#capasV .cB{overflow:hidden;touch-action:none}
+#capasV .cB img{max-width:96vw;max-height:100%;object-fit:contain;border-radius:8px;box-shadow:0 20px 60px #000c;transition:opacity .25s;transform-origin:0 0;will-change:transform;user-select:none;-webkit-user-drag:none;cursor:zoom-in}
+#capasV .cB.zoomed img{cursor:grab;max-width:none;max-height:none}
 #capasV .cB .msg{opacity:.8;text-align:center;padding:20px}
 #capasV .cN{display:flex;align-items:center;gap:10px;justify-content:center;padding:10px 16px 16px}
 #capasV .cT{display:flex;gap:8px;overflow-x:auto;padding:0 16px 14px;scrollbar-width:none}
@@ -24201,13 +24213,13 @@ dialog[open],.epgdlg:not([hidden]),.trkdlg:not([hidden]){animation:ckIn .18s eas
   try{
     const V = document.createElement("div"); V.id = "capasV"; V.setAttribute("role", "dialog"); V.setAttribute("aria-label", "Capas dos jornais");
     V.innerHTML = '<div class="cH"><b>Capas de hoje · SAPO</b><button type="button" data-c="auto" aria-pressed="false">▶ Automático</button><button type="button" data-c="close" aria-label="Fechar">✕</button></div>' +
-      '<div class="cC"></div><div class="cB"><div class="msg">A carregar as capas…</div></div><div class="cN"><button type="button" data-c="prev" aria-label="Anterior">◀</button><span class="cI" style="min-width:90px;text-align:center;font-weight:600"></span><button type="button" data-c="next" aria-label="Seguinte">▶</button></div><div class="cT"></div>';
+      '<div class="cC"></div><div class="cB"><div class="msg">A carregar as capas…</div></div><div class="cN"><button type="button" data-c="prev" aria-label="Anterior">◀</button><span class="cI" style="min-width:90px;text-align:center;font-weight:600"></span><button type="button" data-c="next" aria-label="Seguinte">▶</button><span style="width:18px"></span><button type="button" data-c="zout" aria-label="Afastar">−</button><button type="button" data-c="zfit" aria-label="Ajustar ao ecrã">Ajustar</button><button type="button" data-c="zin" aria-label="Aproximar">+</button></div><div class="cT"></div>';
     document.body.appendChild(V);
     const C = V.querySelector(".cC"), B = V.querySelector(".cB"), T = V.querySelector(".cT"), I = V.querySelector(".cI"), Hb = V.querySelector(".cH b");
     let list = [], all = [], cat = LS.get("capasCat", "todas"), k = 0, auto = 0, cache = {at:0, list:[]};
     /* v705: as capas vêm de thumbs.web.sapo.io/?...&epic=… (todas com o mesmo caminho: antes a deduplicação pelo caminho deixava só uma
        e dava «não encontrei as capas»). Agrupa por tipo: secção da página/endereço e, à falta, pelo nome do jornal. */
-    const big = u => { if(/thumbs\.web\.sapo\.io/i.test(u)){ u = u.replace(/([?&])(W|H)=\d*/gi, "$1").replace(/[?&]+$/, "").replace(/\?&+/, "?"); return u + (u.includes("?") ? "&" : "?") + "W=0&H=1400"; }
+    const big = u => { if(/thumbs\.web\.sapo\.io/i.test(u)){ u = u.replace(/([?&])(W|H)=\d*/gi, "$1").replace(/[?&]+$/, "").replace(/\?&+/, "?"); return u + (u.includes("?") ? "&" : "?") + "W=0&H=2200"; }
       return u.replace(/([?&])(W|w|width)=\d+/, "$1$2=1200").replace(/([?&])(H|h|height)=\d+/, "$1$2=1600"); };
     const CATS = [["noticias", "Notícias"], ["desporto", "Desporto"], ["economia", "Economia"], ["revistas", "Revistas"], ["regionais", "Regionais"], ["internacionais", "Internacionais"]];
     /* v706: tipo pelo nome do jornal (listas conhecidas); a secção da página só ajuda quando o nome não é conhecido */
@@ -24267,7 +24279,7 @@ dialog[open],.epgdlg:not([hidden]),.trkdlg:not([hidden]){animation:ckIn .18s eas
       if(L.length < 3) throw new Error("não consegui ler a página de capas do SAPO");
       cache = {at:Date.now(), list:L}; return L;
     };
-    const show = i => { if(!list.length) return; k = (i + list.length) % list.length; const c = list[k];
+    const show = i => { if(!list.length) return; k = (i + list.length) % list.length; const c = list[k]; try{ window.__capasZoomReset && window.__capasZoomReset(); }catch(e){}
       B.innerHTML = ""; const im = document.createElement("img"); im.alt = c.n || "Capa"; im.style.opacity = 0; im.onload = () => { if(im.naturalWidth > im.naturalHeight * 0.95){ const x = list[k]; all = all.filter(y => y !== x); cache.list = all; pick(cat, k); return; } im.style.opacity = 1; };   /* v706: não é capa (imagem larga) → sai da lista */
       im.onerror = () => { if(!im._px && typeof px === "function"){ im._px = 1; im.src = px(c.u); } else { B.innerHTML = '<div class="msg">Esta capa não abriu.</div>'; } };
       im.src = c.u; B.appendChild(im); I.textContent = (k + 1) + " / " + list.length; Hb.textContent = (c.n || "Capa") + (c.date ? " · " + c.date : "") + " · SAPO";
@@ -24285,11 +24297,30 @@ dialog[open],.epgdlg:not([hidden]),.trkdlg:not([hidden]){animation:ckIn .18s eas
     V.addEventListener("click", e => { const b = e.target.closest("[data-c]"), t = e.target.closest(".cT img");
       if(t){ show(+t.dataset.j); return; } const cb = e.target.closest("[data-cat]"); if(cb){ pick(cb.dataset.cat); return; } if(!b) return; const c = b.dataset.c;
       if(c === "close") close(); else if(c === "prev") show(k - 1); else if(c === "next") show(k + 1);
+      else if(c === "zin" || c === "zout"){ const [cx, cy] = center(); zoomAt(Z.s * (c === "zin" ? 1.5 : 1 / 1.5), cx, cy); } else if(c === "zfit"){ Z.s = 1; apply(); }
       else if(c === "ext"){ close(); try{ openExtPlain("https://jornais.sapo.pt/"); }catch(x){} }
       else if(c === "auto"){ if(auto){ clearInterval(auto); auto = 0; } else auto = setInterval(() => show(k + 1), 8000); b.setAttribute("aria-pressed", String(!!auto)); b.textContent = auto ? "⏸ Automático" : "▶ Automático"; } });
     /* deslizar com o dedo */
-    let x0 = null; B.addEventListener("pointerdown", e => { x0 = e.clientX; }); B.addEventListener("pointerup", e => { if(x0 == null) return; const d = e.clientX - x0; x0 = null; if(Math.abs(d) > 50) show(k + (d < 0 ? 1 : -1)); });
-    document.addEventListener("keydown", e => { if(!V.classList.contains("on")) return; if(e.key === "ArrowRight") show(k + 1); else if(e.key === "ArrowLeft") show(k - 1); else if(e.key === "Escape") close(); });
+    /* v708: zoom (botões, roda do rato, dois dedos, duplo toque) e arrastar quando aproximado; sem zoom, deslizar muda de capa */
+    const Z = {s:1, x:0, y:0}, P = new Map(); let pinch = null, drag = null, x0 = null, lastTap = 0;
+    const img = () => B.querySelector("img");
+    const apply = () => { const im = img(); if(!im) return; Z.s = Math.max(1, Math.min(6, Z.s)); if(Z.s === 1){ Z.x = 0; Z.y = 0; }
+      im.style.transform = Z.s === 1 ? "" : `translate(${Z.x}px,${Z.y}px) scale(${Z.s})`; B.classList.toggle("zoomed", Z.s > 1); };
+    const zoomAt = (ns, cx, cy) => { const im = img(); if(!im) return; const r = im.getBoundingClientRect(); const bx = r.left - Z.x, by = r.top - Z.y;   /* posição sem transformação */
+      const px = (cx - r.left) / Z.s, py = (cy - r.top) / Z.s; ns = Math.max(1, Math.min(6, ns)); Z.x = cx - bx - px * ns; Z.y = cy - by - py * ns; Z.s = ns; apply(); };
+    const center = () => { const r = B.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };
+    window.__capasZoomReset = () => { Z.s = 1; apply(); };
+    B.addEventListener("wheel", e => { if(!img()) return; e.preventDefault(); zoomAt(Z.s * (e.deltaY < 0 ? 1.2 : 1 / 1.2), e.clientX, e.clientY); }, {passive:false});
+    B.addEventListener("pointerdown", e => { if(!img()) return; P.set(e.pointerId, [e.clientX, e.clientY]); try{ B.setPointerCapture(e.pointerId); }catch(x){}
+      if(P.size === 2){ const [a, b] = [...P.values()]; pinch = {d:Math.hypot(a[0] - b[0], a[1] - b[1]), s:Z.s}; drag = null; x0 = null; }
+      else { const now = Date.now(); if(now - lastTap < 300){ zoomAt(Z.s > 1 ? 1 : 2.5, e.clientX, e.clientY); lastTap = 0; return; } lastTap = now;
+        if(Z.s > 1) drag = {x:e.clientX - Z.x, y:e.clientY - Z.y}; else x0 = e.clientX; } });
+    B.addEventListener("pointermove", e => { if(!P.has(e.pointerId)) return; P.set(e.pointerId, [e.clientX, e.clientY]);
+      if(pinch && P.size === 2){ const [a, b] = [...P.values()]; const d = Math.hypot(a[0] - b[0], a[1] - b[1]); zoomAt(pinch.s * d / pinch.d, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2); }
+      else if(drag){ Z.x = e.clientX - drag.x; Z.y = e.clientY - drag.y; apply(); } });
+    const up = e => { P.delete(e.pointerId); if(P.size < 2) pinch = null; if(!P.size){ drag = null; if(x0 != null){ const d = e.clientX - x0; x0 = null; if(Math.abs(d) > 50 && Z.s === 1) show(k + (d < 0 ? 1 : -1)); } } };
+    B.addEventListener("pointerup", up); B.addEventListener("pointercancel", up);
+    document.addEventListener("keydown", e => { if(!V.classList.contains("on")) return; if(e.key === "+" || e.key === "="){ const [cx, cy] = center(); zoomAt(Z.s * 1.5, cx, cy); return; } if(e.key === "-"){ const [cx, cy] = center(); zoomAt(Z.s / 1.5, cx, cy); return; } if(e.key === "ArrowRight") show(k + 1); else if(e.key === "ArrowLeft") show(k - 1); else if(e.key === "Escape") close(); });
     window.__capasSapo = open;
     /* o botão «Capas de hoje (SAPO Jornais)» das Notícias passa a abrir aqui */
     document.addEventListener("click", e => { const b = e.target.closest && e.target.closest('[data-paper]'); if(!b || !/jornais\.sapo\.pt/.test(b.dataset.paper || "")) return; e.preventDefault(); e.stopImmediatePropagation(); open(); }, true);
@@ -24333,5 +24364,43 @@ dialog[open],.epgdlg:not([hidden]),.trkdlg:not([hidden]){animation:ckIn .18s eas
   }catch(e){ console.log("media posição", e); }
 })();
 </script>
+<style>
+/* v708: o cartão do mostrador do dashboard dentro do Motor (mesmo aspeto) */
+        #v-engine.dgShared{--d-card:linear-gradient(160deg,#18284a 0%,#0c1424 100%);--d-line:#ffffff1a;--d-acc:#5cf2ff}
+        #v-engine.dgShared .d-head h1{background:linear-gradient(90deg,#ffffff,#5cf2ff);-webkit-background-clip:text;background-clip:text;color:transparent}
+        #v-engine.dgShared .dg-photo{position:absolute;inset:0;background-size:cover;background-position:center 60%;opacity:0;transition:opacity .8s ease,background-image .3s;z-index:0;pointer-events:none}
+        #v-engine.dgShared .dg-photo.on{opacity:.55}
+        #v-engine.dgShared .dg-photo::after{content:"";position:absolute;inset:0;background:radial-gradient(ellipse at 50% 45%,#0b142600 0%,#0b1426b3 55%,#060b16f2 100%),linear-gradient(180deg,#060b16cc 0%,#060b1600 30%,#060b1600 70%,#060b16e6 100%)}
+        #v-engine.dgShared .dg-credit{position:absolute;right:12px;bottom:6px;font-size:10px;color:#ffffff66;z-index:2;pointer-events:none}
+        #v-engine.dgShared .d-speedcard > *:not(.dg-photo){position:relative;z-index:1}
+        #v-engine.dgShared .dg-row{display:flex;gap:18px;justify-content:center;align-items:center;width:100%;flex-wrap:wrap}
+        #v-engine.dgShared .dg-row > div{flex:1 1 300px;max-width:460px}
+        #v-engine.dgShared #dashGauge svg,#v-engine.dgShared #dashTach svg{filter:drop-shadow(0 0 18px #5cf2ff33) drop-shadow(0 10px 24px #000a)}
+        #v-engine.dgShared .dg-tog{min-height:40px;border-radius:999px;padding:0 14px;background:#0f1e33cc;color:#eaffff;border:1px solid #5cf2ff55;font:inherit;font-size:14px;cursor:pointer;backdrop-filter:blur(6px)}
+        #v-engine.dgShared .dg-tog[aria-pressed="true"]{background:#5cf2ff;color:#04121d;border-color:#5cf2ff;box-shadow:0 0 16px #5cf2ff88}
+        #v-engine.dgShared .d-speedcard{grid-column:1 / -1 !important;grid-row:auto !important;background:radial-gradient(circle at 50% 0%,#1d3d66 0%,#0b1426 65%) !important;box-shadow:0 0 0 1px #5cf2ff26,0 16px 40px #0009 !important}
+        #v-engine.dgShared .d-head{display:flex;align-items:baseline;gap:12px;margin-bottom:14px;flex-wrap:wrap}
+        #v-engine.dgShared .d-head h1{margin:0;font-size:34px;letter-spacing:-.5px}
+        #v-engine.dgShared .d-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+        @media (max-width:1100px){#v-engine.dgShared .d-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+        #v-engine.dgShared .d-card{background:var(--d-card);border:1px solid var(--d-line);border-radius:22px;padding:16px 18px;display:flex;flex-direction:column;gap:4px;min-width:0;box-shadow:0 10px 26px #0006;transition:transform .15s ease,border-color .2s}
+        #v-engine.dgShared .d-card:hover{transform:translateY(-2px);border-color:#5cf2ff55}
+        #v-engine.dgShared .d-card.big{grid-column:span 2;grid-row:span 2;justify-content:center;align-items:center;text-align:center;background:radial-gradient(circle at 50% 40%,#1b3556,#0b1220 70%)}
+        #v-engine.dgShared .d-lbl{font:600 12px system-ui,sans-serif;letter-spacing:1px;text-transform:uppercase;opacity:.55}
+        #v-engine.dgShared .d-val{font:700 30px/1.1 system-ui,sans-serif;letter-spacing:-.5px;font-variant-numeric:tabular-nums}
+        #v-engine.dgShared .d-sub{font-size:14px;opacity:.65}
+        #v-engine.dgShared .d-speed{font:200 150px/1 system-ui,sans-serif;letter-spacing:-4px}
+        #v-engine.dgShared .d-unit{font:600 22px system-ui,sans-serif;opacity:.6}
+        #v-engine.dgShared .d-bar{height:10px;border-radius:999px;background:#ffffff14;overflow:hidden;margin-top:8px}
+        #v-engine.dgShared .d-bar>i{display:block;height:100%;border-radius:999px;background:linear-gradient(90deg,#3ddc97,#5cb8ff)}
+        #v-engine.dgShared .d-tyres{display:grid;grid-template-columns:1fr 1fr;gap:6px;font:600 20px system-ui,sans-serif}
+        #v-engine.dgShared .d-tyres small{display:block;font-size:11px;opacity:.5;font-weight:500}
+        #v-engine.dgShared .d-ok{color:#3ddc97}#v-engine.dgShared .d-warn{color:#ffcc33}#v-engine.dgShared .d-bad{color:#ff6b6b}
+        #v-engine.dgShared .d-snd{min-height:42px;padding:0 18px;border-radius:999px;border:1px solid #5cf2ff66;background:linear-gradient(90deg,#0f3a52,#123f5e);color:#eaffff;font:600 14px system-ui,sans-serif;cursor:pointer;box-shadow:0 0 18px #5cf2ff26}
+        #v-engine.dgShared .d-snd[aria-pressed="true"]{background:linear-gradient(90deg,#3ddc97,#5cf2ff);color:#03141a;border-color:transparent}
+        #v-engine.dgShared .d-btn{margin-top:auto;align-self:flex-start;min-height:40px;padding:0 14px;border-radius:999px;border:1px solid var(--d-line);background:#ffffff0d;color:inherit;font:600 14px system-ui,sans-serif;cursor:pointer}
+#v-engine.dgShared #engGauge,#v-engine.dgShared #engGaugePick,#v-engine.dgShared .engstage{display:none!important}
+#v-engine.dgShared .d-speedcard{width:100%;border-radius:22px;padding:16px 18px;display:flex;flex-direction:column;gap:10px}
+</style>
 </body>
 </html>
