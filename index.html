@@ -3687,7 +3687,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v695";
+const APP_VERSION = "v696";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -8453,7 +8453,9 @@ const SCS = {v:null, at:0, err:""};
 async function stBoxSess(){
   if(SCS.v && Date.now() - SCS.at < 10*60e3) return SCS.v;
   const K = solKeys(), rb = (typeof ytRelayBase === "function") ? ytRelayBase() : ""; if(!K || !rb){ SCS.err = "sem chave do proxy"; return null; }
-  try{ const r = await ytFetchT(rb + "/r/" + K.id + "/t/" + K.tok + "/scsess", 8000); if(!r.ok) throw new Error("HTTP " + r.status);
+  try{ let r = await ytFetchT(rb + "/r/" + K.id + "/t/" + K.tok + "/scsess", 8000).catch(e => ({ok:false, status:String(e && e.message || e)}));
+    if(!r.ok){ const st = r.status; try{ const KY = ytPhoneKeys(), dir = String(LS.get("ytBoxDir", "") || "https://ramaro.ddns.net").trim().replace(/\/+$/, "");   /* v696: pela box direta */
+        const r2 = await ytFetchT(dir + "/t/" + KY.tok + "/scx/scsess?sctok=" + encodeURIComponent(K.tok), 8000); if(r2.ok) r = r2; }catch(e){} if(!r.ok) throw new Error("HTTP " + st); }
     const a = await r.json(); if(!Array.isArray(a)) throw new Error("resposta inesperada"); SCS.v = a; SCS.at = Date.now(); SCS.err = ""; return a;
   }catch(e){ SCS.err = e.message || String(e); return SCS.v; }
 }
@@ -14129,8 +14131,12 @@ function solPaint(){
 async function solPoll(){
   const K = solKeys(), rb = (typeof ytRelayBase === "function") ? ytRelayBase() : ""; if(!K || !rb){ SOL.err = !K ? "falta a chave do proxy" : "sem endereço do relay"; return; }
   try{
-    const r = await ytFetchT(rb + "/r/" + K.id + "/t/" + K.tok + "/sc", 6000);
-    if(!r.ok) throw new Error("HTTP " + r.status);
+    let r = await ytFetchT(rb + "/r/" + K.id + "/t/" + K.tok + "/sc", 6000).catch(e => ({ok:false, status:String(e && e.message || e)}));
+    /* v696: relay da SolarCharge sem resposta (HTTP 503): pergunta pela box do YouTube (https direto), que fala com a SolarCharge na própria box */
+    if(!r.ok){ const st = r.status; try{ const KY = ytPhoneKeys(), dir = String(LS.get("ytBoxDir", "") || "https://ramaro.ddns.net").trim().replace(/\/+$/, "");
+        const r2 = await ytFetchT(dir + "/t/" + KY.tok + "/scx/sc?sctok=" + encodeURIComponent(K.tok), 6000); if(r2.ok){ r = r2; SOL.via = "box direta (relay da SolarCharge: " + st + ")"; } }catch(e){}
+      if(!r.ok) throw new Error("HTTP " + st); }
+    else SOL.via = "relay";
     const j = await r.json(); if(!j || j.app !== "solarcharge-box") throw new Error("resposta inesperada");
     SOL.j = j; SOL.at = Date.now(); SOL.fails = 0; SOL.err = "";
   }catch(e){ SOL.err = "box: " + String(e && e.message || e).slice(0, 60); if(++SOL.fails >= 3) SOL.j = null; try{ LZ.log("solar: a box não respondeu", {erro:SOL.err, relay:rb, id:K.id}); }catch(x){} }

@@ -14,7 +14,7 @@ Usa só a biblioteca padrão do Python. Configuração em /etc/cockpit-yt.conf:
 import base64, collections, hashlib, json, os, random, re, socket, ssl, struct, sys, threading, time
 import urllib.error, urllib.parse, urllib.request
 
-VERSION = "1.25"
+VERSION = "1.26"
 CONF = os.environ.get("COCKPIT_YT_CONF", "/etc/cockpit-yt.conf")
 ALPH = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 MAXH = 480
@@ -527,6 +527,23 @@ def _route(resp, q, tok):
             tc_serve(resp, f, qs.get("s", ""), int(qs.get("h") or 480), int(qs.get("fps") or 25), int(qs.get("kbps") or 1000), int(float(qs.get("ss") or 0)), qs.get("leve") == "1"); return
         if route == "tcstop":
             tc_stop(qs.get("s") or None); resp.full(200, "application/json; charset=utf-8", '{"ok": true}'); return
+        if route == "scx" and len(parts) >= 5:
+            # 1.26: ponte para a SolarCharge na mesma box (porta local 8098) quando o relay dela não responde (HTTP 503 no Cockpit)
+            sub = parts[4]
+            if sub not in ("sc", "scsess", "scinfo", "sclog"): resp.full(404, "text/plain", "nao encontrado"); return
+            try:
+                lp = 8098
+                try:
+                    for ln in open("/etc/solarcharge.conf", encoding="utf-8", errors="replace"):
+                        m = re.match(r"\s*lan_porta\s*=\s*(\d+)", ln)
+                        if m and int(m.group(1)) not in (0, 8099): lp = int(m.group(1))
+                except Exception: pass
+                code, hd, r = http("http://127.0.0.1:%d/%s?tok=%s" % (lp, sub, urllib.parse.quote(qs.get("sctok", ""))), {}, timeout=8)
+                body = r.read(); r.close()
+                resp.full(code, hd.get("Content-Type") or "application/json", body)
+            except Exception as e:
+                resp.full(502, "text/plain; charset=utf-8", "SolarCharge local: %s" % e)
+            return
         if route == "yl" and qs.get("url"):
             proxy_any(resp, qs["url"], UA_IOS, rng); return
         resp.full(404, "text/plain", "nao encontrado")
