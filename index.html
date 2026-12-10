@@ -3688,7 +3688,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v705";
+const APP_VERSION = "v706";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -24210,31 +24210,37 @@ dialog[open],.epgdlg:not([hidden]),.trkdlg:not([hidden]){animation:ckIn .18s eas
     const big = u => { if(/thumbs\.web\.sapo\.io/i.test(u)){ u = u.replace(/([?&])(W|H)=\d*/gi, "$1").replace(/[?&]+$/, "").replace(/\?&+/, "?"); return u + (u.includes("?") ? "&" : "?") + "W=0&H=1400"; }
       return u.replace(/([?&])(W|w|width)=\d+/, "$1$2=1200").replace(/([?&])(H|h|height)=\d+/, "$1$2=1600"); };
     const CATS = [["noticias", "Notícias"], ["desporto", "Desporto"], ["economia", "Economia"], ["revistas", "Revistas"], ["regionais", "Regionais"], ["internacionais", "Internacionais"]];
-    const catOf = (txt, name) => { const t = (txt + " " + name).toLowerCase();
-      if(/desport|sport|bola|record|o jogo|marca|mundo deportivo|gazzetta|l.?[ée]quipe|kicker|benfica|sporting|porto canal|motor|automundo/.test(t)) return "desporto";
-      if(/econ|neg[oó]cio|finan|executive|exame|eco\b|dinheiro|vida econ/.test(t)) return "economia";
-      if(/internac|international|le monde|el pa[ií]s|the |guardian|times|figaro|corriere|repubblica|financial|wall street|new york|abc\b|la vanguardia|frankfurter|die welt/.test(t)) return "internacionais";
-      if(/regiona|local|di[áa]rio de|jornal de leiria|madeira|a[çc]ores|algarve|alentejo|minho|beira|trás|douro|coimbra|aveiro|viseu|braga|setúbal/.test(t)) return "regionais";
-      if(/revista|magazine|vis[ãa]o|s[áa]bado|caras|nova gente|maria|tv 7|tv guia|cristina|activa|selec|geographic|blitz|cosmo|vogue|happy|men.?s|saber viver|lux|flash|teleguia/.test(t)) return "revistas";
+    /* v706: tipo pelo nome do jornal (listas conhecidas); a secção da página só ajuda quando o nome não é conhecido */
+    const norm = t => String(t || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
+    const KN = {
+      desporto:["a bola", "record", "o jogo", "marca", "as", "mundo deportivo", "sport", "l equipe", "gazzetta", "corriere dello sport", "tuttosport", "kicker", "o benfica", "jornal sporting", "sporting", "dragoes", "motor", "autosport", "turbo", "auto foco", "bola"],
+      economia:["jornal de negocios", "negocios", "jornal economico", "o jornal economico", "expresso economia", "vida economica", "exame", "executive digest", "executive", "eco", "dinheiro vivo", "economia", "fortunas", "forbes"],
+      revistas:["visao", "sabado", "caras", "nova gente", "tv 7 dias", "tv guia", "maria", "ana", "lux", "flash", "cristina", "activa", "seleccoes do reader s digest", "national geographic", "blitz", "exame informatica", "wmagazine", "exklusiva", "descendencias magazine", "visao junior", "e", "revista e", "happy woman", "men s health", "women s health", "saber viver", "vogue", "cosmopolitan", "maxima", "telenovelas", "mulher moderna", "vip", "focus", "le monde diplomatique", "courrier internacional", "volta ao mundo", "evasoes", "electra", "jornal de letras", "jl"],
+      internacionais:["le monde", "el pais", "el mundo", "abc", "la vanguardia", "the guardian", "the times", "financial times", "new york times", "the new york times", "washington post", "le figaro", "liberation", "corriere della sera", "la repubblica", "frankfurter allgemeine", "die welt", "bild", "the independent", "daily telegraph", "the telegraph", "usa today", "wall street journal", "the wall street journal", "international new york times", "la stampa", "le parisien", "o globo", "folha de s paulo", "estadao", "jornal de angola", "the economist", "time", "newsweek"],
+      regionais:["diario de coimbra", "diario de leiria", "diario do minho", "correio do minho", "diario de noticias da madeira", "dn madeira", "jornal da madeira", "acoriano oriental", "diario dos acores", "diario insular", "jornal do fundao", "o mirante", "reconquista", "barlavento", "postal do algarve", "diario do alentejo", "revista entrerios", "agora", "o templario", "gazeta das caldas", "regiao de leiria", "jornal da bairrada", "diario de aveiro", "diario as beiras", "as beiras", "jornal de leiria", "noticias de coimbra", "o interior", "jornal do centro", "voz de tras os montes", "mensageiro de braganca", "o minhoto", "terras do vale", "alentejo popular", "o setubalense", "noticias de vila real", "vida ribatejana", "o ribatejo", "cidade de tomar", "jornal de abrantes", "a voz do operario"]
+    };
+    const catOf = (sec, name) => { const n = norm(name);
+      for(const [c, L] of Object.entries(KN)) if(L.some(x => n === x || n.startsWith(x + " ") || n.endsWith(" " + x))) return c;
+      const t = norm(sec);
+      if(/desport/.test(t)) return "desporto"; if(/econom/.test(t)) return "economia"; if(/revista/.test(t)) return "revistas"; if(/regiona|local/.test(t)) return "regionais"; if(/internac/.test(t)) return "internacionais";
+      if(/^(diario|jornal) d[aeo]s? /.test(n) && !/noticias$|economico$|negocios$/.test(n)) return "regionais";
       return "noticias"; };
-    const parse = (html, base, hint) => {
+    const parse = (html, base, strict) => {
       const doc = new DOMParser().parseFromString(html, "text/html"), out = [];
-      doc.querySelectorAll("img, source").forEach(im => {
+      doc.querySelectorAll("img").forEach(im => {
         let u = im.getAttribute("data-src") || im.getAttribute("data-original") || im.getAttribute("data-lazy-src") || im.getAttribute("src") || "";
         const ss = im.getAttribute("data-srcset") || im.getAttribute("srcset"); if(ss){ const parts = ss.split(",").map(x => x.trim().split(/\s+/)[0]).filter(Boolean); if(parts.length) u = parts[parts.length - 1]; }
         if(!u || /^data:/.test(u) || /\.svg(\?|$)/i.test(u)) return;
         try{ u = new URL(u, base).href; }catch(e){ return; }
-        if(!/thumbs\.web\.sapo\.io|imgs\.sapo|jornais|capa|cover/i.test(u)) return;
-        if(/[?&]H=(\d{1,2})(&|$)/.test(u) || /[?&]png=1/.test(u)) return;   /* logótipos pequenos */
-        const a = im.closest("a"), card = im.closest("article, li, figure, a, div");
-        const alt = (im.getAttribute("alt") || im.getAttribute("title") || "").trim();
-        let n = ((a && (a.getAttribute("title") || a.getAttribute("aria-label"))) || (card && card.textContent) || alt || "").trim().replace(/\s+/g, " ");
-        const dm = n.match(/(\d{2}\/\d{2}\/\d{4})/); const date = dm ? dm[1] : ""; n = n.replace(/\d{2}\/\d{2}\/\d{4}/, "").trim(); if(!n || n.length > 70) n = alt.replace(/-/g, " ");
-        let sec = hint || ""; const href = a ? a.getAttribute("href") || "" : "";
-        if(!sec){ const m = href.match(/\/(nacionais|desporto|economia|regionais|revistas|internacionais|generalistas|semanarios)\b/i); if(m) sec = m[1].toLowerCase(); }
-        if(!sec){ let el = im; for(let d = 0; d < 8 && el && !sec; d++){ el = el.parentElement; const h = el && el.querySelector(":scope > h2, :scope > h3, :scope > header h2, :scope > header h3"); if(h) sec = h.textContent.trim(); } }
-        const cat = /nacion|generalist|semanar/i.test(sec) ? catOf("", n) : catOf(sec, n);
-        out.push({u:big(u), n:n.slice(0, 60), date, href:a ? a.href : "", cat, key:u.replace(/([?&])(W|H|delay|tv|crop)=[^&]*/gi, "")});
+        if(!/thumbs\.web\.sapo\.io|imgs\.sapo|jornais|capa|cover/i.test(u) || /[?&]png=1/.test(u)) return;
+        const a = im.closest("a"); if(!a) return;
+        const box = a.closest("li, article, figure") || a; const txt = ((box.textContent || "") + " " + (a.getAttribute("title") || "")).trim().replace(/\s+/g, " ");
+        let dm = txt.match(/(\d{2}\/\d{2}\/\d{4})/); if(!dm){ if(strict) return; dm = ["", ""]; }   /* só capas: cada capa tem a data da edição; artigos e logótipos não */
+        let n = (dm[1] ? txt.replace(dm[1], "") : txt).replace(/\s+/g, " ").trim(); const alt = (im.getAttribute("alt") || "").trim();
+        if(!n || n.length > 70) n = alt.replace(/-/g, " ");
+        let sec = ""; let el = a; for(let d = 0; d < 10 && el && !sec; d++){ el = el.parentElement; if(!el) break; let pv = el.previousElementSibling; for(let q = 0; q < 3 && pv && !sec; q++){ if(/^H[1-4]$/.test(pv.tagName) || pv.querySelector && pv.querySelector("h1,h2,h3,h4")) sec = pv.textContent.trim().slice(0, 40); pv = pv.previousElementSibling; } const h = el.querySelector(":scope > h2, :scope > h3, :scope > header"); if(h && !sec) sec = h.textContent.trim().slice(0, 40); }
+        const slug = norm(alt || n);
+        out.push({u:big(u), n:n.slice(0, 60), date:dm[1], href:a.href || "", cat:catOf(sec, n), key:slug + "|" + dm[1]});
       });
       return out;
     };
@@ -24247,17 +24253,16 @@ dialog[open],.epgdlg:not([hidden]),.trkdlg:not([hidden]){animation:ckIn .18s eas
     };
     const load = async () => {
       if(cache.list.length && Date.now() - cache.at < 30 * 60e3) return cache.list;
-      const pages = [["https://jornais.sapo.pt/", ""]].concat(["nacionais", "desporto", "economia", "regionais", "revistas", "internacionais"].map(c => ["https://jornais.sapo.pt/jornais/" + c, c]));
-      const res = await Promise.all(pages.map(async ([u, h]) => { const html = await getHtml(u); return html ? parse(html, u, h) : []; }));
-      const seen = new Map();
-      res.forEach((L, pi) => L.forEach(c => { const o = seen.get(c.key); if(!o) seen.set(c.key, c); else if(pi > 0 && pages[pi][1]) o.cat = catOf(pages[pi][1], o.n); }));
+      const html = await getHtml("https://jornais.sapo.pt/"); let raw = html ? parse(html, "https://jornais.sapo.pt/", true) : []; if(html && raw.length < 3) raw = parse(html, "https://jornais.sapo.pt/", false);
+      /* sem repetidos: a mesma capa aparece várias vezes na página (destaques, secções, tamanhos diferentes) */
+      const seen = new Map(); raw.forEach(c => { if(!seen.has(c.key)) seen.set(c.key, c); });
       const L = [...seen.values()];
-      try{ LZ.log("capas SAPO", {n:L.length, paginas:res.map(x => x.length).join(","), ex:L.slice(0, 2).map(x => x.u.slice(0, 90))}); }catch(e){}
+      try{ LZ.log("capas SAPO", {n:L.length, brutas:raw.length, tipos:CATS.map(([c]) => c + ":" + L.filter(x => x.cat === c).length).join(" "), ex:L.slice(0, 6).map(x => x.n + " → " + x.cat)}); }catch(e){}
       if(L.length < 3) throw new Error("não consegui ler a página de capas do SAPO");
       cache = {at:Date.now(), list:L}; return L;
     };
     const show = i => { if(!list.length) return; k = (i + list.length) % list.length; const c = list[k];
-      B.innerHTML = ""; const im = document.createElement("img"); im.alt = c.n || "Capa"; im.style.opacity = 0; im.onload = () => { im.style.opacity = 1; };
+      B.innerHTML = ""; const im = document.createElement("img"); im.alt = c.n || "Capa"; im.style.opacity = 0; im.onload = () => { if(im.naturalWidth > im.naturalHeight * 0.95){ const x = list[k]; all = all.filter(y => y !== x); cache.list = all; pick(cat, k); return; } im.style.opacity = 1; };   /* v706: não é capa (imagem larga) → sai da lista */
       im.onerror = () => { if(!im._px && typeof px === "function"){ im._px = 1; im.src = px(c.u); } else { B.innerHTML = '<div class="msg">Esta capa não abriu.</div>'; } };
       im.src = c.u; B.appendChild(im); I.textContent = (k + 1) + " / " + list.length; Hb.textContent = (c.n || "Capa") + (c.date ? " · " + c.date : "") + " · SAPO";
       T.querySelectorAll("img").forEach((t, j) => { t.classList.toggle("on", j === k); if(j === k) try{ t.scrollIntoView({inline:"center", block:"nearest"}); }catch(e){} }); };
@@ -24266,10 +24271,10 @@ dialog[open],.epgdlg:not([hidden]),.trkdlg:not([hidden]){animation:ckIn .18s eas
       try{ all = await load(); pick(cat); }
       catch(e){ B.innerHTML = '<div class="msg">' + e.message + '.<br><br><button type="button" data-c="ext" class="btn">Abrir o SAPO Jornais</button></div>'; }
     };
-    const pick = c => { const has = {}; all.forEach(x => has[x.cat] = (has[x.cat] || 0) + 1); if(c !== "todas" && !has[c]) c = "todas"; cat = c; LS.set("capasCat", c);
+    const pick = (c, at) => { const has = {}; all.forEach(x => has[x.cat] = (has[x.cat] || 0) + 1); if(c !== "todas" && !has[c]) c = "todas"; cat = c; LS.set("capasCat", c);
       C.innerHTML = [["todas", "Todas"]].concat(CATS).filter(([id]) => id === "todas" || has[id]).map(([id, nm]) => `<button type="button" data-cat="${id}" aria-selected="${id === c}">${nm}<small>${id === "todas" ? all.length : has[id]}</small></button>`).join("");
       list = c === "todas" ? all.slice().sort((a, b) => CATS.findIndex(x => x[0] === a.cat) - CATS.findIndex(x => x[0] === b.cat)) : all.filter(x => x.cat === c);
-      T.innerHTML = list.map((x, j) => `<img loading="lazy" alt="" data-j="${j}" src="${x.u.replace(/"/g, "%22")}">`).join(""); show(0); };
+      T.innerHTML = list.map((x, j) => `<img loading="lazy" alt="" data-j="${j}" src="${x.u.replace(/"/g, "%22")}">`).join(""); show(Math.min(at || 0, Math.max(0, list.length - 1))); };
     const close = () => { V.classList.remove("on"); clearInterval(auto); auto = 0; V.querySelector('[data-c="auto"]').setAttribute("aria-pressed", "false"); };
     V.addEventListener("click", e => { const b = e.target.closest("[data-c]"), t = e.target.closest(".cT img");
       if(t){ show(+t.dataset.j); return; } const cb = e.target.closest("[data-cat]"); if(cb){ pick(cb.dataset.cat); return; } if(!b) return; const c = b.dataset.c;
