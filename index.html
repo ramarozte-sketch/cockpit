@@ -3687,7 +3687,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v696";
+const APP_VERSION = "v697";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -20892,6 +20892,8 @@ select option,select optgroup{background:#fff;color:#111}
       a.onerror = () => { if(t.viaBox){ t.viaBox = false; toast("A box não conseguiu tocar esta música: passa ao leitor do YouTube."); play(i); return; }
         if(a.crossOrigin && !W.an){ a.onerror = () => { toast("Não consegui tocar esta música. A passar à seguinte."); next(1); }; go(false); } else { toast("Não consegui tocar esta música. A passar à seguinte."); next(1); } };
       go(t.viaBox || !W.an || !!a.crossOrigin);
+      /* v697: som pela box que não arranca em 12 s → passa ao leitor do YouTube (antes ficava em silêncio) */
+      if(t.viaBox){ clearTimeout(W.boxT); W.boxT = setTimeout(() => { if(W.cur === t && t.viaBox && (a.paused || a.currentTime < 0.2)){ try{ LZ.log("amp: som pela box não arrancou em 12 s: leitor do YouTube", {id:t.yt, pronto:a.readyState, rede:a.networkState}); }catch(e){} t.viaBox = false; toast("A box está lenta com esta música: passa ao leitor do YouTube."); play(i); } }, 12000); }
       if(W.ctx) W.ctx.resume().catch(() => {});
       $w("wampMarq").innerHTML = "<span>*** " + esc2(t.artist) + " — " + esc2(t.title) + (t.full || t.viaBox ? "" : " (amostra de 30 s)") + " ***</span>";
       $w("wampKbps").textContent = (t.viaBox ? "YOUTUBE · BOX" : t.src === "audius" ? "AUDIUS" : "iTUNES") + " · " + fmt(t.dur);

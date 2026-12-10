@@ -14,7 +14,7 @@ Usa só a biblioteca padrão do Python. Configuração em /etc/cockpit-yt.conf:
 import base64, collections, hashlib, json, os, random, re, socket, ssl, struct, sys, threading, time
 import urllib.error, urllib.parse, urllib.request
 
-VERSION = "1.26"
+VERSION = "1.27"
 CONF = os.environ.get("COCKPIT_YT_CONF", "/etc/cockpit-yt.conf")
 ALPH = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 MAXH = 480
@@ -364,7 +364,53 @@ def proxy_any(resp, url, ua, rng):
         resp.data(d)
     r.close(); resp.end()
 
+# 1.27: o YouTube corta/abranda pedidos grandes de uma só vez (um vídeo/música de vários minutos inteiro): o leitor pedia «bytes=0-»
+# e o som nunca chegava (clipes curtos davam porque cabem num pedido). Agora a box pede ao YouTube aos bocados de 4 MB e entrega
+# ao leitor como um só fluxo contínuo, com o tamanho total certo.
+YT_CH = 4 * 1048576
 def yt_bytes(resp, method, s, f, rng):
+    m = re.match(r"bytes=(\d+)-(\d*)$", (rng or "bytes=0-").strip())
+    if method == "HEAD" or not m: return _yt_bytes_one(resp, method, s, f, rng)
+    a = int(m.group(1)); b = int(m.group(2)) if m.group(2) else None
+    if b is not None and b - a < YT_CH: return _yt_bytes_one(resp, method, s, f, rng)
+    def fetch(x, y):
+        code, hd = 0, None
+        for att in range(3):
+            u = s.get({"v.mp4": "v", "a.mp4": "a"}.get(f, "m"))
+            if not u: return 404, None, None
+            code, hd, r = http(u, {"User-Agent": s["ua"], "Range": "bytes=%d-%d" % (x, y)}, timeout=25)
+            if code not in (403, 410): return code, hd, r
+            try: r.close()
+            except Exception: pass
+            if not renew(s): break
+        return code, hd, None
+    code, hd, r = fetch(a, a + YT_CH - 1 if b is None else min(b, a + YT_CH - 1))
+    mt = re.search(r"/(\d+)", (hd.get("Content-Range") if hd else "") or "")
+    if r is None or code != 206 or not mt:
+        if r is not None:
+            try: r.close()
+            except Exception: pass
+        return _yt_bytes_one(resp, method, s, f, rng)
+    total = int(mt.group(1)); end = total - 1 if b is None else min(b, total - 1)
+    resp.head(206, {"content-type": "audio/mp4" if f.startswith("a") else "video/mp4", "content-length": str(end - a + 1),
+                    "content-range": "bytes %d-%d/%d" % (a, end, total), "accept-ranges": "bytes"})
+    pos, t0, n = a, time.time(), 0
+    try:
+        while True:
+            while True:
+                d = r.read(65536)
+                if not d: break
+                resp.data(d); pos += len(d); n += len(d)
+            r.close()
+            if pos > end: break
+            code, hd, r = fetch(pos, min(end, pos + YT_CH - 1))
+            if r is None or code not in (200, 206):
+                ylog("bocados %s: HTTP %d aos %d MB" % (f, code, pos // 1048576)); break
+    finally:
+        resp.end()
+    ylog("fim %s aos bocados (%s) em %d ms · %d bytes de %d" % (f, rng, (time.time() - t0) * 1000, n, total))
+
+def _yt_bytes_one(resp, method, s, f, rng):
     code, hd, r = 0, None, None
     for att in range(3):
         u = s.get({"v.mp4": "v", "a.mp4": "a"}.get(f, "m"))
