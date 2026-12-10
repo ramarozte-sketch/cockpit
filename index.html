@@ -3689,7 +3689,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v709";
+const APP_VERSION = "v710";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -10268,7 +10268,42 @@ try{ if(window.isSecureContext && navigator.geolocation) navigator.geolocation.w
   if(spd == null && der != null){ spd = der; how = "posição"; }   /* v682: a velocidade do GPS do browser manda; a calculada só quando ele não a dá */
   RD.gps = {lat:c.latitude, lon:c.longitude, hd:isFinite(c.heading) ? c.heading : null, kmh:(spd || 0) * 3.6, spd, how, rep:rep0, der, t:now};
   if(spd != null){ (RDV.vh = RDV.vh || []).push([now, spd * 3.6]); while(RDV.vh.length && now - RDV.vh[0][0] > 3000) RDV.vh.shift(); }
+  try{ rdFast(); }catch(e){}   /* v710: aviso de radar logo a cada posição nova */
 }, () => {}, {enableHighAccuracy:true, maximumAge:0}); }catch(e){}
+/* v710: avisos de radar sem atraso
+   - verifica a cada posição do GPS e de 0,5 em 0,5 s (antes de 2 em 2 s);
+   - projeta a posição para a frente (idade da leitura + ~1 s de atraso do GPS do browser), pelo rumo e velocidade;
+   - o aviso conta em segundos até ao radar (≈14 s, e outra vez a ≈5 s se fores acima do limite), não em metros fixos;
+   - rumo calculado pelas posições quando o browser não o dá;
+   - um bip imediato antes da voz (a voz online pode demorar 1–2 s a chegar). */
+const RD_LAG = 1.0;
+function rdHeadingFallback(){ try{ const h = RDV.hist; if(h.length < 2) return null; const b = h[h.length - 1]; for(let i = h.length - 2; i >= 0; i--){ if(rdDist(h[i], b) >= 15) return rdBearing(h[i], b); } }catch(e){} return null; }
+function rdProject(p){ const v = Math.max(0, (p.kmh || 0) / 3.6), hd = p.hd != null ? p.hd : rdHeadingFallback(); if(hd == null || v < 2) return Object.assign({}, p, {hd});
+  const dt = Math.min(4, Math.max(0, (Date.now() - (p.t || Date.now())) / 1000) + (RD.gps && p === RD.gps ? RD_LAG : 2.0)), d = v * dt, r = Math.PI / 180, R = 6371000;
+  const la = p.lat * r, lo = p.lon * r, a = hd * r, dr = d / R; const la2 = Math.asin(Math.sin(la) * Math.cos(dr) + Math.cos(la) * Math.sin(dr) * Math.cos(a)); const lo2 = lo + Math.atan2(Math.sin(a) * Math.sin(dr) * Math.cos(la), Math.cos(dr) - Math.sin(la) * Math.sin(la2));
+  return Object.assign({}, p, {lat:la2 / r, lon:lo2 / r, hd}); }
+function rdBeep(n){ try{ const C = rdBeep.c || (rdBeep.c = new (window.AudioContext || window.webkitAudioContext)()); if(C.state === "suspended") C.resume(); const t0 = C.currentTime;
+  for(let i = 0; i < (n || 1); i++){ const o = C.createOscillator(), g = C.createGain(); o.type = "sine"; o.frequency.value = i % 2 ? 1320 : 880; g.gain.setValueAtTime(0, t0 + i * .18); g.gain.linearRampToValueAtTime(.35, t0 + i * .18 + .02); g.gain.linearRampToValueAtTime(0, t0 + i * .18 + .15); o.connect(g).connect(C.destination); o.start(t0 + i * .18); o.stop(t0 + i * .18 + .16); } }catch(e){} }
+function rdFast(){
+  if(!cfg.radarOn) return; const p0 = rdPos(); if(!p0){ $("rdBanner").hidden = true; return; }
+  const p = rdProject(p0), v = Math.max(0, (p.kmh || 0) / 3.6);
+  let best = null; const range = Math.max(1500, v * 45);
+  for(const c of RD.cams){ const d = rdDist(p, c); if(d > range) continue;
+    if(p.hd != null){ let a = Math.abs(rdBearing(p, c) - p.hd); a = Math.min(a, 360 - a); if(a > (d < 150 ? 80 : 60)) continue; }
+    if(!best || d < best.d) best = {c, d}; }
+  if(best && p.kmh > 5){
+    const lim = best.c.max ? " · limite " + best.c.max : "", over = best.c.max && p.kmh > best.c.max + 3, tta = best.d / Math.max(v, 1);
+    const B = $("rdBanner"); B.hidden = false; B.style.background = over ? "#7a1010ee" : "#0d1626ee";
+    B.innerHTML = `📷 Radar a ${best.d < 1000 ? Math.round(best.d / 10) * 10 + " m" : (best.d / 1000).toFixed(1) + " km"}${lim}` + (tta < 60 ? ` · ${Math.max(1, Math.round(tta))} s` : "");
+    const w = RD.warned[best.c.id] || 0;
+    if(w < 1 && (tta <= 14 || best.d <= 250)){ RD.warned[best.c.id] = 1; rdBeep(over ? 3 : 2); rdSay("Radar a " + Math.max(50, Math.round(best.d / 50) * 50) + " metros" + (best.c.max ? ", limite " + best.c.max : ""));
+      try{ LZ.log("radar: aviso", {d:Math.round(best.d), kmh:Math.round(p.kmh), s:Math.round(tta), gps:p0 === RD.gps ? "browser" : "tessie", idade:Math.round(Date.now() - (p0.t || Date.now()))}); }catch(e){} }
+    else if(w < 2 && over && tta <= 5){ RD.warned[best.c.id] = 2; rdBeep(3); rdSay("Atenção à velocidade"); }
+  } else $("rdBanner").hidden = true;
+  /* esquece os radares já passados (para voltar a avisar noutra viagem) */
+  try{ for(const id in RD.warned){ const c = RD.cams.find(x => String(x.id) === String(id)); if(c && rdDist(p, c) > 3000) delete RD.warned[id]; } }catch(e){}
+}
+setInterval(() => { try{ rdFast(); }catch(e){} }, 500);
 async function rdOverpass(q){
   const u = "https://overpass-api.de/api/interpreter?data=" + encodeURIComponent(q);
   for(const url of [u, HASPX() ? px(u) : null].filter(Boolean)){
@@ -10313,20 +10348,7 @@ async function rdTick(){
   /* radares */
   if(cfg.radarOn){
     rdLoadCams(p);
-    let best = null;
-    for(const c of RD.cams){
-      const d = rdDist(p, c); if(d > 1500) continue;
-      if(p.hd != null){ let a = Math.abs(rdBearing(p, c) - p.hd); a = Math.min(a, 360 - a); if(a > 65) continue; }
-      if(!best || d < best.d) best = {c, d};
-    }
-    if(best && p.kmh > 5){
-      const lim = best.c.max ? " · limite " + best.c.max : "", over = best.c.max && p.kmh > best.c.max + 3;
-      $("rdBanner").hidden = false; $("rdBanner").style.background = over ? "#7a1010ee" : "#0d1626ee";
-      $("rdBanner").innerHTML = `📷 Radar a ${best.d < 1000 ? Math.round(best.d / 10) * 10 + " m" : (best.d / 1000).toFixed(1) + " km"}${lim}`;
-      const w = RD.warned[best.c.id] || 0;
-      if(best.d < 600 && w < 1){ RD.warned[best.c.id] = 1; rdSay("Radar a " + Math.round(best.d / 50) * 50 + " metros" + (best.c.max ? ", limite " + best.c.max : "")); }
-      else if(best.d < 200 && w < 2){ RD.warned[best.c.id] = 2; if(over) rdSay("Atenção à velocidade"); }
-    } else $("rdBanner").hidden = true;
+    rdFast();   /* v710: o aviso é feito por rdFast (a cada posição do GPS e de 0,5 em 0,5 s) */
     /* radar mais próximo (em qualquer direção): seta a indicar onde fica em relação ao sentido do carro */
     let near = null;
     for(const c of RD.cams){ const d = rdDist(p, c); if(!near || d < near.d) near = {c, d}; }
