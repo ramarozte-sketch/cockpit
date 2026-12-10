@@ -2374,21 +2374,24 @@ try{ if(cfg.mseFilmMig !== 500){ cfg.mseFilmMig = 500; if(cfg.mseFilm === false)
 /* v280: «sem proxy» — a página https não pode pedir a um servidor http (o browser bloqueia); a versão http do Cockpit (InfinityFree) pode.
    As definições passam no endereço (#ckimp=…), só entre as duas páginas, sem passar por nenhum servidor intermédio. */
 const HTTP_MIRROR = "http://cockpit.page.gd/";
-function goHttpDirect(){
+const HTTPS_HOME = "https://ramarozte-sketch.github.io/cockpit/";
+function goHttpDirect(back){
   try{
-    cfg.directMode = true; saveCfg();
+    cfg.directMode = !back; saveCfg();
     const o = {}; let tot = 0;
     for(let i = 0; i < localStorage.length; i++){ const k = localStorage.key(i); if(!/^ck_/.test(k)) continue; const v = localStorage.getItem(k); if(v == null || v.length > 400000 || tot + v.length > 1500000) continue; o[k] = v; tot += v.length; }
-    location.href = HTTP_MIRROR + "#ckimp=" + encodeURIComponent(btoa(unescape(encodeURIComponent(JSON.stringify(o)))));
-  }catch(e){ location.href = HTTP_MIRROR; }
+    location.href = (back ? HTTPS_HOME : HTTP_MIRROR) + "#ckimp=" + encodeURIComponent(btoa(unescape(encodeURIComponent(JSON.stringify(o)))));
+  }catch(e){ location.href = back ? HTTPS_HOME : HTTP_MIRROR; }
 }
 /* v691: em vez do aviso a meio do ecrã, um botão discreto «🔓 Sem proxy» no menu da TV (só na página https com servidor IPTV http) */
 function offerHttpDirect(why){
   try{
     const b = document.getElementById("btnHttpDir"); if(!b) return;
+    /* v692: na versão http aparece o caminho de volta: «🔒 Com proxy» abre a página https (GitHub) com as mesmas definições */
+    if(location.protocol === "http:" && !/^(localhost|127\.)/.test(location.hostname)){ b.hidden = false; b.textContent = "🔒 Com proxy"; b.title = "Volta à versão https do Cockpit (GitHub), com proxy e as tuas definições"; if(!b._on){ b._on = 1; b.onclick = () => goHttpDirect(true); } return; }
     if(location.protocol !== "https:" || !/^http:/i.test(cfg.xs || cfg.m3u || "")){ b.hidden = true; return; }
     b.hidden = false; if(why) b.title = "O servidor IPTV (" + why + ") só funciona sem proxy na versão http do Cockpit. Toca para abrir lá, com as tuas definições.";
-    if(!b._on){ b._on = 1; b.onclick = goHttpDirect; }
+    if(!b._on){ b._on = 1; b.onclick = () => goHttpDirect(false); }
   }catch(e){}
 }
 document.addEventListener("DOMContentLoaded", () => setTimeout(() => offerHttpDirect(""), 0));
@@ -3684,7 +3687,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v691";
+const APP_VERSION = "v692";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
