@@ -3684,7 +3684,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v688";
+const APP_VERSION = "v689";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -20320,7 +20320,7 @@ html.half #visKar .k1{font-size:19px}
     const levels = (now) => {
       let an = null;
       const WA = window.__wamp;
-      if(S.src === "radio" && WA && WA.playing && WA.playing()){ an = WA.cur && WA.cur.yt ? null : WA.an; if(an && (!S.data || an.frequencyBinCount !== S.data.length)){ S.data = new Uint8Array(an.frequencyBinCount); S.wave = new Uint8Array(an.fftSize); } if(!an) S.hint = WA.cur && WA.cur.yt ? "YouTube Music: o som não pode ser lido, a dança segue um ritmo simulado." : "A música do Amp não deixa ler o som: ritmo simulado."; else S.hint = ""; }
+      if(S.src === "radio" && WA && WA.playing && WA.playing()){ an = WA.cur && WA.cur.yt && !WA.cur.viaBox ? null : WA.an; if(an && (!S.data || an.frequencyBinCount !== S.data.length)){ S.data = new Uint8Array(an.frequencyBinCount); S.wave = new Uint8Array(an.fftSize); } if(!an) S.hint = WA.cur && WA.cur.yt && !WA.cur.viaBox ? "YouTube Music: o som não pode ser lido, a dança segue um ritmo simulado." : "A música do Amp não deixa ler o som: ritmo simulado."; else S.hint = ""; }
       else if(S.src === "radio"){ an = tapRadio();
         /* v292: rádio que não deixa ler o som nem pelo proxy: se o microfone já está autorizado, o avatar segue o som das colunas */
         if(!an && S.corsBad.size){ if(S.mic) an = S.mic.an; else if(!S.autoMicTried){ S.autoMicTried = true; try{ navigator.permissions && navigator.permissions.query({name:"microphone"}).then(r => { if(r.state === "granted") tapMic(); }).catch(() => {}); }catch(e){} } } }
@@ -20638,7 +20638,7 @@ html.half #visKar .k1{font-size:19px}
           $v("visBig").style.transform = "translate(-50%,0) scale(" + (1 + S.beat * 0.06).toFixed(3) + ")"; }catch(e){} }
       S.raf = requestAnimationFrame(frame);
     };
-    const ytNeed = () => { try{ const WA = window.__wamp; return !!(WA && WA.cur && WA.cur.yt && WA.playing && WA.playing() && typeof drivingEff === "function" && drivingEff()); }catch(e){ return false; } };
+    const ytNeed = () => { try{ const WA = window.__wamp; return !!(WA && WA.cur && WA.cur.yt && !WA.cur.viaBox && WA.playing && WA.playing() && typeof drivingEff === "function" && drivingEff()); }catch(e){ return false; } };
     const kick = () => { if(!S.raf && (S.on || ytNeed()) && currentView === "media") S.raf = requestAnimationFrame(frame); };
     setInterval(kick, 800); document.addEventListener("visibilitychange", kick);
 
@@ -20768,7 +20768,19 @@ select option,select optgroup{background:#fff;color:#111}
       const prev = window.onYouTubeIframeAPIReady; window.onYouTubeIframeAPIReady = () => { try{ prev && prev(); }catch(e){} mk(); };
       const sc = document.createElement("script"); sc.src = "https://www.youtube.com/iframe_api"; sc.onerror = () => res(false); document.head.appendChild(sc);
     }));
-    const isYt = () => !!(W.cur && W.cur.yt);
+    const isYt = () => !!(W.cur && W.cur.yt && !W.cur.viaBox);   /* v689: YouTube Music pela box toca no <audio> (som legível) */
+    /* v689: YouTube Music pela box de casa: a box dá só a faixa de som (m4a) com CORS, por isso o espectro, os efeitos e o BPM leem o som.
+       Sem box (ou se falhar) toca no leitor do YouTube como antes. */
+    const ytBoxAudio = async id => {
+      try{
+        if(typeof ytPhoneBase !== "function" || LS.get("wampYtBox", "1") === "0") return null;
+        const b = await ytPhoneBase(); if(!b || !YTP.box) return null;
+        const K = ytPhoneKeys(); const r = await ytFetchT(b + "/t/" + K.tok + "/yt?id=" + encodeURIComponent(id) + "&h=144", 30000); const j = await r.json();
+        const m = j && j.ok && !j.live ? /\/yh\/([a-z0-9]+)\//.exec(j.hls || j.mp4 || "") : null;
+        if(!m) return null;
+        return b + "/t/" + K.tok + "/yh/" + m[1] + "/" + (j.hls ? "a.mp4" : "m.mp4");
+      }catch(e){ return null; }
+    };
     const E = {   /* motor atual: <audio> ou YouTube */
       t:() => isYt() ? (ytP && ytP.getCurrentTime ? ytP.getCurrentTime() : 0) : a.currentTime,
       d:() => isYt() ? (ytP && ytP.getDuration ? ytP.getDuration() : 0) : a.duration,
@@ -20789,20 +20801,29 @@ select option,select optgroup{background:#fff;color:#111}
     const play = i => {
       const t = W.list[i]; if(!t) return; W.i = i; W.cur = t; renderPl();
       try{ if(typeof radioStop === "function" && typeof radioCur !== "undefined" && radioCur) radioStop(); }catch(e){}
-      $w("wampYtBox").hidden = !t.yt; $w("wampSpec").hidden = !!t.yt;
-      if(t.yt){
+      $w("wampYtBox").hidden = !(t.yt && !t.viaBox); $w("wampSpec").hidden = !!(t.yt && !t.viaBox);
+      if(t.yt && t.boxUrl === undefined){
+        try{ a.pause(); ytP && ytP.stopVideo && ytP.stopVideo(); }catch(e){}
+        $w("wampYtBox").hidden = true; $w("wampSpec").hidden = false;
+        $w("wampMarq").innerHTML = "<span>*** " + esc2(t.artist) + " — " + esc2(t.title) + " · a abrir pela box… ***</span>"; $w("wampKbps").textContent = "YOUTUBE · BOX";
+        ytBoxAudio(t.yt).then(u => { t.boxUrl = u || null; t.viaBox = !!u; if(W.cur === t) play(i); try{ LZ.log(u ? "amp: YouTube Music pela box (som legível)" : "amp: YouTube Music no leitor do YouTube (box indisponível)", {id:t.yt}); }catch(e){} });
+        return;
+      }
+      if(t.yt && !t.viaBox){
+        $w("wampYtBox").hidden = false; $w("wampSpec").hidden = true;
         try{ a.pause(); }catch(e){}
         $w("wampMarq").innerHTML = "<span>*** " + esc2(t.artist) + " — " + esc2(t.title) + " ***</span>"; $w("wampKbps").textContent = "YOUTUBE · " + fmt(t.dur);
         ytLoad().then(ok => { if(!ok || W.cur !== t){ if(!ok) toast("Não consegui carregar o leitor do YouTube.", true); return; } try{ ytP.setVolume(Math.round(a.volume * 100)); ytP.loadVideoById(t.yt); }catch(e){} });
         W.lyr = null; loadLyrics(t); keepAwake && keepAwake(true); return;
       }
       try{ ytP && ytP.stopVideo && ytP.stopVideo(); }catch(e){}
-      const go = cors => { if(cors) a.crossOrigin = "anonymous"; else a.removeAttribute("crossorigin"); a.src = t.url; a.play().catch(() => {}); };
-      a.onerror = () => { if(a.crossOrigin && !W.an){ a.onerror = () => { toast("Não consegui tocar esta música. A passar à seguinte."); next(1); }; go(false); } else { toast("Não consegui tocar esta música. A passar à seguinte."); next(1); } };
-      go(!W.an || !!a.crossOrigin);
+      const go = cors => { if(cors) a.crossOrigin = "anonymous"; else a.removeAttribute("crossorigin"); a.src = t.viaBox ? t.boxUrl : t.url; a.play().catch(() => {}); };
+      a.onerror = () => { if(t.viaBox){ t.viaBox = false; toast("A box não conseguiu tocar esta música: passa ao leitor do YouTube."); play(i); return; }
+        if(a.crossOrigin && !W.an){ a.onerror = () => { toast("Não consegui tocar esta música. A passar à seguinte."); next(1); }; go(false); } else { toast("Não consegui tocar esta música. A passar à seguinte."); next(1); } };
+      go(t.viaBox || !W.an || !!a.crossOrigin);
       if(W.ctx) W.ctx.resume().catch(() => {});
-      $w("wampMarq").innerHTML = "<span>*** " + esc2(t.artist) + " — " + esc2(t.title) + (t.full ? "" : " (amostra de 30 s)") + " ***</span>";
-      $w("wampKbps").textContent = (t.src === "audius" ? "AUDIUS" : "iTUNES") + " · " + fmt(t.dur);
+      $w("wampMarq").innerHTML = "<span>*** " + esc2(t.artist) + " — " + esc2(t.title) + (t.full || t.viaBox ? "" : " (amostra de 30 s)") + " ***</span>";
+      $w("wampKbps").textContent = (t.viaBox ? "YOUTUBE · BOX" : t.src === "audius" ? "AUDIUS" : "iTUNES") + " · " + fmt(t.dur);
       W.lyr = null; loadLyrics(t);
       try{ if(navigator.mediaSession){ navigator.mediaSession.metadata = new MediaMetadata({title:t.title, artist:t.artist, artwork:t.art ? [{src:t.art, sizes:"150x150"}] : []}); } }catch(e){}
       keepAwake && keepAwake(true);
