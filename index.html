@@ -3689,7 +3689,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v738";
+const APP_VERSION = "v739";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -26897,6 +26897,50 @@ body.dgFull #dgFullBtn{display:none}
         if((a.bad || (a.delay || 0) >= 180) && d > 1500 && window.__TT){ window.__TT.at = 0; try{ LZ.log("tomtom: incidente grave à frente", {txt:a.txt, km:Math.round(d / 100) / 10}); }catch(e){} } }
     }catch(e){} }, 20000);
   }catch(e){ console.log("tomtom incidentes", e); }
+})();
+</script>
+<style>
+/* v739: velocímetros em ecrã total pensados para o browser do Tesla (sem ecrã total do sistema):
+   barra de cima e de baixo por cima do fundo, mostradores a ocupar o espaço todo */
+body.dgFull #dashSpeedCard{padding:0 !important;display:block !important}
+body.dgFull #dashSpeedCard > .row:not(.small){position:absolute !important;top:8px;left:10px;right:230px;width:auto !important;margin:0 !important;z-index:4 !important;flex-wrap:nowrap;gap:8px}
+body.dgFull #dashSpeedCard > .row:not(.small) .btn{min-width:42px !important;min-height:42px;padding:0 10px}
+body.dgFull #dashSpeedCard > .row:not(.small) > .row{margin-left:auto}
+body.dgFull #dashSpeedCard > .row.small{position:absolute !important;bottom:8px;left:14px;right:14px;width:auto !important;margin:0 !important;z-index:4 !important;flex-wrap:nowrap;align-items:center}
+body.dgFull #dashSpeedCard > .row.small select{max-width:230px}
+body.dgFull #dashSpeedCard > .row.small > .row{flex-wrap:nowrap !important}
+body.dgFull #dashSpeedCard > .row.small button,body.dgFull #dashSpeedCard > .row.small select{min-height:42px !important;white-space:nowrap}
+body.dgFull #dashSpeedCard .dg-row{position:absolute !important;top:60px;bottom:64px;left:0;right:0;margin:0;gap:24px;align-items:center;justify-content:center;flex-wrap:nowrap}
+body.dgFull #dashSpeedCard .dg-credit{display:none !important}
+body.dgFull #dgFullX{top:8px !important;right:10px !important;min-height:42px}
+body.dgFull #dashSpeedCard .dg-row.dgFullStack{flex-direction:column;gap:12px}
+/* v739: aparência Tesla — o Mapa fica largo e o painel do percurso estreito */
+body.layout-tesla .app:has(#v-nav:not([hidden])){grid-template-columns:minmax(300px,30%) 1fr}
+body.layout-tesla .navwrap{grid-template-columns:minmax(0,1fr) clamp(250px,34%,380px);gap:12px}
+body.layout-tesla .navside{font-size:15px}
+body.layout-tesla .view.navview{height:calc(100vh - 160px)}
+@media (max-width:900px){ body.layout-tesla .navwrap{grid-template-columns:1fr} }
+</style>
+<script>/* v739: tamanho dos mostradores em ecrã total */
+(function(){
+  try{
+    const _fit = dgFit;
+    dgFit = function(){
+      if(!document.body.classList.contains("dgFull")) return _fit.apply(this, arguments);
+      try{ const row = document.querySelector("#dashSpeedCard .dg-row"); if(!row) return;
+        const g = $("dashGauge"), t = $("dashTach"), two = t && !t.hidden;
+        const W = row.clientWidth - 28, H = row.clientHeight - 8; if(W < 50 || H < 50) return;
+        const wide = row.classList.contains("dgStack") || DG.st === "futuro";
+        let w, stack = false;
+        if(wide){ const n = two ? 2 : 1; w = Math.min(W, (H - (n - 1) * 12) / n * 3); stack = two; }
+        else if(two){ const side = Math.min((W - 24) / 2, H), st = Math.min(W, (H - 12) / 2); if(side >= st * .8) w = side; else { w = st; stack = true; } }
+        else w = Math.min(W, H);
+        w = Math.max(100, Math.floor(w)); row.classList.toggle("dgFullStack", stack);
+        [g, t].forEach(el => { if(!el) return; el.style.setProperty("max-width", w + "px", "important"); el.style.setProperty("width", w + "px", "important"); el.style.flex = "0 0 auto"; });
+      }catch(e){}
+    };
+    document.addEventListener("click", e => { if(e.target.closest && e.target.closest("#dgFullX")){ setTimeout(() => { const row = document.querySelector("#dashSpeedCard .dg-row"); if(row) row.classList.remove("dgFullStack"); try{ dgFit(); }catch(x){} }, 30); } }, true);
+  }catch(e){ console.log("v739", e); }
 })();
 </script>
 </body>
