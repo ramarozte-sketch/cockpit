@@ -3689,7 +3689,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v724";
+const APP_VERSION = "v725";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -9598,6 +9598,8 @@ function dashBindGauge(){
   $("dgNext").onclick = () => dashGaugeStep(1);
   $("dgSndPick").onchange = e => { cfg.engProf = e.target.value; saveCfg(); try{ if(E.on){ E.gear = 0; engBuild(); } engUi(); }catch(err){ toast("Som: " + err.message, true); } dashSoundSync(); TACH.prof = ""; dashTachSync(); dashPhotoSync(); };
   $("dgSound").onclick = () => { try{ if(E.on) engStop(); else engStart(); }catch(e){ toast("Som: " + e.message, true); } dashSoundSync(); };
+  if(!$("dgTest")){ const tb = document.createElement("button"); tb.className = "btn"; tb.id = "dgTest"; tb.type = "button"; tb.textContent = "▶ Testar som"; tb.style.cssText = "min-height:42px;border-radius:999px"; $("dgSound").after(tb); }
+  $("dgTest").onclick = () => { try{ engTest(); }catch(e){ toast("Som: " + e.message, true); } };
   const card = $("dashSpeedCard"); let x0 = null, y0 = null;
   card.addEventListener("pointerdown", e => { if(e.target.closest("button")) return; x0 = e.clientX; y0 = e.clientY; });
   card.addEventListener("pointerup", e => {
@@ -15510,18 +15512,42 @@ function engUi(){
   $("engPops").onchange = e => { cfg.engPops = e.target.checked; saveCfg(); };
   $("engSimV").oninput = e => { E.sim.v = +e.target.value; $("engSimVL").textContent = e.target.value + " km/h"; };
   $("engSimP").oninput = e => { E.sim.pedal = +e.target.value; $("engSimPL").textContent = e.target.value + " %"; };
-  $("engPrev").onclick = () => {
-    /* v681: a pré-audição usa o simulador só enquanto dura; antes gravava «sim» como fonte e o motor ficava ao ralenti no carro */
-    if(!E.on) engStart(); const prevSrc = cfg.engSrc; cfg.engSrc = "sim"; engSetSource(); cfg.engSrc = prevSrc === "sim" ? "tessie" : (prevSrc || "tessie"); E.preview = true; engUi();
-    const endPrev = () => { E.preview = false; if(E.on && E.srcNow === "sim" && engCfg().src !== "sim") engSetSource(); engUi(); };
-    let i = 0; const run = setInterval(() => {
-      if(!E.on || E.srcNow !== "sim"){ clearInterval(run); E.preview = false; return; }
-      E.sim.v = Math.min(160, E.sim.v + (i < 70 ? 3 : -8)); E.sim.pedal = i < 70 ? 90 : 0; i++;
-      $("engSimV").value = E.sim.v; $("engSimVL").textContent = Math.round(E.sim.v) + " km/h"; $("engSimP").value = E.sim.pedal; $("engSimPL").textContent = E.sim.pedal + " %";
-      if(i > 90){ clearInterval(run); E.sim.v = 0; E.sim.pedal = 0; $("engSimV").value = 0; $("engSimVL").textContent = "0 km/h"; $("engSimP").value = 0; $("engSimPL").textContent = "0 %"; endPrev(); }
-    }, 150);
-  };
+  $("engPrev").onclick = () => engTest();
 })();
+/* v725: testar o som escolhido sem andar: ralenti, duas aceleradelas paradas, arranque a fundo pelas mudanças até ~200 km/h,
+   levantar o pé (estalos / turbos), desaceleração e paragem. Usa o simulador só enquanto dura; se o som estava desligado,
+   desliga-se no fim. Tocar outra vez pára o teste. */
+function engTest(){
+  if(E.test){ E.test.stop(); return; }
+  const wasOn = E.on; if(!E.on) engStart(); if(!E.on) return;
+  const prevSrc = cfg.engSrc; cfg.engSrc = "sim"; engSetSource(); cfg.engSrc = prevSrc === "sim" ? "tessie" : (prevSrc || "tessie"); E.preview = true;
+  const p = E.prof || {}, top = Math.min(220, ((p.gears || [200]).slice(-2)[0] || 200)), t0 = performance.now();
+  const setUi = () => { try{ $("engSimV").value = E.sim.v; $("engSimVL").textContent = Math.round(E.sim.v) + " km/h"; $("engSimP").value = E.sim.pedal; $("engSimPL").textContent = Math.round(E.sim.pedal) + " %"; }catch(e){} };
+  E.sim.v = 0; E.sim.pedal = 0; let last = t0, phase = "";
+  const run = setInterval(() => {
+    if(!E.on || E.srcNow !== "sim"){ stop(); return; }
+    const now = performance.now(), T = (now - t0)/1000, dt = (now - last)/1000; last = now;
+    if(T < 1.4){ phase = "ralenti"; E.sim.pedal = 0; E.sim.v = 0; }
+    else if(T < 2.1){ phase = "acelerar parado"; E.sim.pedal = T < 1.75 ? 100 : 0; E.sim.v = 0; }
+    else if(T < 2.9){ E.sim.pedal = T < 2.45 ? 100 : 0; E.sim.v = 0; }
+    else if(T < 3.6){ phase = "ralenti"; E.sim.pedal = 0; E.sim.v = 0; }
+    else if(E.sim.v < top && T < 22){ phase = "arranque a fundo"; E.sim.pedal = 100;
+      const a = 10.5*Math.max(.12, 1 - E.sim.v/(top*1.25));   /* m/s² */ E.sim.v = Math.min(top, E.sim.v + a*3.6*dt); E.tTop = E.tTop || T; }
+    else if(!E.tLift){ E.tLift = T; }
+    if(E.tLift){ const L = T - E.tLift;
+      if(L < 3.2){ phase = "levantar o pé"; E.sim.pedal = 0; E.sim.v = Math.max(60, E.sim.v - 14*dt); }
+      else if(E.sim.v > 0){ phase = "travar"; E.sim.pedal = 0; E.sim.v = Math.max(0, E.sim.v - 32*dt); }
+      else if(L > 3.2 && !E.tStop){ E.tStop = T; }
+      if(E.tStop && T - E.tStop > 1.6) return stop(); }
+    setUi(); try{ const b = $("dgTest"); if(b) b.textContent = "⏹ " + phase; }catch(e){}
+  }, 50);
+  function stop(){ clearInterval(run); E.test = null; E.tLift = E.tStop = E.tTop = 0; E.sim.v = 0; E.sim.pedal = 0; setUi(); E.preview = false;
+    if(E.on && !wasOn) engStop(); else if(E.on && E.srcNow === "sim" && engCfg().src !== "sim") engSetSource();
+    try{ engUi(); }catch(e){} try{ dashSoundSync(); }catch(e){} paint(); }
+  const paint = () => { const b = $("dgTest"); if(b){ b.textContent = E.test ? "⏹ A testar…" : "▶ Testar som"; b.setAttribute("aria-pressed", E.test ? "true" : "false"); } const b2 = $("engPrev"); if(b2) b2.textContent = E.test ? "⏹ Parar teste" : b2.dataset.l || b2.textContent; };
+  try{ const b2 = $("engPrev"); if(b2 && !b2.dataset.l) b2.dataset.l = b2.textContent; }catch(e){}
+  E.test = {stop}; paint(); try{ engUi(); }catch(e){} try{ dashSoundSync(); }catch(e){}
+}
 function openEngine(){ show("engine"); }
 
 /* ---------- Faixas de áudio e legendas ---------- */
@@ -15957,14 +15983,16 @@ function engProfChips(){
   $("engProf").querySelectorAll("button").forEach(b => b.onclick = () => { cfg.engProf = b.dataset.p; saveCfg(); if(E.on){ E.gear = 0; engBuild(); } engUi(); });
 }
 function engPackStatus(t, bad){ const el = $("engPackInfo"); if(el){ el.textContent = t; el.style.color = bad ? "var(--bad)" : ""; } }
-function engPackApply(pack, loops){
+function engPackApply(pack, loops, select){
   ENG_REAL = {loops};
   ENG_PROFILES.real = {name:pack.name || "Som real", ico:"🎧", cyl:+pack.cyl || 4, idle:+pack.idle || Math.min(...loops.map(l => l.rpm)), red:+pack.red || Math.max(...loops.map(l => l.rpm)),
     gears:Array.isArray(pack.gears) && pack.gears.length ? pack.gears : [40,70,100,135,170,210], layers:[], cut:[5000,16000], drive:0, noise:0, pop:pack.pop != null ? +pack.pop : .4, lump:0, turbo:0,
     real:true, gearless:!!pack.gearless, maxSpeed:+pack.maxSpeed || 200};
-  engProfChips(); cfg.engProf = "real"; saveCfg(); GAUGE.key = ""; if(E.on){ E.gear = 0; engBuild(); } engUi();
+  /* v725: só passa para o som real quando é carregado de propósito; ao carregar sozinho (ao abrir) mantém o som escolhido.
+     Antes, uns segundos depois de ligar o motor, o pacote guardado carregava e trocava o som para «Som real». */
+  engProfChips(); if(select){ cfg.engProf = "real"; saveCfg(); } GAUGE.key = ""; if(E.on && (select || cfg.engProf === "real")){ E.gear = 0; engBuild(); } engUi(); try{ dashSoundSync(); }catch(e){}
 }
-async function engPackLoad(spec){
+async function engPackLoad(spec, select){
   const AC = window.AudioContext || window.webkitAudioContext, ctx = new AC();
   try{
     engPackStatus("A carregar sons…");
@@ -15981,7 +16009,7 @@ async function engPackLoad(spec){
       l.audio = await ctx.decodeAudioData(ab.slice(0)); delete l.buf;
       if(!(l.rpm > 0)) throw new Error("falta a rotação (rpm) de um dos sons");
     }
-    engPackApply(pack, loops);
+    engPackApply(pack, loops, select !== false);
     engPackStatus("Carregado: " + (pack.name || "Som real") + " · " + loops.length + (loops.length === 1 ? " som" : " sons") + (loops.length === 1 ? " (um só loop: o tom varia com a rotação)" : "") + ".");
     return true;
   }catch(e){ engPackStatus("Não consegui carregar os sons: " + e.message, true); return false; }
@@ -15994,8 +16022,8 @@ function engPackRemove(){
 async function engPackAuto(){
   if(ENG_REAL || engPackAuto.busy) return; engPackAuto.busy = true;
   try{
-    if(cfg.engPack) await engPackLoad({url:cfg.engPack, rpm:cfg.engPackRpm});
-    else { const files = await IDB.get("engPackFiles"); if(files && files.length) await engPackLoad({files}); }
+    if(cfg.engPack) await engPackLoad({url:cfg.engPack, rpm:cfg.engPackRpm}, false);
+    else { const files = await IDB.get("engPackFiles"); if(files && files.length) await engPackLoad({files}, false); }
   } finally { engPackAuto.busy = false; }
 }
 (function engPackWire(){
