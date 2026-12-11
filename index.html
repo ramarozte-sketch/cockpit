@@ -3689,7 +3689,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v723";
+const APP_VERSION = "v724";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -9525,7 +9525,7 @@ const CAR_PHOTO = {
   c5t:"1/1d/Audi_A3_8Y_Sedan_IMG_5936.jpg|Audi RS 3", rot:"8/8c/1994_Mazda_RX-7_R2_in_Vintage_Red%2C_front_left_%28Lime_Rock%29.jpg|Mazda RX-7",
   dsl:"5/59/2013_Volkswagen_Golf_SE_BlueMotion_Technology_1.4_Front.jpg|Volkswagen Golf", rly:"d/d0/2022_Subaru_WRX_Sport-Tech_in_World_Rally_Blue_Pearl%2C_Front_Left%2C_06-03-2022.jpg|Subaru WRX",
   ev:"9/9e/Tesla_Model_S_%28Facelift_ab_04-2016%29_%28cropped%29.jpg|Tesla Model S",
-  v10:"wiki:Lamborghini_Huracán|Lamborghini Huracán", lambo:"wiki:Lamborghini_Aventador|Lamborghini Aventador", bb:"wiki:Chevrolet_Chevelle|Chevrolet Chevelle SS 454", v2:"wiki:Harley-Davidson_Sportster|Harley-Davidson", kart:"wiki:Kart_racing|Kart"
+  v10:"wiki:Lamborghini_Huracán|Lamborghini Huracán", lambo:"wiki:Lamborghini_Aventador|Lamborghini Aventador", gtr:"wiki:Nissan_GT-R|Nissan GT-R (R35)", bb:"wiki:Chevrolet_Chevelle|Chevrolet Chevelle SS 454", v2:"wiki:Harley-Davidson_Sportster|Harley-Davidson", kart:"wiki:Kart_racing|Kart"
 };
 async function carPhotoUrl(id){
   const e = CAR_PHOTO[id]; if(!e) return null; const [src, name] = e.split("|");
@@ -15007,6 +15007,10 @@ const ENG_PROFILES = {
   bb:  {name:"Big block 454", ico:"💪", cyl:8, idle:600, red:5600, gears:[44,74,106,142,182,228], layers:[["sawtooth",1,.5],["square",.5,.45],["sawtooth",2,.18]], cut:[350,3800], drive:3.2, noise:.5, pop:1.3, lump:.8, turbo:0},
   v2:  {name:"Moto bicilíndrica", ico:"🏍️", cyl:2, idle:1000, red:8000, gears:[50,80,110,142,175,210], layers:[["sawtooth",1,.5],["square",1,.2],["sawtooth",2,.25]], cut:[400,5500], drive:2.4, noise:.45, pop:.8, lump:.7, turbo:0},
   lambo:{name:"Lamborghini V12", ico:"🐂", cyl:12, idle:1000, red:8700, gears:[72,112,152,194,238,286,350], layers:[["sawtooth",1,.42],["square",.5,.16],["sawtooth",2,.3],["triangle",3,.14],["sawtooth",4,.08],["sine",6,.05]], cut:[1000,11000], drive:1.6, noise:.3, pop:1.5, lump:0, turbo:0},
+  /* v723: Nissan GT-R (R35, modelos recentes): V6 3,8 biturbo a 60° (VR38DETT), ralenti ~750, corte ~7100 rpm, caixa de dupla
+     embraiagem de 6 velocidades com relações reais (≈64/104/148/193/240/315 km/h ao corte), escape de titânio: som grave e
+     abafado pelos turbos, assobio forte das turbinas a encher, «chu-tu-tu» ao levantar o pé, zumbido da caixa e estalos nas passagens */
+  gtr: {name:"Nissan GT-R (V6 biturbo)", ico:"🐉", cyl:6, idle:750, red:7100, gears:[64,104,148,193,240,315], layers:[["sawtooth",1,.42],["square",.5,.15],["sawtooth",2,.24],["triangle",3,.12],["sine",4.5,.04]], cut:[650,5200], drive:1.9, noise:.55, pop:.3, lump:.08, turbo:1, gtr:1},
   kart:{name:"Kart 2 tempos", ico:"🛞", cyl:2, idle:2500, red:11000, gears:[60,95,130,170,210], layers:[["sawtooth",1,.5],["square",2,.2],["sawtooth",3,.12]], cut:[1200,7500], drive:2, noise:.7, pop:.3, lump:0, turbo:0}
 };
 const E = {on:false, ctx:null, g:null, prof:null, vT:0, v:0, acc:0, pw:null, thr:0, thrHi:0, pwMax:80, gear:0, shiftUntil:0, rpm:800, last:0, lastTs:null, lastV:0, lastSampleAt:0, polling:false, timer:0, pollT:0, gpsId:null, gpsLast:null, popUntil:0, sim:{v:0, pedal:0}, srcNow:"sim", nodes:null};
@@ -15037,6 +15041,7 @@ const ENG_FIRE = {
   rot: {jit:.02, ring:240, dec:1.2, pipe:2.4, rough:.05, buzz:.5},
   v2:  {ang:[0, 315], amp:[1,.92], jit:.07, ring:95, dec:4.0, pipe:4.2, rough:.18},
   lambo:{jit:.012, ring:380, dec:1.15, pipe:1.9, rough:.035},   /* v714: V12 de aspiração natural: disparo regular e agudo, escape curto e áspero */
+  gtr: {amp:[1,.93,.98,.91,1,.95], jit:.025, ring:190, dec:2.1, pipe:2.8, rough:.055},   /* disparo regular a 120°, timbre abafado pelos turbos */
   kart:{stroke:2, cyl:1, jit:.03, ring:380, dec:1.4, pipe:1.6, rough:.05, buzz:.7}
 };
 const ENG_R0 = 1000;   /* rpm a que o ciclo gerado corresponde (velocidade 1×) */
@@ -15114,6 +15119,10 @@ function engBuild(){
   src.connect(bp); bp.connect(ng); ng.connect(bus); src.start();
   let wh = null, wg = null;
   if(p.turbo){ wh = ctx.createOscillator(); wg = ctx.createGain(); wh.type = "sine"; wg.gain.value = 0; wh.connect(wg); wg.connect(E.g); wh.start(); oscs.push(wh); }
+  /* v723 GT-R: zumbido das engrenagens da caixa (sobe com a velocidade) e assobio das turbinas com atraso de enchimento */
+  let gw = null, gwg = null;
+  if(p.gtr){ gw = ctx.createOscillator(); gwg = ctx.createGain(); gw.type = "triangle"; gwg.gain.value = 0; const gbp = ctx.createBiquadFilter(); gbp.type = "bandpass"; gbp.Q.value = 6; gbp.frequency.value = 900;
+    gw.connect(gbp); gbp.connect(gwg); gwg.connect(E.g); gw.start(); oscs.push(gw); E.boost = 0; }
   let samples = null;
   if(p.real && ENG_REAL){
     samples = ENG_REAL.loops.map(l => {
@@ -15121,7 +15130,7 @@ function engBuild(){
       sr.start(0, Math.random()*Math.max(.1, l.audio.duration - .1)); return {src:sr, g, rpm:l.rpm, load:l.load};
     });
   }
-  E.nodes = {filt, bus, amp, layers, oscs, lfo, lfoG, src, bp, ng, wh, wg, samples, cyc};
+  E.nodes = {filt, bus, amp, layers, oscs, lfo, lfoG, src, bp, ng, wh, wg, samples, cyc, gw, gwg};
 }
 function engBurst(freq, q, dur, peak, hp){
   const ctx = E.ctx; if(!ctx || !E.on) return; const t = ctx.currentTime;
@@ -15131,9 +15140,23 @@ function engBurst(freq, q, dur, peak, hp){
   s.connect(f); f.connect(g); g.connect(E.g); s.start(t); s.stop(t+dur+.05);
   if(!hp){ const o = ctx.createOscillator(), og = ctx.createGain(); o.type = "sine"; o.frequency.setValueAtTime(freq*.7, t); o.frequency.exponentialRampToValueAtTime(60, t+dur); og.gain.setValueAtTime(peak*.9, t); og.gain.exponentialRampToValueAtTime(0.0001, t+dur); o.connect(og); og.connect(E.g); o.start(t); o.stop(t+dur+.05); }
 }
+/* v723: ao levantar o pé com os turbos cheios: sopro da válvula de descarga e o «chu-tu-tu» (ar a bater no compressor) */
+function engFlutter(c, b){
+  const ctx = E.ctx; if(!ctx || !E.on) return; const t = ctx.currentTime, dur = .35 + .35*b;
+  const s = ctx.createBufferSource(); s.buffer = engNoiseBuf(ctx);
+  const f = ctx.createBiquadFilter(); f.type = "bandpass"; f.frequency.setValueAtTime(2200, t); f.frequency.exponentialRampToValueAtTime(900, t + dur); f.Q.value = 1.1;
+  const g = ctx.createGain(), am = ctx.createGain(), lfo = ctx.createOscillator(), lg = ctx.createGain();
+  lfo.type = "square"; lfo.frequency.setValueAtTime(19, t); lfo.frequency.linearRampToValueAtTime(11, t + dur); lg.gain.value = .5; am.gain.value = .5;
+  lfo.connect(lg); lg.connect(am.gain);
+  const pk = (.16 + .2*b)*(c.int/60);
+  g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(pk, t + .015); g.gain.exponentialRampToValueAtTime(.0001, t + dur);
+  s.connect(f); f.connect(am); am.connect(g); g.connect(E.g); s.start(t); s.stop(t + dur + .05); lfo.start(t); lfo.stop(t + dur + .05);
+  engBurst(3200, .6, .22, .1*b*(c.int/60), true);   /* sopro agudo da válvula */
+}
 function engPops(){
   const c = engCfg(), p = E.prof; if(!c.pops || !p) return;
-  if(p.turbo) engBurst(2400, .7, .32, .22*(c.int/60), true);
+  if(p.gtr){ if((E.boostPrev || E.boost || 0) > .3) engFlutter(c, Math.min(1, (E.boostPrev || E.boost))); }
+  else if(p.turbo) engBurst(2400, .7, .32, .22*(c.int/60), true);
   if(p.pop > 0){ const n = 2 + Math.floor(Math.random()*3*p.pop + 1); for(let i=0;i<n;i++) setTimeout(()=>engBurst(160+Math.random()*220, 1.4, .09+Math.random()*.08, (.35+Math.random()*.4)*p.pop*(c.int/60)), 60 + i*(90+Math.random()*140)); }
 }
 function engSample(vk, pw, tsMs){
@@ -15229,7 +15252,7 @@ function engTick(){
     const TR = ({v8:{t:"man", up:2900, cl:1250}, bb:{t:"man", up:2500, cl:1050}, b4:{t:"man", up:3600, cl:1500}, dsl:{t:"man", up:2200, cl:1000},
       rot:{t:"man", up:4500, cl:2100}, v6t:{t:"auto", up:2500, dn:1250}, v12:{t:"auto", up:3100, dn:1350},
       f8:{t:"dct", up:4600, dn:2700}, v10:{t:"dct", up:7600, dn:5200}, bx6:{t:"dct", up:3600, dn:1900}, c5t:{t:"dct", up:3300, dn:1650},
-      rly:{t:"dct", up:4800, dn:3000}, lambo:{t:"dct", up:5600, dn:3800}, v2:{t:"dct", up:4800, dn:2800}, kart:{t:"dir"}})[engCfg().prof] || {t:"auto", up:3000, dn:1300};
+      rly:{t:"dct", up:4800, dn:3000}, lambo:{t:"dct", up:5600, dn:3800}, gtr:{t:"dct", up:4700, dn:2500}, v2:{t:"dct", up:4800, dn:2800}, kart:{t:"dir"}})[engCfg().prof] || {t:"auto", up:3000, dn:1300};
     const G = TR.t === "dir" ? [G0kart(p)] : p.gears; let g = Math.min(E.gear, G.length-1);
     /* rotações proporcionais à velocidade em cada mudança (como na realidade), com o ralenti como mínimo (embraiagem a patinar) */
     const rpmAt = (gg, vv) => Math.max(p.idle, p.red*Math.min(1.02, vv/G[gg])), th = Math.min(1, E.thr);
@@ -15290,7 +15313,19 @@ function engTick(){
   n.amp.gain.setTargetAtTime(1 - lump*.5, t, .05); n.lfoG.gain.setTargetAtTime(lump*.5, t, .05); n.lfo.frequency.setTargetAtTime(Math.max(2, f/2), t, .05);
   n.bp.frequency.setTargetAtTime(350 + (ev ? v*18 : rpm*.45), t, .08);
   n.ng.gain.setTargetAtTime(p.noise*(.03 + .24*thrE)*(.4 + rf*.6)*(ev && v < 2 ? 0 : 1), t, .06);
-  if(n.wh){ n.wh.frequency.setTargetAtTime(2600 + rpm*.55, t, .08); n.wg.gain.setTargetAtTime(rpm > 2500 ? Math.pow(thrE, 1.5)*.035*(c.int/60) : 0, t, .08); }
+  if(n.wh && p.gtr){
+    /* pressão dos turbos: só enche com carga acima de ~2500 rpm e demora ~0,4 s (atraso do turbo); cai depressa ao levantar o pé */
+    const bT = rpm > 2300 && now >= E.shiftUntil ? Math.max(0, Math.min(1, thrE*1.15))*Math.min(1, (rpm - 2300)/1700) : 0;
+    E.boostPrev = E.boost || 0; E.boost = (E.boost || 0) + (bT - (E.boost || 0))*k(bT > (E.boost || 0) ? .42 : .12);
+    n.wh.frequency.setTargetAtTime(2900 + E.boost*4200 + rpm*.18, t, .06);
+    n.wg.gain.setTargetAtTime(Math.pow(E.boost, 1.6)*.06*(c.int/60), t, .06);
+    if(n.gw){ const mesh = Math.max(40, v*31); n.gw.frequency.setTargetAtTime(mesh, t, .05);
+      n.gwg.gain.setTargetAtTime(v > 3 ? (.02 + .03*Math.min(1, v/60)*(1 - Math.min(1, v/200)) + (E.acc < -.5 ? .015 : 0))*(c.int/60) : 0, t, .08); }
+    /* estalo seco da caixa de dupla embraiagem ao passar a mudança com o pé em baixo */
+    if(E.gearPrev != null && E.gear > E.gearPrev && E.thr > .6 && engCfg().pops){ engBurst(210 + Math.random()*60, 1.3, .06, .2*(c.int/60)); }
+    if(E.gearPrev != null && E.gear !== E.gearPrev && v < 25){ engBurst(95, 2, .05, .12*(c.int/60)); }   /* «clunk» da caixa a baixa velocidade */
+    E.gearPrev = E.gear;
+  } else if(n.wh){ n.wh.frequency.setTargetAtTime(2600 + rpm*.55, t, .08); n.wg.gain.setTargetAtTime(rpm > 2500 ? Math.pow(thrE, 1.5)*.035*(c.int/60) : 0, t, .08); }
   if(n.samples && n.samples.length){
     const r = ev ? p.idle + (p.red - p.idle)*Math.min(1, v/(p.maxSpeed || 200)) : rpm, on = Math.max(0, Math.min(1, .12 + thrE*.95)), hasOff = n.samples.some(x => x.load === 0);
     [1, 0].forEach(cls => {
@@ -15852,7 +15887,7 @@ const ENG_ART = (() => {
     ev:["ev","Elétrico futurista de linhas fluidas","#5ac8fa"], f8:["super","Supercarro de motor central","#ff3b3b"],
     v10:["f1","Monolugar de corrida (V10)","#f5f5f5"], bx6:["boxer","Desportivo de motor boxer","#f6c945"],
     rot:["boxer","Coupé desportivo de motor rotativo","#ff6bd6"], dsl:["estate","Carrinha diesel","#9aa7b4"],
-    rly:["rally","Carro de rali turbo","#ffd166"], lambo:["super","Superdesportivo italiano de motor central (V12)","#ffc400"], v2:["bike","Moto bicilíndrica","#ff9f43"], kart:["kart","Kart de 2 tempos","#2ee6a6"]
+    rly:["rally","Carro de rali turbo","#ffd166"], lambo:["super","Superdesportivo italiano de motor central (V12)","#ffc400"], gtr:["gt","Nissan GT-R (R35), V6 3,8 biturbo","#ff5a1f"], v2:["bike","Moto bicilíndrica","#ff9f43"], kart:["kart","Kart de 2 tempos","#2ee6a6"]
   };
   return {A, M};
 })();
