@@ -3689,7 +3689,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v739";
+const APP_VERSION = "v740";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -26941,6 +26941,41 @@ body.layout-tesla .view.navview{height:calc(100vh - 160px)}
     };
     document.addEventListener("click", e => { if(e.target.closest && e.target.closest("#dgFullX")){ setTimeout(() => { const row = document.querySelector("#dashSpeedCard .dg-row"); if(row) row.classList.remove("dgFullStack"); try{ dgFit(); }catch(x){} }, 30); } }, true);
   }catch(e){ console.log("v739", e); }
+})();
+</script>
+<script>/* v740: YouTube pela box — um vídeo aberto de novo (Recentes, Anterior, retomar) levava a sessão antiga da box,
+   que já não existe (HTTP 410 «Sessão expirada»). Agora, antes de tocar, confirma a sessão e, se caducou, pede à box um caminho novo. */
+(function(){
+  const FRESH = {}, RX = /\/yh\/([a-z0-9]+)\//;
+  const map = () => LS.get("ytSidMap", {}) || {};
+  const remember = (sid, id, name) => { const m = map(); m[sid] = {id, n:String(name || "").slice(0, 100), t:Date.now()};
+    Object.keys(m).sort((a, b) => m[b].t - m[a].t).slice(80).forEach(k => delete m[k]); LS.set("ytSidMap", m); };
+  const alive = async url => { try{ const c = new AbortController(), tm = setTimeout(() => c.abort(), 6000); const r = await fetch(url, {signal:c.signal, cache:"no-store"}); clearTimeout(tm); return r.status !== 410 && r.status !== 404; }catch(e){ return true; } };
+  const findId = async c => {
+    if(c.id && /^yt:/.test(c.id)) return c.id.slice(3);
+    const m = RX.exec(c.url), e = m && map()[m[1]]; if(e && e.id) return e.id;
+    try{ const j = await ytApi("search", {part:"snippet", type:"video", maxResults:"1", q:c.name, regionCode:"PT"}); const it = (j.items || [])[0]; if(it) return it.id.videoId; }catch(x){}
+    return null; };
+  setTimeout(() => { try{
+    const _pc = window.playChannel;
+    window.playChannel = function(c, slot, auto){
+      const m = c && c.url && RX.exec(c.url);
+      if(!m) return _pc.apply(this, arguments);
+      const sid = m[1];
+      if(c.ytInfo || FRESH[sid]){ if(!FRESH[sid]) FRESH[sid] = Date.now(); if(c.id && /^yt:/.test(c.id)) remember(sid, c.id.slice(3), c.name);
+        if(Date.now() - FRESH[sid] < 90000) return _pc.apply(this, arguments); }
+      const self = this, args = arguments;
+      (async () => {
+        if(await alive(c.url)){ FRESH[sid] = Date.now(); return _pc.apply(self, args); }
+        const id = await findId(c);
+        try{ LZ.log("youtube: sessão da box caducada, a abrir de novo", {sid, id:id || "", nome:c.name}); }catch(e){}
+        if(!id){ toast("Este vídeo do YouTube já não está aberto na box. Procura-o outra vez no YouTube.", true); return; }
+        toast("A abrir o vídeo de novo na box…");
+        const r = await ytPlayPhone({id, title:c.name, thumb:c.logo || ""}, c.startAt ? {start:c.startAt} : {});
+        if(r !== true) toast("A box não conseguiu abrir o vídeo de novo.", true);
+      })();
+    };
+  }catch(e){ console.log("v740", e); } }, 4000);
 })();
 </script>
 </body>
