@@ -3689,7 +3689,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v729";
+const APP_VERSION = "v730";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -26122,6 +26122,11 @@ body.kikoCorner main{padding-bottom:110px}
       else if(needConfirm && btn && !btn.classList.contains("armed")){
         btn.classList.add("armed"); const b = btn.querySelector("b"); if(b) b.textContent = a.id === "lock" ? "Toca para destrancar" : "Toca para confirmar";
         setTimeout(() => { btn.classList.remove("armed"); paintActs(); }, 4000); return false; }
+      if(a.seq){ /* v730: vários comandos seguidos (ex.: destrancar e abrir a mala) */
+        if(btn) btn.classList.add("busy");
+        try{ for(const [n, pr] of a.seq){ const r = await cmd(n, pr || {}); if(r && r.result === false) throw new Error(a.label + ": o carro não confirmou."); }
+          toast(a.label + " ✓"); setTimeout(loadState, demo() ? 0 : 4000); return true; }
+        catch(e){ toast(e.message, true); return false; } finally{ if(btn) btn.classList.remove("busy"); paintActs(); } }
       let name = a.c;
       if(a.toggle) name = st ? a.toggle[1] : a.toggle[0];
       const label = a.id === "lock" ? (st ? "Destrancar" : "Trancar") : a.toggle ? a.label + (st ? " desligado" : " ligado") : a.label;
@@ -26139,7 +26144,9 @@ body.kikoCorner main{padding-bottom:110px}
     window.__carPaintActs = paintActs;
 
     /* ---------- 5) ações rápidas ---------- */
-    const QK = "carQuick", QDEF = ["lock", "climate", "frunk", "trunk", "sentry", "port"];
+    if(!ACTIONS.some(a => a.id === "unlockTrunk")) ACTIONS.splice(ACTIONS.findIndex(a => a.id === "trunk") + 1, 0, {id:"unlockTrunk", g:"acesso", label:"Destrancar e abrir mala", confirm:true, seq:[["unlock"], ["activate_rear_trunk"]], icon:'<rect x="3.5" y="12" width="9" height="8" rx="2"/><path d="M5.5 12V9.5a2.5 2.5 0 0 1 4.8-1"/><path d="M13.5 18v-3a1.5 1.5 0 0 1 1.5-1.5h5a1.5 1.5 0 0 1 1.5 1.5v3M13 18h9"/>'});
+    const QK = "carQuick", QDEF = ["lock", "unlockTrunk", "climate", "frunk", "trunk", "sentry", "port"];
+    try{ if(!LS.get("carQuickV730", false)){ LS.set("carQuickV730", true); const q = LS.get(QK, null); if(Array.isArray(q) && q.length && !q.includes("unlockTrunk") && q.length < 8){ q.splice(Math.min(1, q.length), 0, "unlockTrunk"); LS.set(QK, q); } } }catch(e){}
     const quick = () => { const q = LS.get(QK, null); return Array.isArray(q) && q.length ? q.filter(id => ACTIONS.some(a => a.id === id && !a.hidden)) : QDEF; };
     const sum = V.querySelector(".carSum");
     const qp = document.createElement("div"); qp.className = "panel carQuick";
@@ -26215,6 +26222,27 @@ body.kikoCorner main{padding-bottom:110px}
       warn.textContent = n ? "⚠ " + n + (n === 1 ? " aviso" : " avisos") + (lowN ? " · pneu" + (lowN > 1 ? "s" : "") : "") : "✓ Sem avisos";
     }
     window.__carPaintTop = paintTop;
+    /* v730: o desenho é tocável — portas e cadeado trancam/destrancam (destrancar pede um segundo toque ou o PIN),
+       malas abrem, a porta de carga abre */
+    const svg = art.querySelector("svg");
+    const HIT = [["door", "df", 34, 112, 26, 78], ["door", "dr", 34, 188, 26, 74], ["door", "pf", 160, 112, 26, 78], ["door", "pr", 160, 188, 26, 74],
+      ["frunk", "", 58, 34, 104, 72], ["trunk", "", 58, 274, 104, 72], ["port", "", 32, 278, 30, 30], ["lock", "", 86, 170, 48, 48]];
+    svg.insertAdjacentHTML("beforeend", HIT.map(([k, d, x, y, w, h]) => `<rect class="hit" data-k="${k}" data-d="${d}" x="${x}" y="${y}" width="${w}" height="${h}" rx="8"/>`).join(""));
+    let armT = 0, armEl = null;
+    const note = (t, cls) => { const n = $("ctNote"); n.textContent = t; n.classList.toggle("bad", cls === "bad"); n.classList.toggle("ask", cls === "ask"); };
+    svg.addEventListener("click", async e => {
+      const h = e.target.closest(".hit"); if(!h) return; const k = h.dataset.k, vs = vsOf(), cs = csOf();
+      h.classList.add("tap"); setTimeout(() => h.classList.remove("tap"), 250);
+      if(k === "frunk"){ if(vs.ft){ note("A mala da frente fecha-se à mão."); return; } note("A abrir a mala da frente…"); await doCmd("activate_front_trunk", {}, "Mala dianteira"); return; }
+      if(k === "trunk"){ note(vs.rt ? "A fechar a mala…" : "A abrir a mala…"); await doCmd("activate_rear_trunk", {}, vs.rt ? "Fechar mala" : "Mala traseira"); return; }
+      if(k === "port"){ note(cs.charge_port_door_open ? "A fechar a porta de carga…" : "A abrir a porta de carga…"); await doCmd(cs.charge_port_door_open ? "close_charge_port" : "open_charge_port", {}, "Porta de carga"); return; }
+      /* portas e cadeado */
+      if(!vs.locked){ note("A trancar…"); await doCmd("lock", {}, "Trancar"); return; }
+      if(PIN.isSet()){ if(!(await requirePin("PIN para destrancar"))) return; note("A destrancar…"); await doCmd("unlock", {}, "Destrancar"); return; }
+      if(armEl === h && Date.now() < armT){ armEl = null; svg.querySelectorAll(".hit.arm").forEach(x => x.classList.remove("arm")); note("A destrancar…"); await doCmd("unlock", {}, "Destrancar"); return; }
+      svg.querySelectorAll(".hit.arm").forEach(x => x.classList.remove("arm")); h.classList.add("arm"); armEl = h; armT = Date.now() + 4000;
+      note("Toca outra vez para destrancar", "ask"); setTimeout(() => { if(armEl === h && Date.now() >= armT){ h.classList.remove("arm"); armEl = null; paintTop(); } }, 4100);
+    });
 
     /* ---------- 4) − / + para a temperatura e o limite ---------- */
     const clima = $("btnTemp").closest(".panel"), carga = $("btnLimit").closest(".panel");
@@ -26280,5 +26308,13 @@ body.kikoCorner main{padding-bottom:110px}
   }catch(e){ console.log("kiko canto", e); }
 })();
 </script>
+<style>
+/* v730: desenho do carro tocável */
+.carTop .hit{fill:transparent;cursor:pointer;transition:fill .2s}
+.carTop .hit.tap{fill:#ffffff22}
+.carTop .hit.arm{fill:#ff9f3e33;stroke:#ff9f3e;stroke-width:2;animation:ctPulse 1s ease-in-out infinite}
+.ctNote.ask{color:#ffb35c}
+.carTop::after{content:"Toca no carro: portas, malas ou porta de carga";font-size:11px;color:var(--muted);text-align:center}
+</style>
 </body>
 </html>
