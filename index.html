@@ -3689,7 +3689,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v733";
+const APP_VERSION = "v734";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -26538,6 +26538,113 @@ body.layout-tesla .rail .nav[aria-current="page"] svg{color:var(--accent)}
       return r; };
     try{ renderTesla(); }catch(e){}
   }catch(e){ console.log("modo tesla v733", e); }
+})();
+</script>
+<style>
+/* v734 */
+.nvWz{display:flex;flex-direction:column;gap:8px;margin:10px 0}
+.nvWzH{font-size:13px;font-weight:700;color:var(--muted);letter-spacing:.02em}
+.nvWzR{display:grid;grid-template-columns:14px auto 1fr auto;align-items:center;gap:10px;padding:10px 12px;border-radius:14px;border:1px solid var(--line);background:var(--panel-2);color:var(--fg);text-align:left;cursor:pointer;font:inherit}
+.nvWzR i{width:12px;height:12px;border-radius:50%}
+.nvWzR .t{display:flex;flex-direction:column;gap:2px}.nvWzR .t b{font:600 20px var(--f-digital,system-ui)}
+.nvWzR em{font-style:normal;font-size:12px;font-weight:700}.nvWzR em.ok{color:#3cd98a}.nvWzR em.warn{color:#ffb35c}.nvWzR em.bad{color:#ff5d6e}
+.nvWzR .d{font-size:13px;color:var(--muted);min-width:0;overflow:hidden;text-overflow:ellipsis}
+.nvWzR .u{font-size:13px;font-weight:700;color:var(--accent);padding:6px 10px;border-radius:999px;border:1px solid color-mix(in srgb,var(--accent) 50%,transparent)}
+.nvWzR.on{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 16%,var(--panel-2))}
+#nvTraffic.on{border-color:#ff7043;color:#ffb38a}
+</style>
+<script>
+/* v734: (1) no modo Tesla o carro fica na horizontal (frente para a direita);
+   (2) rota do Waze dentro do Cockpit: o Waze calcula até 3 caminhos com o trânsito de agora; aparecem no mapa e na lista,
+   com o tempo com trânsito, o atraso e os km; ao escolher um, o percurso do Cockpit passa a seguir esse caminho (com as indicações
+   e a voz do Cockpit). O botão «Trânsito Waze» liga/desliga o trânsito do Waze no próprio mapa em vez de abrir outra página. */
+(function(){
+  /* ---- 1) carro horizontal no modo Tesla ---- */
+  try{
+    const sv = document.querySelector("#tsPanel .tscar svg");
+    if(sv && !sv.dataset.h){ sv.dataset.h = "1"; const NS = "http://www.w3.org/2000/svg", g = document.createElementNS(NS, "g");
+      g.setAttribute("transform", "translate(420 0) rotate(90)"); [...sv.childNodes].forEach(n => { if(n.nodeName !== "defs") g.appendChild(n); }); sv.appendChild(g); sv.setAttribute("viewBox", "0 0 420 200"); }
+  }catch(e){ console.log("tesla horizontal", e); }
+
+  /* ---- 2) rota do Waze ---- */
+  try{
+    if(!$("nvRoute")) return;
+    const W = window.__WZ = {routes:[], layer:null, sel:-1, busy:false, key:""};
+    const wzGet = async u => { const tries = [];
+      try{ const b = BOXPX() || (cfg.pkey ? "https://ramaro.ddns.net" : ""); if(b) tries.push(pxVia(b, cfg.pkey, u, "https://www.waze.com/live-map/")); }catch(e){}
+      try{ if(typeof px === "function") tries.push(px(u, "https://www.waze.com/live-map/")); }catch(e){}
+      tries.push(u);
+      for(const t of [...new Set(tries)]){ try{ const c = new AbortController(), tm = setTimeout(() => c.abort(), 12000); const r = await fetch(t, {signal:c.signal}); clearTimeout(tm); if(r.ok){ const j = await r.json(); if(j && (j.response || j.alternatives)) return j; } }catch(e){} }
+      return null; };
+    const parse = j => { const alts = j.alternatives ? j.alternatives : [{response:j.response, coords:j.coords}];
+      return alts.map(a => { const r = a.response || {}, res = r.results || [];
+        let pts = (a.coords || []).map(c => [c.y, c.x]); if(pts.length < 2) pts = res.map(x => x.path && [x.path.y, x.path.x]).filter(Boolean);
+        const t = res.reduce((s, x) => s + (x.crossTime || 0), 0), t0 = res.reduce((s, x) => s + (x.crossTimeWithoutRealTime || x.crossTime || 0), 0), len = res.reduce((s, x) => s + (x.length || 0), 0);
+        const name = (r.routeName || (r.streetNames || []).filter(Boolean).slice(0, 2).join(" · ") || "").replace(/\s+/g, " ").trim();
+        return {pts, t, t0, len, name, toll:!!r.tollMeters || /toll/i.test(JSON.stringify(r.routeType || ""))}; }).filter(x => x.pts.length > 1 && x.t > 0).sort((a, b) => a.t - b.t); };
+    const box = document.createElement("div"); box.id = "nvWz"; box.className = "nvWz"; box.hidden = true;
+    $("nvSteps") ? $("nvSteps").before(box) : $("nvRoute").appendChild(box);
+    const mins = s => Math.max(1, Math.round(s / 60));
+    const fmtT = s => { const m = mins(s); return m >= 60 ? Math.floor(m / 60) + " h " + String(m % 60).padStart(2, "0") : m + " min"; };
+    const COLS = ["#33ccff", "#9aa7bd", "#c8a6ff"];
+    function draw(){
+      if(typeof nvMap === "undefined" || !nvMap || !window.L) return; const L = window.L;
+      if(!W.layer) W.layer = L.layerGroup().addTo(nvMap); W.layer.clearLayers();
+      W.routes.forEach((r, i) => { if(i === W.sel) return;
+        L.polyline(r.pts, {color:"#0b1220", weight:9, opacity:.55}).addTo(W.layer);
+        L.polyline(r.pts, {color:COLS[i % 3], weight:5, opacity:.9, dashArray:"10 8"}).on("click", () => use(i)).bindTooltip("Waze: " + fmtT(r.t) + (r.t - r.t0 > 60 ? " (🚦 +" + mins(r.t - r.t0) + " min)" : "") + " · toca para usar", {sticky:true}).addTo(W.layer); });
+    }
+    function list(){
+      if(!W.routes.length){ box.hidden = false; box.innerHTML = W.busy ? '<div class="small muted">🚦 A pedir as rotas ao Waze…</div>' : '<div class="small muted">🚦 O Waze não respondeu agora. Tenta outra vez daqui a pouco.</div>'; return; }
+      box.hidden = false;
+      box.innerHTML = '<div class="nvWzH">🚦 Rotas do Waze (trânsito de agora)</div>' + W.routes.map((r, i) => {
+        const late = r.t - r.t0, best = i === 0;
+        return `<button type="button" class="nvWzR${i === W.sel ? " on" : ""}" data-i="${i}"><i style="background:${COLS[i % 3]}"></i><span class="t"><b>${fmtT(r.t)}</b>${late > 60 ? `<em class="${late > 600 ? "bad" : "warn"}">🚦 +${mins(late)} min</em>` : '<em class="ok">sem trânsito</em>'}</span><span class="d">${(r.len / 1000).toLocaleString("pt-PT", {maximumFractionDigits:1})} km${r.name ? " · " + esc(r.name) : ""}${best ? " · mais rápida" : ""}</span><span class="u">${i === W.sel ? "✓ A usar" : "Usar"}</span></button>`; }).join("");
+      box.querySelectorAll("[data-i]").forEach(b => b.onclick = () => use(+b.dataset.i));
+    }
+    async function load(auto){
+      if(!nv.dest || W.busy) return; const from = nv.pos || (typeof carPos === "function" ? carPos() : null); if(!from || !isFinite(from.lat)) return;
+      const key = nv.dest.lat.toFixed(4) + "," + nv.dest.lon.toFixed(4);
+      if(auto && W.key === key && W.routes.length) return;
+      W.busy = true; W.key = key; W.routes = []; W.sel = -1; list(); draw();
+      const u = `https://www.waze.com/row-RoutingManager/routingRequest?from=x%3A${from.lon.toFixed(6)}+y%3A${from.lat.toFixed(6)}&to=x%3A${nv.dest.lon.toFixed(6)}+y%3A${nv.dest.lat.toFixed(6)}&at=0&returnJSON=true&returnGeometries=true&returnInstructions=true&timeout=60000&nPaths=3&options=AVOID_TRAILS%3At%2CALLOW_UTURNS%3At`;
+      const j = await wzGet(u); W.busy = false;
+      try{ W.routes = j ? parse(j).slice(0, 3) : []; }catch(e){ W.routes = []; }
+      try{ LZ.log("waze: rotas", {n:W.routes.length}); }catch(e){}
+      list(); draw();
+      if(W.routes.length && nv.r){ const w = W.routes[0]; const cockMin = mins(nv.r.dur); const el = $("nvInfo"); if(el) el.textContent = `Waze: ${fmtT(w.t)} com o trânsito de agora (o Cockpit estima ${cockMin} min sem trânsito).`; }
+    }
+    /* usar o caminho do Waze: o percurso do Cockpit passa pelos mesmos sítios (pontos de passagem) e fica com o tempo do Waze */
+    async function use(i){
+      const w = W.routes[i]; if(!w || !nv.dest) return; W.sel = i; list(); draw();
+      const pts = w.pts, n = Math.min(12, Math.max(2, Math.round(w.len / 4000))), via = [];
+      for(let k = 1; k < n; k++){ const p = pts[Math.floor(k * (pts.length - 1) / n)]; via.push({lat:p[0], lon:p[1]}); }
+      W.via = via; W.dur = w.t;
+      try{ await nvPlan(nv.dest, true); toast("A seguir a rota do Waze: " + fmtT(w.t) + "."); }catch(e){ toast("Não consegui usar esta rota.", true); }
+      W.via = null; W.dur = null; list(); draw();
+    }
+    window.__wzUse = use;
+    /* o cálculo do Cockpit aceita pontos de passagem e o tempo do Waze */
+    const _nr = nvRoute;
+    nvRoute = async function(from, to){
+      if(!W.via || !W.via.length) return _nr.apply(this, arguments);
+      const pts = [from, ...W.via, to].map(p => p.lon.toFixed(6) + "," + p.lat.toFixed(6)).join(";");
+      const j = await fetchJsonCors(`https://router.project-osrm.org/route/v1/driving/${pts}?overview=full&geometries=geojson&steps=true&continue_straight=true`);
+      if(!j || j.code !== "Ok" || !j.routes || !j.routes[0]) return _nr.apply(this, arguments);
+      const r = j.routes[0]; r.legs = [{steps:r.legs.flatMap(l => l.steps).filter((st, k, A) => !(st.maneuver.type === "arrive" && k < A.length - 1) && !(st.maneuver.type === "depart" && k > 0))}];
+      if(W.dur) r.duration = W.dur; return r; };
+    /* depois de cada cálculo do Cockpit, pede as rotas ao Waze */
+    const _np = nvPlan;
+    nvPlan = async function(dest, reroute){ const ok = await _np.apply(this, arguments); if(ok && !W.via){ if(!reroute){ W.key = ""; W.sel = -1; } setTimeout(() => load(true), 300); } return ok; };
+    const b = $("nvWazeLive"); if(b){ b.textContent = "🚦 Rotas do Waze"; b.onclick = () => { W.key = ""; load(false); }; }
+    /* «Trânsito Waze» = trânsito do Waze no próprio mapa (liga/desliga) */
+    const tb = $("nvTraffic");
+    if(tb){ const paint = () => { const on = cfg.trafficOn !== false; tb.textContent = on ? "🚦 Trânsito: ligado" : "🚦 Trânsito: desligado"; tb.classList.toggle("on", on); };
+      tb.onclick = () => { cfg.trafficOn = cfg.trafficOn === false; saveCfg(); paint();
+        try{ if(cfg.trafficOn === false){ if(window.__TR){ window.__TR.alerts = []; window.__TR.jams = []; } window.__trDraw && window.__trDraw(); toast("Trânsito do Waze escondido."); }
+          else { const c = nvMap.getCenter(); window.__trLoad && window.__trLoad({lat:c.lat, lon:c.lng}, true, .2); toast("A mostrar o trânsito do Waze no mapa."); } }catch(e){} };
+      paint(); }
+  }catch(e){ console.log("rota waze", e); }
 })();
 </script>
 </body>
