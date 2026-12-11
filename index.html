@@ -3689,7 +3689,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v720";
+const APP_VERSION = "v721";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -7765,7 +7765,7 @@ function ytErrHelp(e){
 async function ytSearch(q){
   ytLoaded = true; ytSelectTab("none"); $("ytStatus").textContent = "A procurar…";
   try{
-    const j = await ytApi("search", {part:"snippet", type:"video", maxResults:"24", q, regionCode:"PT", videoEmbeddable:"true", safeSearch:"moderate"});
+    const j = await ytApi("search", {part:"snippet", type:"video", maxResults:"24", q, regionCode:"PT", relevanceLanguage:"pt", videoEmbeddable:"true", safeSearch:"moderate"});
     ytRender((j.items||[]).map(it=>({id:it.id.videoId, title:decodeEnt(it.snippet.title), channel:it.snippet.channelTitle, thumb:ytThumb(it.snippet)})));
   }catch(e){ $("ytGrid").innerHTML = ytErrHelp(e); }
   $("ytStatus").textContent = "";
@@ -16037,7 +16037,7 @@ function dkLaunch(t){
   if(gamesLocked() && !(t.kind==="web" && /(^|\/\/)(www\.|m\.)?youtube\.com/i.test(dkNorm(t.url)))){ toast("Só com o carro parado.", true); return; }
   if(t.kind==="cast"){ dkCast(); return; }
   const u = dkNorm(t.url); if(!u) return;
-  if(t.win) dkWeb(t, u); else window.open(u, "_blank", "noopener");
+  if(t.win) dkWeb(t, ptUrl(u)); else window.open(ptUrl(u), "_blank", "noopener");
 }
 function dkForm(t, ix){
   DK.editing = ix;
@@ -20942,7 +20942,7 @@ select option,select optgroup{background:#fff;color:#111}
     const ytClean = t => String(t || "").replace(/\s*[\(\[](official|oficial|lyric|lyrics|audio|video|vídeo|videoclip|hd|4k|visualizer|letra)[^\)\]]*[\)\]]/gi, "").replace(/&amp;/g, "&").replace(/&#39;/g, "'").replace(/&quot;/g, '"').trim();
     const youtube = async q => {
       if(!cfg.ytKey) throw new Error("nokey");
-      const u = "https://www.googleapis.com/youtube/v3/search?" + new URLSearchParams({part:"snippet", type:"video", videoCategoryId:"10", videoEmbeddable:"true", maxResults:"40", regionCode:"PT", q, key:cfg.ytKey});
+      const u = "https://www.googleapis.com/youtube/v3/search?" + new URLSearchParams({part:"snippet", type:"video", videoCategoryId:"10", videoEmbeddable:"true", maxResults:"40", regionCode:"PT", relevanceLanguage:"pt", q, key:cfg.ytKey});
       const j = await (await fetch(u)).json(); if(j.error) throw new Error(j.error.message || "yt");
       const items = (j.items || []).filter(x => x.id && x.id.videoId), ids = items.map(x => x.id.videoId);
       let durs = {}; try{ const d = await (await fetch("https://www.googleapis.com/youtube/v3/videos?" + new URLSearchParams({part:"contentDetails", id:ids.join(","), key:cfg.ytKey}))).json(); (d.items || []).forEach(v => durs[v.id] = isoDur(v.contentDetails && v.contentDetails.duration)); }catch(e){}
@@ -20969,7 +20969,7 @@ select option,select optgroup{background:#fff;color:#111}
     /* --- leitor do YouTube (vídeo pequeno no visor; o som sai pelo YouTube, por isso o espectro e as animações usam ritmo simulado) --- */
     let ytP = null, ytReady = null, ytState = -1;
     const ytLoad = () => ytReady || (ytReady = new Promise(res => {
-      const mk = () => { ytP = new YT.Player("wampYt", {width:150, height:84, playerVars:{playsinline:1, controls:0, rel:0, modestbranding:1, autoplay:1}, events:{onReady:() => res(true), onStateChange:e => { ytState = e.data; if(e.data === 0) next(1); if(e.data === 1) tick(); }, onError:() => { toast("Este vídeo não pode tocar fora do YouTube. A passar ao seguinte."); next(1); }}}); };
+      const mk = () => { ytP = new YT.Player("wampYt", {width:150, height:84, playerVars:{playsinline:1, controls:0, rel:0, modestbranding:1, autoplay:1, hl:"pt-PT", cc_lang_pref:"pt"}, events:{onReady:() => res(true), onStateChange:e => { ytState = e.data; if(e.data === 0) next(1); if(e.data === 1) tick(); }, onError:() => { toast("Este vídeo não pode tocar fora do YouTube. A passar ao seguinte."); next(1); }}}); };
       if(window.YT && YT.Player) return mk();
       const prev = window.onYouTubeIframeAPIReady; window.onYouTubeIframeAPIReady = () => { try{ prev && prev(); }catch(e){} mk(); };
       const sc = document.createElement("script"); sc.src = "https://www.youtube.com/iframe_api"; sc.onerror = () => res(false); document.head.appendChild(sc);
@@ -23007,7 +23007,7 @@ html.nightUi #ambient{filter:brightness(.75)}
   const search = async (q, src) => {
     if(src === "itunes"){ const j = await getJ("https://itunes.apple.com/search?media=music&entity=song&limit=40&country=PT&term=" + encodeURIComponent(q)); return (j.results || []).filter(x => x.previewUrl).map(x => ({title:x.trackName, artist:x.artistName, dur:30, url:x.previewUrl, src})); }
     if(src === "youtube"){ if(!cfg.ytKey) throw new Error("Para o YouTube Music falta a chave da API do YouTube (Definições › YouTube).");
-      const j = await (await fetch("https://www.googleapis.com/youtube/v3/search?" + new URLSearchParams({part:"snippet", type:"video", videoCategoryId:"10", videoEmbeddable:"true", maxResults:"30", regionCode:"PT", q, key:cfg.ytKey}))).json(); if(j.error) throw new Error(j.error.message || "YouTube");
+      const j = await (await fetch("https://www.googleapis.com/youtube/v3/search?" + new URLSearchParams({part:"snippet", type:"video", videoCategoryId:"10", videoEmbeddable:"true", maxResults:"30", regionCode:"PT", relevanceLanguage:"pt", q, key:cfg.ytKey}))).json(); if(j.error) throw new Error(j.error.message || "YouTube");
       return (j.items || []).filter(x => x.id && x.id.videoId).map(x => { const raw = String(x.snippet.title || "").replace(/&amp;/g, "&").replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/\s*[\(\[](official|oficial|lyric|lyrics|audio|video|vídeo|hd|4k)[^\)\]]*[\)\]]/gi, ""), k = raw.indexOf(" - "); return {title:k > 0 ? raw.slice(k + 3) : raw, artist:k > 0 ? raw.slice(0, k) : String(x.snippet.channelTitle || "").replace(/\s*-\s*Topic$/i, ""), yt:x.id.videoId, src}; }); }
     if(!audHost){ try{ const j = await getJ("https://api.audius.co"); audHost = (j.data || [])[0] || "https://discoveryprovider.audius.co"; }catch(e){ audHost = "https://discoveryprovider.audius.co"; } }
     const j = await getJ(audHost + "/v1/tracks/search?app_name=CockpitTesla&query=" + encodeURIComponent(q));
@@ -25736,7 +25736,12 @@ dialog[open],.epgdlg:not([hidden]),.trkdlg:not([hidden]){animation:ckIn .18s eas
     const CK = "rdLogoCache", cache = LS.get(CK, {}) || {};
     const host = u => { try{ return new URL(u).hostname.replace(/^www\./, ""); }catch(e){ return ""; } };
     const s2 = h => h ? "https://www.google.com/s2/favicons?sz=128&domain=" + encodeURIComponent(h) : "";
+    /* v721: logótipos guardados no próprio site (radios/logos, atualizados todas as semanas por um robô no GitHub) */
+    let LOC = null; const locNorm = n => String(n || "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+    const locP = fetch("radios/logos.json", {cache:"no-cache"}).then(r => r.ok ? r.json() : null).then(j => { LOC = j || {ids:{}, names:{}}; try{ refreshAll(); }catch(e){} }).catch(() => { LOC = {ids:{}, names:{}}; });
+    const locOf = st => { if(!LOC || !st) return ""; const f = (LOC.ids || {})[st.id] || (LOC.names || {})[locNorm(st.name)] || (LOC.names || {})[locNorm(String(st.name || "").replace(/^r[aá]dio\s+/i, ""))]; return f ? "radios/logos/" + f : ""; };
     const srcs = st => { const out = [], c = cache[st.id];
+      const lo = locOf(st); if(lo) out.push(lo);
       if(c && c.l) out.push(c.l);
       if(st.logo) out.push(st.logo);
       if(st.fav0){ try{ out.push(px(st.fav0)); }catch(e){} out.push("https://" + st.fav0.replace(/^http:\/\//i, "")); }
@@ -25749,7 +25754,12 @@ dialog[open],.epgdlg:not([hidden]),.trkdlg:not([hidden]){animation:ckIn .18s eas
     const enrich = (st, done) => { if(!st.id || lookups[st.id] || (cache[st.id] && cache[st.id].t > Date.now() - 7*864e5)) return; lookups[st.id] = 1;
       rbGet("/json/stations/byuuid/" + st.id).then(j => { const x = j && j[0]; if(!x) return; const e = {t:Date.now(), h:x.homepage || ""};
         if(/^https:/.test(x.favicon || "")) e.l = x.favicon; else if(/^http:/.test(x.favicon || "")) st.fav0 = x.favicon;
-        if(!st.home && x.homepage) st.home = x.homepage; cache[st.id] = e; try{ LS.set(CK, cache); }catch(er){} done && done(); }).catch(() => {}); };
+        if(!st.home && x.homepage) st.home = x.homepage; cache[st.id] = e; try{ LS.set(CK, cache); }catch(er){}
+        if(e.l || st.fav0 || st.home){ done && done(); return; }
+        /* sem nada nesta entrada: outra entrada da mesma rádio no diretório pode ter logótipo */
+        return rbGet("/json/stations/byname/" + encodeURIComponent(st.name) + "?limit=20").then(L => { const y = (L || []).find(z => /^https?:/.test(z.favicon || "")) || (L || []).find(z => z.homepage);
+          if(y){ if(/^https:/.test(y.favicon || "")) e.l = y.favicon; else if(y.favicon) st.fav0 = y.favicon; if(!st.home && y.homepage){ st.home = y.homepage; e.h = y.homepage; } cache[st.id] = e; try{ LS.set(CK, cache); }catch(er){} }
+          done && done(); }); }).catch(() => {}); };
     window.rdLogo = function(st){
       const box = document.createElement("span"); box.className = "rlogo";
       const list = srcs(st || {}); let k = 0;
@@ -25773,8 +25783,35 @@ dialog[open],.epgdlg:not([hidden]),.trkdlg:not([hidden]){animation:ckIn .18s eas
     const _uf = radioUpdFav; radioUpdFav = function(){ const r = _uf.apply(this, arguments); fixPre(); return r; };
     const _st = radioStop; radioStop = function(){ const r = _st.apply(this, arguments); setTimeout(() => { fixPre(); if(!radioCur){ const l = LS.get("radioLast", null); if(l) fixNow(l); } }, 5); return r; };
     /* mini-leitor (noutros separadores): mesmo logótipo */
-    fixGrid(); fixPre(); if(radioCur) fixNow(radioCur); else { const l = LS.get("radioLast", null); if(l) fixNow(l); }
+    function refreshAll(){ fixGrid(); fixPre(); if(radioCur) fixNow(radioCur); else { const l = LS.get("radioLast", null); if(l) fixNow(l); } try{ const cv = document.querySelector("#mMini .cv"); if(cv && radioCur){ cv.innerHTML = ""; cv.appendChild(rdLogo(radioCur)); } }catch(e){} }
+    refreshAll();
   }catch(e){ console.log("logótipos rádio", e); }
+})();
+</script>
+<script>
+/* v721: sites de música e vídeo sempre na versão de Portugal (língua, região, tops e catálogo de Portugal) */
+function ptUrl(u){
+  try{
+    const x = new URL(String(u || ""), location.href), h = x.hostname.replace(/^www\./, "");
+    if(/(^|\.)youtube\.com$/.test(h) || h === "youtu.be"){ if(!x.searchParams.has("hl")) x.searchParams.set("hl", "pt-PT"); if(!x.searchParams.has("gl")) x.searchParams.set("gl", "PT"); if(h === "music.youtube.com" && !x.searchParams.has("persist_gl")){ x.searchParams.set("persist_gl", "1"); x.searchParams.set("persist_hl", "1"); } return x.href; }
+    if(h === "open.spotify.com"){ if(!/^\/intl-[a-z]{2}/.test(x.pathname)) x.pathname = "/intl-pt" + (x.pathname === "/" ? "/" : x.pathname); return x.href; }
+    if(h === "music.apple.com" || h === "podcasts.apple.com" || h === "tv.apple.com"){ if(!/^\/[a-z]{2}(\/|$)/.test(x.pathname)) x.pathname = "/pt" + x.pathname; return x.href; }
+    if(h === "deezer.com"){ if(!/^\/[a-z]{2}(\/|$)/.test(x.pathname)) x.pathname = "/pt" + x.pathname; return x.href; }
+    if(h === "tidal.com" || h === "listen.tidal.com"){ if(!x.searchParams.has("lang")) x.searchParams.set("lang", "pt"); return x.href; }
+    if(h === "primevideo.com" && !x.searchParams.has("language")){ x.searchParams.set("language", "pt_PT"); return x.href; }
+    if(h === "netflix.com" && !/^\/pt(-en)?\//.test(x.pathname) && x.pathname === "/"){ x.pathname = "/pt/"; return x.href; }
+    if(h === "disneyplus.com" && !/^\/pt-pt/.test(x.pathname) && (x.pathname === "/" || x.pathname === "")){ x.pathname = "/pt-pt/"; return x.href; }
+    return String(u);
+  }catch(e){ return u; }
+}
+(function(){
+  try{
+    const wrap = name => { const f = window[name]; if(typeof f !== "function") return; window[name] = function(...a){ const i = name === "openInApp" ? 1 : 0; if(typeof a[i] === "string") a[i] = ptUrl(a[i]); if(name === "openInApp" && typeof a[2] === "string") a[2] = ptUrl(a[2]); return f.apply(this, a); }; };
+    ["openUrl", "openExt", "openExtPlain", "openInApp"].forEach(wrap);
+    /* atalhos de origem já guardados no carro: passam a apontar para a versão portuguesa */
+    try{ if(Array.isArray(mfavs)){ let ch = false; mfavs.forEach(f => { const n = ptUrl(f.url); if(n !== f.url && /youtube|spotify|apple|deezer|tidal/.test(f.url)){ f.url = n; ch = true; } }); if(ch){ LS.set("mfavs", mfavs); try{ renderFavs(); }catch(e){} } } }catch(e){}
+    try{ Object.values(APPS).forEach(a => { if(a && a.url) a.url = ptUrl(a.url); if(a && a.login) a.login = ptUrl(a.login); }); }catch(e){}
+  }catch(e){ console.log("ptUrl", e); }
 })();
 </script>
 </body>
