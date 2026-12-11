@@ -14,7 +14,7 @@ Usa só a biblioteca padrão do Python. Configuração em /etc/cockpit-yt.conf:
 import base64, collections, hashlib, json, os, random, re, socket, ssl, struct, sys, threading, time
 import urllib.error, urllib.parse, urllib.request
 
-VERSION = "1.28"
+VERSION = "1.29"
 CONF = os.environ.get("COCKPIT_YT_CONF", "/etc/cockpit-yt.conf")
 ALPH = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 MAXH = 480
@@ -1344,6 +1344,111 @@ def box_proxy(h, q, head=False):
         with PX_LOCK:
             if PX_LIVE["resp"] is resp: PX_LIVE["resp"] = None
 
+# 1.29: logótipo de uma rádio, procurado pela box quando a rádio é usada (o Tesla não consegue: http, páginas sem CORS).
+# Ordem: favicon do diretório (também http) · ícones da página da rádio (apple-touch-icon, ícones grandes, og:image) ·
+# /apple-touch-icon.png · outra entrada com o mesmo nome no radio-browser · Google · DuckDuckGo. Fica em cache (disco e memória).
+RLOGO_DIR = "/tmp/cockpit-rlogo"
+RLOGO_MEM = {}
+def _img_size(b):
+    try:
+        if b[:8] == b"\x89PNG\r\n\x1a\n": return struct.unpack(">II", b[16:24])
+        if b[:6] in (b"GIF87a", b"GIF89a"): return struct.unpack("<HH", b[6:10])
+        if b[:4] == b"\x00\x00\x01\x00":
+            n = struct.unpack("<H", b[4:6])[0]; best = 0
+            for i in range(min(n, 30)):
+                w, h = b[6 + 16 * i], b[7 + 16 * i]; best = max(best, w or 256, h or 256)
+            return best, best
+        if b[:4] == b"RIFF" and b[8:12] == b"WEBP":
+            if b[12:16] == b"VP8X": return 1 + int.from_bytes(b[24:27], "little"), 1 + int.from_bytes(b[27:30], "little")
+            if b[12:16] == b"VP8L": v = int.from_bytes(b[21:25], "little"); return 1 + (v & 0x3fff), 1 + ((v >> 14) & 0x3fff)
+            if b[12:16] == b"VP8 ": return struct.unpack("<HH", b[26:30])[0] & 0x3fff, struct.unpack("<HH", b[26:30])[1] & 0x3fff
+        if b[:2] == b"\xff\xd8":
+            i = 2
+            while i < len(b) - 9:
+                if b[i] != 0xFF: i += 1; continue
+                m = b[i + 1]
+                if m in (0xC0, 0xC1, 0xC2, 0xC3): h, w = struct.unpack(">HH", b[i + 5:i + 9]); return w, h
+                i += 2 + struct.unpack(">H", b[i + 2:i + 4])[0]
+        head = b[:600].lstrip().lower()
+        if head.startswith(b"<svg") or (head.startswith(b"<?xml") and b"<svg" in head): return 512, 512
+    except Exception: pass
+    return 0, 0
+def _rl_get(u, n=2_000_000, t=7):
+    try:
+        ctx = ssl.create_default_context(); ctx.check_hostname = False; ctx.verify_mode = ssl.CERT_NONE   # só imagens públicas
+        r = urllib.request.urlopen(urllib.request.Request(u, headers={"User-Agent": UA_BROWSER, "Accept": "*/*"}), timeout=t, context=ctx)
+        return r.read(n), r.geturl(), r.headers.get("Content-Type", "")
+    except Exception:
+        return None, u, ""
+def _rl_cands(fav, home, name):
+    out = []
+    if fav.startswith("http"): out.append(fav)
+    homes = [home] if home.startswith("http") else []
+    if not fav and not homes and name:
+        for base in ("https://de1.api.radio-browser.info", "https://nl1.api.radio-browser.info"):
+            b, _, _ = _rl_get(base + "/json/stations/byname/" + urllib.parse.quote(name) + "?limit=20", 3_000_000, 10)
+            if not b: continue
+            try:
+                for z in json.loads(b):
+                    if (z.get("favicon") or "").startswith("http"): out.append(z["favicon"])
+                    if (z.get("homepage") or "").startswith("http") and z["homepage"] not in homes: homes.append(z["homepage"])
+            except Exception: pass
+            break
+    for hp in homes[:2]:
+        b, fin, ct = _rl_get(hp, 700_000)
+        host = urllib.parse.urlsplit(fin if b else hp).netloc
+        if b and "html" in ct.lower():
+            t = b.decode("utf-8", "replace"); found = []
+            for tag in re.findall(r"<(?:link|meta)\b[^>]*>", t, re.I):
+                rel = (re.search(r'rel=["\']?([^"\'>]+)', tag, re.I) or [None, ""])[1].lower()
+                prop = (re.search(r'(?:property|name)=["\']?([^"\'>]+)', tag, re.I) or [None, ""])[1].lower()
+                href = (re.search(r'(?:href|content)=["\']([^"\']+)', tag, re.I) or [None, ""])[1]
+                if not href: continue
+                if "icon" in rel:
+                    sz = max([int(x) for x in re.findall(r"(\d+)x\d+", tag)] or [0])
+                    found.append((300 if "apple-touch" in rel else sz or 32, href))
+                elif prop in ("og:image", "twitter:image"): found.append((100, href))
+            for _, h2 in sorted(found, key=lambda x: -x[0]): out.append(urllib.parse.urljoin(fin, h2))
+        if host:
+            out += ["https://%s/apple-touch-icon.png" % host, "https://www.google.com/s2/favicons?sz=256&domain=" + host, "https://icons.duckduckgo.com/ip3/%s.ico" % host]
+    return list(dict.fromkeys(out))
+def radio_logo(h, q, head=False):
+    c = read_conf(); chave = c.get("chave", "").strip()
+    def out(code, body, ctype):
+        h.send_response(code); h.send_header("Content-Type", ctype); h.send_header("Content-Length", str(len(body)))
+        h.send_header("Access-Control-Allow-Origin", "*"); h.send_header("Cache-Control", "public, max-age=604800" if code == 200 else "no-store"); h.end_headers()
+        if not head: h.wfile.write(body)
+    if not chave or q.get("k", "") != chave: return out(403, b"chave", "text/plain")
+    fav, home, name = q.get("f", ""), q.get("h", ""), q.get("n", "")[:80]
+    key = hashlib.md5(("%s|%s|%s|%s" % (q.get("id", ""), fav, home, name)).encode()).hexdigest()[:16]
+    hit = RLOGO_MEM.get(key)
+    if hit is None:
+        try:
+            os.makedirs(RLOGO_DIR, exist_ok=True); fp = os.path.join(RLOGO_DIR, key)
+            if os.path.exists(fp) and time.time() - os.path.getmtime(fp) < 14 * 86400:
+                with open(fp, "rb") as f: d = f.read()
+                hit = (d[64:], d[:64].rstrip(b" ").decode()) if len(d) > 64 else (b"", "")
+        except Exception: pass
+    if hit is None:
+        best = None
+        for u in _rl_cands(fav, home, name):
+            b, _, ct = _rl_get(u)
+            if not b: continue
+            w, hh = _img_size(b); m = min(w, hh)
+            if not m: continue
+            ty = "image/svg+xml" if m == 512 and b"<svg" in b[:600].lower() else (ct.split(";")[0] if ct.startswith("image/") else "image/png")
+            if b[:4] == b"\x00\x00\x01\x00": ty = "image/x-icon"
+            if m >= 64: best = (b, ty); break
+            if m >= 32 and (not best or m > min(_img_size(best[0]))): best = (b, ty)
+        hit = best or (b"", "")
+        try:
+            with open(os.path.join(RLOGO_DIR, key), "wb") as f: f.write(hit[1].encode().ljust(64)[:64] + hit[0])
+        except Exception: pass
+    RLOGO_MEM[key] = hit
+    if len(RLOGO_MEM) > 600: RLOGO_MEM.clear()
+    if not hit[0]: return out(404, b"sem logotipo", "text/plain")
+    return out(200, hit[0], hit[1])
+
 def lan_server(c):
     code = c.get("codigo", "").strip()
     _bid, TOK = keys(c.get("chave", "").strip() or c.get("proxy", "").strip().rstrip("/"))
@@ -1381,6 +1486,8 @@ def lan_server(c):
                 return self._j({"ok": True, "versao": VERSION, "ativo_h": round((time.time() - T_ARRANQUE) / 3600, 1), "fios": threading.active_count(),
                                 "https": HTTPS["srv"] is not None, "recusadas": NET["recusadas"], "ip_publico": ESTADO["ip_publico"], "ddns_ip": ESTADO["ddns_ip"],
                                 "relay_min": int((time.time() - ESTADO["relay_ok"]) / 60), "solar": _servico_vivo("/var/run/solarcharge.pid")})
+            if u.path == "/rlogo":
+                return radio_logo(self, q, head)
             if u.path in ("/sync", "/turn"):
                 return cast_route(self, u.path, q)
             if u.path in ("/", "/px") and "url" in q:

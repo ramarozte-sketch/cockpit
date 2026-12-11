@@ -3689,7 +3689,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v721";
+const APP_VERSION = "v722";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -25744,6 +25744,8 @@ dialog[open],.epgdlg:not([hidden]),.trkdlg:not([hidden]){animation:ckIn .18s eas
       const lo = locOf(st); if(lo) out.push(lo);
       if(c && c.l) out.push(c.l);
       if(st.logo) out.push(st.logo);
+      /* v722: a box de casa procura o logótipo quando a rádio é usada (página da rádio, ícones http, outras entradas do diretório) */
+      try{ const bx = BOXPX(); if(bx && cfg.pkey) out.push(bx + "/rlogo?" + new URLSearchParams({k:cfg.pkey, id:st.id || "", n:st.name || "", h:st.home || (c && c.h) || "", f:st.fav0 || ""})); }catch(e){}
       if(st.fav0){ try{ out.push(px(st.fav0)); }catch(e){} out.push("https://" + st.fav0.replace(/^http:\/\//i, "")); }
       const h = host(st.home || (c && c.h) || ""); if(h) out.push(s2(h));
       return [...new Set(out.filter(Boolean))]; };
@@ -25767,7 +25769,7 @@ dialog[open],.epgdlg:not([hidden]),.trkdlg:not([hidden]){animation:ckIn .18s eas
       const next = () => { if(k >= list.length){ fallback(); if(st && st.id && !box._tried){ box._tried = 1; enrich(st, () => { const l2 = srcs(st); if(l2.length){ box.replaceWith(rdLogo(st)); } }); } return; }
         const im = new Image(); im.alt = ""; im.decoding = "async"; im.referrerPolicy = "no-referrer"; const src = list[k++];
         im.onload = () => { if(im.naturalWidth && im.naturalWidth < 24 && /google\.com\/s2/.test(src)) return next(); box.className = "rlogo"; box.textContent = ""; box.appendChild(im);
-          if(st && st.id && (!cache[st.id] || cache[st.id].l !== src) && !/^https?:\/\/[^/]*(ramaro|trycloudflare|workers\.dev)/.test(src)){ cache[st.id] = Object.assign(cache[st.id] || {t:Date.now()}, {l:src}); try{ LS.set(CK, cache); }catch(e){} } };
+          if(st && st.id && (!cache[st.id] || cache[st.id].l !== src) && !/\/rlogo\?|[?&]k=/.test(src) && !/^https?:\/\/[^/]*(ramaro|trycloudflare|workers\.dev)/.test(src)){ cache[st.id] = Object.assign(cache[st.id] || {t:Date.now()}, {l:src}); try{ LS.set(CK, cache); }catch(e){} } };
         im.onerror = next; im.src = src; };
       fallback(); next(); return box; };
     const fixGrid = () => { const g = $("radioGrid"); if(!g) return; const list = renderRadios.lastShown || [];
