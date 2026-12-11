@@ -3689,7 +3689,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v740";
+const APP_VERSION = "v741";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -26669,8 +26669,8 @@ body.layout-tesla .rail .nav[aria-current="page"] svg{color:var(--accent)}
     const tb = $("nvTraffic");
     if(tb){ const paint = () => { const on = cfg.trafficOn !== false; tb.textContent = on ? "🚦 Trânsito: ligado" : "🚦 Trânsito: desligado"; tb.classList.toggle("on", on); };
       tb.onclick = () => { cfg.trafficOn = cfg.trafficOn === false; saveCfg(); paint();
-        try{ if(cfg.trafficOn === false){ if(window.__TR){ window.__TR.alerts = []; window.__TR.jams = []; } window.__trDraw && window.__trDraw(); toast("Trânsito do Waze escondido."); }
-          else { const c = nvMap.getCenter(); window.__trLoad && window.__trLoad({lat:c.lat, lon:c.lng}, true, .2); toast("A mostrar o trânsito do Waze no mapa."); } }catch(e){} };
+        try{ if(cfg.trafficOn === false){ if(window.__TR){ window.__TR.alerts = []; window.__TR.jams = []; } window.__trDraw && window.__trDraw(); toast("Trânsito escondido."); }
+          else { const c = nvMap.getCenter(); window.__trLoad && window.__trLoad({lat:c.lat, lon:c.lng}, true, .2); toast("A mostrar o trânsito no mapa."); } }catch(e){} };
       paint(); }
   }catch(e){ console.log("rota waze", e); }
 })();
@@ -26976,6 +26976,39 @@ body.layout-tesla .view.navview{height:calc(100vh - 160px)}
       })();
     };
   }catch(e){ console.log("v740", e); } }, 4000);
+})();
+</script>
+<style>#nvMapSrc.on{border-color:#4fc3f7;color:#9be3ff}</style>
+<script>/* v741: Mapa — escolher o mapa de fundo: OpenStreetMap, TomTom ou TomTom satélite (precisa da chave do TomTom) */
+(function(){
+  try{
+    const SRC = [["osm", "🗺 Mapa: OpenStreetMap"], ["tt", "🗺 Mapa: TomTom"], ["ttsat", "🛰 Mapa: TomTom satélite"]];
+    const key = () => (cfg.ttKey || "").trim();
+    const want = () => { const v = cfg.nvMapSrc || "osm"; return v !== "osm" && !key() ? "osm" : v; };
+    const apply = () => { try{
+      if(!nvMap || !window.L) return; const L = window.L, w = want(), dark = nvDark(), tag = w + (dark ? ":n" : ":d");
+      if(w === "osm"){ if(nvTiles && nvTiles._src){ nvMap.removeLayer(nvTiles); nvTiles = null; _ens(); } return; }
+      if(nvTiles && nvTiles._src === tag) return;
+      if(nvTiles) nvMap.removeLayer(nvTiles);
+      const k = encodeURIComponent(key()), at = '© <a href="https://www.tomtom.com">TomTom</a>';
+      if(w === "tt") nvTiles = L.tileLayer(`https://api.tomtom.com/map/1/tile/basic/${dark ? "night" : "main"}/{z}/{x}/{y}.png?key=${k}&tileSize=256&language=pt-PT`, {maxZoom:20, attribution:at});
+      else nvTiles = L.layerGroup([L.tileLayer(`https://api.tomtom.com/map/1/tile/sat/main/{z}/{x}/{y}.jpg?key=${k}`, {maxZoom:19, attribution:at}),
+        L.tileLayer(`https://api.tomtom.com/map/1/tile/hybrid/main/{z}/{x}/{y}.png?key=${k}&tileSize=256&language=pt-PT`, {maxZoom:19})]);
+      nvTiles.addTo(nvMap); nvTiles._src = tag; nvTiles._dark = dark;
+      try{ nvTiles.bringToBack && nvTiles.bringToBack(); }catch(e){}
+      $("navMap").classList.remove("mapdark");
+    }catch(e){ console.log("mapa tomtom", e); } };
+    const _ens = nvEnsureMap;
+    nvEnsureMap = async function(){ const r = await _ens.apply(this, arguments); apply(); return r; };
+    const box = document.querySelector(".nvmapbtns");
+    if(box && !$("nvMapSrc")){ const b = document.createElement("button"); b.className = "btn"; b.id = "nvMapSrc"; box.appendChild(b);
+      const paint = () => { const w = cfg.nvMapSrc || "osm"; b.textContent = (SRC.find(x => x[0] === w) || SRC[0])[1]; b.classList.toggle("on", w !== "osm"); };
+      b.onclick = () => { const i = SRC.findIndex(x => x[0] === (cfg.nvMapSrc || "osm")); const nx = SRC[(i + 1) % SRC.length][0];
+        if(nx !== "osm" && !key()){ toast("Para o mapa do TomTom, põe a chave em Definições › Trânsito (TomTom).", true); cfg.nvMapSrc = "osm"; saveCfg(); paint(); return; }
+        cfg.nvMapSrc = nx; saveCfg(); paint(); apply(); try{ LZ.log("mapa: fundo", {src:nx}); }catch(e){} };
+      paint(); }
+    setInterval(() => { try{ if(nvMap && (cfg.nvMapSrc || "osm") !== "osm") apply(); }catch(e){} }, 5000);
+  }catch(e){ console.log("v741", e); }
 })();
 </script>
 </body>
