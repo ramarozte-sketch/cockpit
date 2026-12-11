@@ -3689,7 +3689,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v728";
+const APP_VERSION = "v729";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -21367,7 +21367,9 @@ select option,select optgroup{background:#fff;color:#111}
       if(!A.on || document.hidden) return;
       const dt = Math.min(0.1, (now - last) / 1000); last = now;
       const [l, r] = bounds();
-      if(!P.drag && A.walk && !document.body.classList.contains("pfull")){
+      /* v729: no modo canto fica parado no canto direito de baixo (não tapa a página) */
+      if(!P.drag && document.body.classList.contains("kikoCorner")){ P.vx = 0; P.x = r; }
+      else if(!P.drag && A.walk && !document.body.classList.contains("pfull")){
         if(now > P.until){ if(P.vx){ P.vx = 0; P.until = now + 2500 + Math.random() * 5000; if(Math.random() < 0.3) P.wave = now + 1500; } else { P.vx = (Math.random() < 0.5 ? -1 : 1) * (40 + Math.random() * 40); P.until = now + 1500 + Math.random() * 3500; } }
         P.x += P.vx * dt; if(P.x < l){ P.x = l; P.vx = Math.abs(P.vx); } if(P.x > r){ P.x = r; P.vx = -Math.abs(P.vx); }
         if(P.vx) box.classList.toggle("flip", P.vx < 0);
@@ -26027,5 +26029,256 @@ function ptUrl(u){
 #saverBig{font-weight:600!important;letter-spacing:.03em}
 #v-dash .d-sub,#v-dash .d-lbl,#spSrc,#spMaxL{font-family:var(--f-tech)}
 </style>
+<style>
+/* v729: página Carro */
+#v-car .carSum{grid-template-columns:minmax(220px,1fr) minmax(170px,210px) minmax(0,1.5fr);position:relative}
+@media (max-width:900px){#v-car .carSum{grid-template-columns:1fr}}
+.carTop{display:flex;flex-direction:column;align-items:center;gap:6px}
+.carTop svg{width:100%;max-width:190px;height:auto;overflow:visible}
+.carTop .ctLbl{fill:var(--muted);font:700 9px var(--f-tech,system-ui);letter-spacing:.2em}
+.carTop .wh{fill:#0b0f17;stroke:#3a475c}
+.carTop .frunk,.carTop .trunk{fill:#ffffff08;stroke:#5c709066;stroke-dasharray:3 3;transition:fill .3s,stroke .3s}
+.carTop .frunk.open,.carTop .trunk.open{fill:#ff9f3e44;stroke:#ff9f3e;stroke-dasharray:none;filter:url(#ctGl)}
+.carTop .door{stroke:#5c7090;stroke-width:4;stroke-linecap:round;transition:stroke .3s}
+.carTop .door.open{stroke:#ff9f3e;stroke-width:7}
+.carTop .port{fill:#1b2536;stroke:#5c7090}
+.carTop .port.on{fill:#5cf2ff;filter:url(#ctGl)}
+.carTop .port.chg{fill:#3cd98a;filter:url(#ctGl);animation:ctPulse 1.4s ease-in-out infinite}
+@keyframes ctPulse{50%{opacity:.35}}
+.carTop .lkBg{fill:#0b1220cc;stroke:#3cd98a88}.carTop .lkB{fill:#3cd98a}.carTop .lkS{fill:none;stroke:#3cd98a;stroke-width:2.6;stroke-linecap:round}
+.carTop .lk.unl .lkBg{stroke:#ff9f3e88}.carTop .lk.unl .lkB{fill:#ff9f3e}.carTop .lk.unl .lkS{stroke:#ff9f3e}
+.carTop .tp{fill:#e8f1ff;font:700 14px var(--f-digital,system-ui)}
+.carTop .tp.low{fill:#ff5d6e}
+.ctNote{font-size:13px;color:#3cd98a;text-align:center;font-weight:600}
+.ctNote.bad{color:#ff9f3e}
+.carWarn{position:absolute;top:12px;right:12px;border-radius:999px;padding:6px 12px;font:700 13px system-ui;border:1px solid #ff9f3e88;background:#ff9f3e22;color:#ffb35c;cursor:pointer}
+.carWarn.ok{border-color:#3cd98a55;background:#3cd98a14;color:#3cd98a}
+.panel.flash{animation:ckFlash 1.6s ease}
+@keyframes ckFlash{0%,60%{box-shadow:0 0 0 3px #ff9f3e}100%{box-shadow:none}}
+/* comandos: mais compactos (ícone ao lado) e com estado */
+#v-car .act{flex-direction:row!important;align-items:center!important;justify-content:flex-start!important;min-height:62px!important;padding:10px 12px!important;gap:12px!important;transition:background .25s,border-color .25s,box-shadow .25s}
+#v-car .act svg{width:26px;height:26px;flex:none}
+#v-car .act .at{display:flex;flex-direction:column;gap:2px;min-width:0}
+#v-car .act .at b{line-height:1.15}
+#v-car .act .ast{font-size:12px;color:var(--muted);font-weight:600}
+#v-car .act.on{background:linear-gradient(135deg,color-mix(in srgb,var(--accent) 30%,var(--panel-2)),var(--panel-2));border-color:var(--accent);box-shadow:0 0 18px color-mix(in srgb,var(--accent) 25%,transparent)}
+#v-car .act.on .ast{color:var(--accent)}
+#v-car .act[data-id="lock"].on{background:linear-gradient(135deg,#3cd98a33,var(--panel-2));border-color:#3cd98a;box-shadow:0 0 18px #3cd98a33}
+#v-car .act[data-id="lock"].on svg,#v-car .act[data-id="lock"].on .ast{color:#3cd98a}
+#v-car .act[data-id="lock"].unl{background:linear-gradient(135deg,#ff9f3e2e,var(--panel-2));border-color:#ff9f3e}
+#v-car .act[data-id="lock"].unl svg,#v-car .act[data-id="lock"].unl .ast{color:#ff9f3e}
+#v-car .carGrp .actions,#v-car .carQuick .actions{grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}
+#v-car .carGroups{margin-top:14px;gap:14px}
+#v-car .carGrp{gap:10px}
+.carQuick{margin-top:14px}
+.cqChips{display:flex;flex-wrap:wrap;gap:8px}
+.cqChips button{border-radius:999px;padding:8px 14px;border:1px solid var(--line);background:var(--panel-2);color:var(--fg);font:600 14px system-ui;cursor:pointer}
+.cqChips button.on{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 22%,var(--panel-2))}
+/* − / + */
+#v-car .hasStep > label.f,#v-car .hasStep > #btnTemp,#v-car .hasStep > #btnLimit{display:none!important}
+.cstep{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.cstep .cl{font-size:13px;color:var(--muted);font-weight:600;min-width:84px}
+.cstep > button{width:54px;height:54px;border-radius:50%;border:1px solid var(--line);background:var(--panel-2);color:var(--fg);font:700 26px/1 system-ui;cursor:pointer;display:grid;place-items:center}
+.cstep > button:active{transform:scale(.94);background:color-mix(in srgb,var(--accent) 25%,var(--panel-2))}
+.cstep b{min-width:92px;text-align:center;font:600 30px/1 var(--f-digital,system-ui);font-variant-numeric:tabular-nums}
+.cstep .cpre{display:flex;gap:6px;margin-left:6px}
+.cstep .cpre button{border-radius:999px;padding:8px 12px;border:1px solid var(--line);background:var(--panel-2);color:var(--fg);font:700 13px system-ui;cursor:pointer}
+.cstep .cpre button.on{border-color:var(--accent);color:var(--accent)}
+.cstep .cs{font-size:14px;color:var(--accent);min-width:16px}
+/* notas no ⓘ */
+.carNoteHid{display:none!important}
+.carInfo{min-width:46px;font-size:18px}
+.carInfoPop{margin:0 0 12px;font-size:14px}.carInfoPop ul{margin:8px 0 0;padding-left:20px;display:flex;flex-direction:column;gap:6px;color:var(--muted)}
+/* barra de cima */
+#teslaFs.tfIco{font-size:18px;padding:0 12px;min-width:44px;justify-content:center}
+#chipNet.ckQuiet{display:none!important}
+/* Kiko no canto */
+#avBox.kCorner{transform:scale(.58);transform-origin:100% 100%;opacity:.92}
+@media (max-width:900px){.carWarn{position:static;justify-self:start;order:-1}}
+body.kikoCorner main{padding-bottom:110px}
+</style>
+<script>/* v729: página Carro mais simples de usar e mais apelativa:
+   1) o Kiko fica num canto e não tapa a página; 2) comandos com estado (um só interruptor para trancar/destrancar, clima,
+   sentinela, carga e volante a acender quando estão ligados); 3) o carro visto de cima com portas, malas, porta de carga,
+   pneus e trancas; 4) temperatura e limite de carga com − / + que aplicam logo; 5) ações rápidas escolhidas pelo utilizador
+   e notas num ícone ⓘ; 6) barra de cima mais limpa; 7) aviso dos alertas no cartão de cima. */
+(function(){
+  try{
+    const V = $("v-car"); if(!V) return;
+    const vsOf = () => (car && car.vehicle_state) || {}, csOf = () => (car && car.charge_state) || {}, clOf = () => (car && car.climate_state) || {};
+
+    /* ---------- 2) comandos com estado ---------- */
+    const LBL = {lock:["Trancado", "Destrancado"], climate:["Ligado", "Desligado"], sentry:["Ligada", "Desligada"], charge:["A carregar", "Parado"], wheel:["Quente", "Desligado"]};
+    const lockA = ACTIONS.find(a => a.id === "lock"), unA = ACTIONS.find(a => a.id === "unlock");
+    if(lockA){ lockA.label = "Portas"; lockA.toggle = ["lock", "unlock"]; lockA.confirmOn = true; }
+    if(unA) unA.hidden = true;
+    const stOf = a => { const vs = vsOf(), cs = csOf(), cl = clOf();
+      return {climate:cl.is_climate_on, sentry:vs.sentry_mode, lock:vs.locked, charge:cs.charging_state === "Charging", wheel:cl.steering_wheel_heater}[a.state]; };
+    runAction = async function(id, btn){
+      const a = ACTIONS.find(x => x.id === id); if(!a) return false;
+      const st = a.toggle ? !!(car && stOf(a)) : false;
+      const needConfirm = a.confirm || (a.confirmOn && st);
+      if(needConfirm && PIN.isSet()){ if(!(await requirePin(a.id === "lock" ? "PIN para destrancar" : "PIN"))) return false; }
+      else if(needConfirm && btn && !btn.classList.contains("armed")){
+        btn.classList.add("armed"); const b = btn.querySelector("b"); if(b) b.textContent = a.id === "lock" ? "Toca para destrancar" : "Toca para confirmar";
+        setTimeout(() => { btn.classList.remove("armed"); paintActs(); }, 4000); return false; }
+      let name = a.c;
+      if(a.toggle) name = st ? a.toggle[1] : a.toggle[0];
+      const label = a.id === "lock" ? (st ? "Destrancar" : "Trancar") : a.toggle ? a.label + (st ? " desligado" : " ligado") : a.label;
+      const ok = await doCmd(name, a.params || {}, label, btn); paintActs(); return ok;
+    };
+    const tile = a => `<button class="act${a.toggle ? " tog" : ""}" data-id="${a.id}" ${a.state ? `data-state="${a.state}"` : ""}>${I(a.icon)}<span class="at"><b>${a.label}</b>${a.state ? '<small class="ast"></small>' : ""}</span></button>`;
+    function paintActs(){
+      document.querySelectorAll("#v-car .act[data-id]").forEach(b => { const a = ACTIONS.find(x => x.id === b.dataset.id); if(!a) return;
+        if(b.classList.contains("armed")) return;
+        const bb = b.querySelector("b"); if(bb) bb.textContent = a.label;
+        if(!a.state) return; const on = !!(car && stOf(a)); b.classList.toggle("on", on);
+        const s = b.querySelector(".ast"); if(s) s.textContent = car ? (LBL[a.state] || ["Ligado", "Desligado"])[on ? 0 : 1] : "";
+        if(a.id === "lock"){ b.classList.toggle("unl", !!car && !on); } });
+    }
+    window.__carPaintActs = paintActs;
+
+    /* ---------- 5) ações rápidas ---------- */
+    const QK = "carQuick", QDEF = ["lock", "climate", "frunk", "trunk", "sentry", "port"];
+    const quick = () => { const q = LS.get(QK, null); return Array.isArray(q) && q.length ? q.filter(id => ACTIONS.some(a => a.id === id && !a.hidden)) : QDEF; };
+    const sum = V.querySelector(".carSum");
+    const qp = document.createElement("div"); qp.className = "panel carQuick";
+    qp.innerHTML = '<div class="row" style="margin:0 0 10px"><h2 style="margin:0">⚡ Ações rápidas</h2><span class="spacer"></span><button class="btn" id="cqEdit">✎ Escolher</button></div><div class="actions cq" id="cqBox"></div><div id="cqPick" hidden></div>';
+    sum.after(qp);
+    function paintQuick(){
+      $("cqBox").innerHTML = quick().map(id => tile(ACTIONS.find(a => a.id === id))).join("");
+      $("cqBox").querySelectorAll(".act").forEach(b => b.onclick = () => runAction(b.dataset.id, b));
+      const pk = $("cqPick"); if(!pk.hidden){ const q = quick();
+        pk.innerHTML = '<p class="small muted" style="margin:10px 0 8px">Toca para pôr ou tirar das ações rápidas (até 8).</p><div class="cqChips">' + ACTIONS.filter(a => !a.hidden).map(a => `<button type="button" data-q="${a.id}" class="${q.includes(a.id) ? "on" : ""}">${a.label}</button>`).join("") + "</div>";
+        pk.querySelectorAll("[data-q]").forEach(b => b.onclick = () => { let q = quick().slice(); const id = b.dataset.q; if(q.includes(id)) q = q.filter(x => x !== id); else if(q.length < 8) q.push(id); else return toast("No máximo 8 ações rápidas.", true); LS.set(QK, q); paintQuick(); }); }
+      paintActs();
+    }
+    $("cqEdit").onclick = () => { const pk = $("cqPick"); pk.hidden = !pk.hidden; $("cqEdit").textContent = pk.hidden ? "✎ Escolher" : "✓ Feito"; paintQuick(); };
+
+    buildActions = function(){
+      V.querySelectorAll(".actions[data-g]").forEach(bx => { bx.innerHTML = ACTIONS.filter(a => !a.hidden && (a.g || "seg") === bx.dataset.g).map(tile).join(""); });
+      V.querySelectorAll(".actions[data-g] .act").forEach(b => b.onclick = () => runAction(b.dataset.id, b));
+      paintQuick();
+    };
+    buildActions();
+
+    /* ---------- 3) carro visto de cima ---------- */
+    const art = document.createElement("div"); art.className = "carTop"; art.id = "carTop";
+    art.innerHTML = `<svg viewBox="0 0 220 380" aria-label="Estado do carro visto de cima">
+      <defs><linearGradient id="ctBody" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#2a3548"/><stop offset=".5" stop-color="#3b4a63"/><stop offset="1" stop-color="#2a3548"/></linearGradient>
+        <linearGradient id="ctGlass" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0d1626"/><stop offset="1" stop-color="#1a2a44"/></linearGradient>
+        <filter id="ctGl" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="3" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>
+      <text x="110" y="12" text-anchor="middle" class="ctLbl">FRENTE</text>
+      <rect class="wh" x="30" y="66" width="16" height="46" rx="6"/><rect class="wh" x="174" y="66" width="16" height="46" rx="6"/>
+      <rect class="wh" x="30" y="262" width="16" height="46" rx="6"/><rect class="wh" x="174" y="262" width="16" height="46" rx="6"/>
+      <path d="M110 22 C152 22 170 44 172 86 L174 292 C174 336 150 360 110 360 C70 360 46 336 46 292 L48 86 C50 44 68 22 110 22 Z" fill="url(#ctBody)" stroke="#5c7090" stroke-width="1.5"/>
+      <path class="frunk" d="M62 52 C74 34 146 34 158 52 L160 104 L60 104 Z"/>
+      <path d="M64 112 L156 112 L148 140 L72 140 Z" fill="url(#ctGlass)" stroke="#4d607e"/>
+      <rect x="72" y="144" width="76" height="100" rx="10" fill="url(#ctGlass)" stroke="#4d607e"/>
+      <path d="M72 248 L148 248 L154 272 L66 272 Z" fill="url(#ctGlass)" stroke="#4d607e"/>
+      <path class="trunk" d="M62 278 L158 278 L158 330 C146 346 74 346 62 330 Z"/>
+      <path class="door" data-d="df" d="M47 118 L47 186"/><path class="door" data-d="dr" d="M47 192 L47 258"/>
+      <path class="door" data-d="pf" d="M173 118 L173 186"/><path class="door" data-d="pr" d="M173 192 L173 258"/>
+      <circle class="port" cx="49" cy="292" r="5"/>
+      <g class="lk" transform="translate(110 194)"><circle r="20" class="lkBg"/><rect x="-8" y="-3" width="16" height="13" rx="3" class="lkB"/><path class="lkS" d="M-5 -3 V-8 A5 5 0 0 1 5 -8 V-3"/></g>
+      <text class="tp" data-t="tFL" x="22" y="92" text-anchor="end"></text><text class="tp" data-t="tFR" x="198" y="92"></text>
+      <text class="tp" data-t="tRL" x="22" y="288" text-anchor="end"></text><text class="tp" data-t="tRR" x="198" y="288"></text>
+      <text x="110" y="376" text-anchor="middle" class="ctLbl">TRÁS</text></svg><div class="ctNote" id="ctNote"></div>`;
+    const batBox = sum.querySelector(".carBat"); batBox.after(art);
+    /* ---------- 7) avisos no cartão de cima ---------- */
+    const warn = document.createElement("button"); warn.type = "button"; warn.className = "carWarn"; warn.id = "carWarn"; warn.hidden = true;
+    sum.appendChild(warn);
+    warn.onclick = () => { const h = $("hRefresh"); const p = h && h.closest(".panel"); if(p){ p.scrollIntoView({behavior:"smooth", block:"start"}); p.classList.add("flash"); setTimeout(() => p.classList.remove("flash"), 1600); } };
+    function paintTop(){
+      if(!car) return; const vs = vsOf(), cs = csOf(), s = art.querySelector("svg");
+      const open = k => !!vs[k] && vs[k] !== 0;
+      s.querySelectorAll(".door").forEach(d => d.classList.toggle("open", open(d.dataset.d)));
+      s.querySelector(".frunk").classList.toggle("open", open("ft")); s.querySelector(".trunk").classList.toggle("open", open("rt"));
+      const chg = typeof isCharging === "function" && isCharging(cs), portOpen = !!cs.charge_port_door_open;
+      const port = s.querySelector(".port"); port.classList.toggle("on", portOpen && !chg); port.classList.toggle("chg", !!chg);
+      const lk = s.querySelector(".lk"); lk.classList.toggle("unl", !vs.locked); lk.querySelector(".lkS").setAttribute("d", vs.locked ? "M-5 -3 V-8 A5 5 0 0 1 5 -8 V-3" : "M-5 -3 V-8 A5 5 0 0 1 4.6 -10");
+      const winOpen = ["fd_window", "fp_window", "rd_window", "rp_window"].some(k => vs[k] && vs[k] !== 0);
+      const tpm = {tFL:vs.tpms_pressure_fl, tFR:vs.tpms_pressure_fr, tRL:vs.tpms_pressure_rl, tRR:vs.tpms_pressure_rr};
+      let lowN = 0;
+      s.querySelectorAll(".tp").forEach(t => { const el = $(t.dataset.t), txt = el ? el.textContent.replace("⚠", "").trim() : "";
+        const v = parseFloat(txt) || (isFinite(tpm[t.dataset.t]) ? tpm[t.dataset.t] : NaN), low = !!(el && el.classList.contains("low"));
+        if(low) lowN++; t.textContent = isFinite(v) ? v.toFixed(1) : ""; t.classList.toggle("low", low); });
+      const bits = [];
+      const doors = ["df", "dr", "pf", "pr"].filter(open).length; if(doors) bits.push(doors === 1 ? "1 porta aberta" : doors + " portas abertas");
+      if(open("ft")) bits.push("mala da frente aberta"); if(open("rt")) bits.push("mala aberta"); if(winOpen) bits.push("vidros abertos");
+      if(chg) bits.push("a carregar"); else if(portOpen) bits.push("porta de carga aberta");
+      $("ctNote").textContent = bits.length ? bits.join(" · ") : (vs.locked ? "Tudo fechado e trancado" : "Tudo fechado · destrancado");
+      $("ctNote").classList.toggle("bad", bits.length > 0 && !chg || !vs.locked);
+      const fw = [...document.querySelectorAll("#fwAlerts > div")].filter(d => !d.classList.contains("muted") && d.textContent.trim() && d.textContent.trim() !== "--").length;
+      const n = lowN + fw;
+      warn.hidden = false; warn.classList.toggle("ok", !n);
+      warn.textContent = n ? "⚠ " + n + (n === 1 ? " aviso" : " avisos") + (lowN ? " · pneu" + (lowN > 1 ? "s" : "") : "") : "✓ Sem avisos";
+    }
+    window.__carPaintTop = paintTop;
+
+    /* ---------- 4) − / + para a temperatura e o limite ---------- */
+    const clima = $("btnTemp").closest(".panel"), carga = $("btnLimit").closest(".panel");
+    clima.classList.add("hasStep"); carga.classList.add("hasStep");
+    const tS = document.createElement("div"); tS.className = "cstep";
+    tS.innerHTML = '<span class="cl">Temperatura</span><button type="button" data-d="-0.5" aria-label="Menos meio grau">−</button><b id="cstT">21,0°</b><button type="button" data-d="0.5" aria-label="Mais meio grau">+</button><span class="cs" id="cstTs"></span>';
+    $("btnTemp").before(tS);
+    const lS = document.createElement("div"); lS.className = "cstep";
+    lS.innerHTML = '<span class="cl">Limite</span><button type="button" data-d="-5" aria-label="Menos 5 %">−</button><b id="cstL">80%</b><button type="button" data-d="5" aria-label="Mais 5 %">+</button><span class="cpre"><button type="button" data-p="80">80</button><button type="button" data-p="90">90</button><button type="button" data-p="100">100</button></span><span class="cs" id="cstLs"></span>';
+    $("btnLimit").before(lS);
+    const fmtT = v => (+v).toLocaleString("pt-PT", {minimumFractionDigits:1, maximumFractionDigits:1}) + "°";
+    let tT = 0, lT = 0, tBusy = 0, lBusy = 0;
+    const paintSteps = () => { if(Date.now() > tBusy) $("cstT").textContent = fmtT($("tempRange").value); if(Date.now() > lBusy) $("cstL").textContent = $("limRange").value + "%";
+      lS.querySelectorAll("[data-p]").forEach(b => b.classList.toggle("on", +b.dataset.p === +$("limRange").value)); };
+    const sendT = () => { clearTimeout(tT); $("cstTs").textContent = "…"; tBusy = Date.now() + 6000;
+      tT = setTimeout(async () => { const v = $("tempRange").value; const ok = await doCmd("set_temperatures", {temperature:v}, "Temperatura " + String(v).replace(".", ",") + " °C"); $("cstTs").textContent = ok ? "✓" : "✗"; tBusy = 0; setTimeout(() => { $("cstTs").textContent = ""; }, 2500); }, 1100); };
+    const setL = v => { v = Math.max(50, Math.min(100, v)); $("limRange").value = v; $("limVal").textContent = v + " %"; $("cstL").textContent = v + "%"; paintSteps(); lBusy = Date.now() + 6000; clearTimeout(lT); $("cstLs").textContent = "…";
+      lT = setTimeout(async () => { const ok = await doCmd("set_charge_limit", {percent:v}, "Limite " + v + " %"); $("cstLs").textContent = ok ? "✓" : "✗"; lBusy = 0; setTimeout(() => { $("cstLs").textContent = ""; }, 2500); }, 1100); };
+    tS.querySelectorAll("[data-d]").forEach(b => b.onclick = () => { const v = Math.max(15, Math.min(28, +$("tempRange").value + +b.dataset.d)); $("tempRange").value = v; $("tempVal").textContent = v + " °C"; $("cstT").textContent = fmtT(v); sendT(); });
+    lS.querySelectorAll("[data-d]").forEach(b => b.onclick = () => { const cur = +$("limRange").value, d = +b.dataset.d; setL(d > 0 ? Math.floor(cur/5)*5 + 5 : Math.ceil(cur/5)*5 - 5); });
+    lS.querySelectorAll("[data-p]").forEach(b => b.onclick = () => setL(+b.dataset.p));
+
+    /* ---------- notas num ⓘ ---------- */
+    const notes = [...V.querySelectorAll("p.small.muted")].filter(p => /segundo toque|acordam o carro/.test(p.textContent));
+    notes.forEach(p => p.classList.add("carNoteHid"));
+    const hdr = V.querySelector(".row"), ib = document.createElement("button"); ib.className = "btn carInfo"; ib.type = "button"; ib.textContent = "ⓘ"; ib.title = "Como funcionam os comandos"; ib.setAttribute("aria-label", "Como funcionam os comandos");
+    (hdr.querySelector("#carAmb") || hdr.lastChild).before(ib);
+    const pop = document.createElement("div"); pop.className = "panel carInfoPop"; pop.hidden = true;
+    pop.innerHTML = "<b>Como funcionam os comandos</b><ul><li>Os comandos acordam o carro se estiver a dormir, o que pode demorar até 30 segundos.</li><li>Para destrancar toca duas vezes (ou pede o PIN, se estiver definido).</li><li>A temperatura e o limite de carga aplicam-se sozinhos 1 segundo depois do último toque em − / +.</li><li>Em «Ações rápidas» toca em ✎ Escolher para decidir que botões aparecem.</li></ul>";
+    hdr.after(pop); ib.onclick = () => { pop.hidden = !pop.hidden; };
+
+    /* ---------- 6) barra de cima mais limpa ---------- */
+    const tf = $("teslaFs"); if(tf){ tf.textContent = "⛶"; tf.classList.add("tfIco"); tf.setAttribute("aria-label", "Ecrã inteiro no Tesla"); }
+    const netPaint = () => { const c = $("chipNet"); if(c) c.classList.toggle("ckQuiet", navigator.onLine); };
+    addEventListener("online", netPaint); addEventListener("offline", netPaint); netPaint();
+
+    /* ---------- tudo atualiza com o estado do carro ---------- */
+    const _rc = renderCar;
+    renderCar = function(){ const r = _rc.apply(this, arguments); try{ paintActs(); paintTop(); paintSteps(); }catch(e){ console.log("carro v729", e); } return r; };
+    const _lh = loadHealth;
+    loadHealth = async function(){ const r = await _lh.apply(this, arguments); try{ paintTop(); }catch(e){} return r; };
+    try{ if(car) renderCar(); }catch(e){}
+    setTimeout(() => { try{ if(typeof loadHealth === "function") loadHealth(); }catch(e){} }, 2500);
+  }catch(e){ console.log("página carro v729", e); }
+
+  /* ---------- 1) o Kiko num canto ---------- */
+  try{
+    const K = "avatar"; /* as definições do Kiko guardam-se em LS «avatar»; no primeiro arranque desta versão vai para o canto */
+    if(!LS.get("kikoCorner726", false)){ LS.set("kikoCorner726", true); LS.set("kikoCorner", true); }
+    const box = $("avBox"), say = $("avSay");
+    if(box){
+      const place = () => { const corner = !!LS.get("kikoCorner", true); box.classList.toggle("kCorner", corner); document.body.classList.toggle("kikoCorner", corner); };
+      place();
+      /* o balão desaparece sozinho mais depressa */
+      if(say) new MutationObserver(() => { if(say.classList.contains("on") && LS.get("kikoCorner", true)){ clearTimeout(say._kt); say._kt = setTimeout(() => say.classList.remove("on"), Math.min(7000, 2500 + say.textContent.length*45)); } }).observe(say, {attributes:true, attributeFilter:["class"], childList:true, characterData:true, subtree:true});
+      /* opção nas definições do Kiko */
+      const addOpt = () => { const w = $("avWalk"); if(!w || $("avCorner")) return;
+        const l = document.createElement("label"); l.className = "row small"; l.style.cssText = "gap:10px;margin:8px 0"; l.innerHTML = '<input type="checkbox" id="avCorner"> Ficar no canto (não tapa a página)';
+        w.closest("label").before(l); const c = $("avCorner"); c.checked = !!LS.get("kikoCorner", true);
+        c.onchange = () => { LS.set("kikoCorner", c.checked); place(); if(c.checked && w.checked){ w.checked = false; w.dispatchEvent(new Event("change")); } }; };
+      new MutationObserver(addOpt).observe(document.body, {childList:true, subtree:true}); addOpt();
+    }
+  }catch(e){ console.log("kiko canto", e); }
+})();
+</script>
 </body>
 </html>
