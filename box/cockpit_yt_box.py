@@ -14,7 +14,7 @@ Usa só a biblioteca padrão do Python. Configuração em /etc/cockpit-yt.conf:
 import base64, collections, hashlib, json, os, random, re, socket, ssl, struct, sys, threading, time
 import urllib.error, urllib.parse, urllib.request
 
-VERSION = "1.27"
+VERSION = "1.28"
 CONF = os.environ.get("COCKPIT_YT_CONF", "/etc/cockpit-yt.conf")
 ALPH = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 MAXH = 480
@@ -1160,6 +1160,25 @@ def cast_route(h, path, q):
 # O Cockpit no GitHub Pages é https e o browser bloqueia canais em http ("conteúdo misto"). Pela box, em
 # https://ramaro.ddns.net, o vídeo sai pela internet de casa (IP de casa, não de datacenter) e chega ao Tesla em https.
 import http.client as _hc
+# 1.28: servidores SHOUTcast antigos respondem "ICY 200 OK" em vez de "HTTP/1.0 200 OK" e o Python recusava-os
+# (as rádios não abriam com «Som pela box»). Troca-se a primeira linha da resposta antes de a ler.
+class _IcyFP:
+    def __init__(self, fp): self._fp, self._first = fp, True
+    def readline(self, *a):
+        ln = self._fp.readline(*a)
+        if self._first:
+            self._first = False
+            if ln[:4] == b"ICY ": ln = b"HTTP/1.0 " + ln[4:]
+        return ln
+    def __getattr__(self, n): return getattr(self._fp, n)
+if not getattr(_hc.HTTPResponse, "_icy_ok", False):
+    _hc_init = _hc.HTTPResponse.__init__
+    def _hc_init_icy(self, *a, **k):
+        _hc_init(self, *a, **k)
+        try: self.fp = _IcyFP(self.fp)
+        except Exception: pass
+    _hc.HTTPResponse.__init__ = _hc_init_icy
+    _hc.HTTPResponse._icy_ok = True
 UA_BROWSER = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
 UA_BY_NAME = {"IOS": UA_IOS, "ANDROID_VR": UA_VR}
 

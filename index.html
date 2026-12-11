@@ -3689,7 +3689,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v718";
+const APP_VERSION = "v719";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -8901,12 +8901,24 @@ function playRadio(st){
   /* v684: depois de o visualizador ligar a rádio ao Web Audio (para ler o som e os BPM), o elemento só toca som de servidores
      que autorizam a leitura (CORS); senão sai em silêncio — era o que acontecia ao mudar de posto. Solução: com o elemento já
      ligado, a rádio vai sempre pela box (que autoriza) com crossOrigin; sem box, troca-se o elemento por um novo, limpo. */
+  /* v719: rádios que a box não consegue abrir ficam marcadas e tocam direto (sem espectro), em vez de não tocarem */
+  const noBox = LS.get("rdNoBox", {}) || {}, skipBox = !!(st.id && noBox[st.id] && noBox[st.id] > Date.now() - 3*864e5) || !!st._direct;
+  let viaBox = false;
   if(a._amp || a._visAn){
     const bx = somBox();
-    if(bx){ if(!String(src).startsWith(bx)) src = pxVia(bx, cfg.pkey, st.url); a.crossOrigin = "anonymous"; }
+    if(bx && !skipBox){ if(!String(src).startsWith(bx)) src = pxVia(bx, cfg.pkey, st.url); a.crossOrigin = "anonymous"; viaBox = true; }
     else { const na = document.createElement("audio"); na.id = "radioAud"; na.hidden = true; a.replaceWith(na); a = na; }
-  }
-  const failed = () => { if(radioCur===st){ toast(`A ${st.name} não está a responder. Experimenta outra.`, true); radioStop(); } };
+  } else if(somBox() && String(src).startsWith(somBox())) viaBox = true;
+  if(skipBox && /^http:/i.test(st.url) && location.protocol === "https:"){ src = st._direct === 2 ? (cfg.proxy ? pxVia(cfg.proxy, cfg.pkey, st.url) : st.url) : "https://" + st.url.slice(7); }
+  const tok = st._tok = (st._tok || 0) + 1;
+  let wd = 0;
+  const failed = () => { if(st._tok !== tok) return; clearTimeout(wd); if(radioCur !== st) return;
+    try{ window.__dbgEv && window.__dbgEv(0, "rádio: falhou", {nome:st.name, viaBox, direto:st._direct || 0, url:String(st.url).slice(0, 120)}); }catch(e){}
+    if(viaBox && !st._direct){ if(st.id){ noBox[st.id] = Date.now(); LS.set("rdNoBox", noBox); } st._direct = 1; radioCur = null; toast(`A box não abriu a ${st.name}: a tocar direto.`); playRadio(st); return; }
+    if(st._direct === 1 && /^http:/i.test(st.url) && location.protocol === "https:"){ st._direct = 2; radioCur = null; playRadio(st); return; }
+    delete st._direct; toast(`A ${st.name} não está a responder. Experimenta outra.`, true); radioStop(); };
+  wd = setTimeout(() => { if(radioCur === st && (a.paused || a.readyState < 2)) failed(); }, viaBox ? 12000 : 15000);
+  a.addEventListener("playing", () => { clearTimeout(wd); delete st._direct; }, {once:true});
   if(st.hls && window.Hls && Hls.isSupported()){ radioHls = new Hls({maxBufferLength:20}); radioHls.loadSource(src); radioHls.attachMedia(a); radioHls.on(Hls.Events.ERROR, (e,d)=>{ if(d.fatal) failed(); }); }
   else {
     a._fb = 0; a.src = src; a.onerror = failed;   /* v297: a rádio abre sempre pela ligação direta (pelo proxy não dava som) */
