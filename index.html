@@ -3689,7 +3689,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v730";
+const APP_VERSION = "v731";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -26316,5 +26316,86 @@ body.kikoCorner main{padding-bottom:110px}
 .ctNote.ask{color:#ffb35c}
 .carTop::after{content:"Toca no carro: portas, malas ou porta de carga";font-size:11px;color:var(--muted);text-align:center}
 </style>
+<style>
+/* v731: teclado */
+body.kbNav :focus-visible,body.kbNav :focus{outline:3px solid var(--accent)!important;outline-offset:3px!important;box-shadow:0 0 0 6px color-mix(in srgb,var(--accent) 25%,transparent)!important;border-radius:12px}
+body.kbNav input:focus,body.kbNav select:focus,body.kbNav textarea:focus{border-radius:inherit}
+#carTop .hit:focus{outline:none!important;box-shadow:none!important;fill:color-mix(in srgb,var(--accent) 30%,transparent);stroke:var(--accent);stroke-width:2.5}
+#kbHelp{position:fixed;inset:0;z-index:9500;background:#000a;display:grid;place-items:center;padding:20px}
+#kbHelp .kh{background:var(--panel,#121a2a);border:1px solid var(--line);border-radius:18px;padding:20px 24px;max-width:560px;color:var(--fg);box-shadow:0 20px 60px #000c}
+#kbHelp ul{margin:12px 0 0;padding-left:18px;display:flex;flex-direction:column;gap:8px;line-height:1.5}
+#kbHelp kbd{display:inline-block;min-width:24px;padding:2px 7px;margin:0 2px;border-radius:6px;border:1px solid var(--line);border-bottom-width:2px;background:var(--panel-2);font:700 13px system-ui;text-align:center}
+</style>
+<script>
+/* v731: usar o Cockpit com o teclado no browser do computador:
+   · Tab / Shift+Tab e as setas (← ↑ → ↓) passam de botão em botão pela posição no ecrã; Enter ou Espaço carregam;
+   · Alt+1…9 abre as secções da barra lateral pela ordem; «/» vai para a pesquisa da página; Esc fecha janelas;
+   · «?» mostra esta ajuda. O desenho do carro (portas, malas, porta de carga) também se usa com o teclado. */
+(function(){
+  try{
+    const SEL = 'button:not([disabled]),a[href],input:not([type=hidden]):not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
+    const vis = el => { if(el.closest("[hidden]")) return false; const r = el.getBoundingClientRect(); if(r.width < 2 || r.height < 2) return false; const cs = getComputedStyle(el); return cs.visibility !== "hidden" && cs.display !== "none" && +cs.opacity > 0.05; };
+    const typing = el => el && (/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) && !/^(button|checkbox|radio|submit|reset|color|file)$/i.test(el.type || "") || el.isContentEditable);
+    const ownKeys = () => { const v = typeof currentView === "string" ? currentView : "";
+      if(v === "tv" || v === "atv") return true;
+      if(v === "games" && $("gmStage") && !$("gmStage").hidden) return true;
+      if($("saver") && !$("saver").hidden) return true; return false; };
+    /* o desenho do carro com teclado */
+    const fixCar = () => document.querySelectorAll("#carTop .hit:not([tabindex])").forEach(h => { h.setAttribute("tabindex", "0"); h.setAttribute("role", "button");
+      const k = h.dataset.k, d = h.dataset.d; h.setAttribute("aria-label", k === "door" ? ({df:"Porta do condutor", dr:"Porta de trás esquerda", pf:"Porta do passageiro", pr:"Porta de trás direita"}[d] || "Porta") + ": trancar ou destrancar" : k === "lock" ? "Trancar ou destrancar" : k === "frunk" ? "Abrir a mala da frente" : k === "trunk" ? "Abrir ou fechar a mala" : "Porta de carga"); });
+    fixCar(); new MutationObserver(fixCar).observe(document.body, {childList:true, subtree:true});
+    /* Enter / Espaço em elementos que não são botões mas reagem ao toque */
+    document.addEventListener("keydown", e => {
+      if(e.key !== "Enter" && e.key !== " ") return; const el = document.activeElement; if(!el || el === document.body) return;
+      if(/^(BUTTON|A|INPUT|SELECT|TEXTAREA|SUMMARY)$/.test(el.tagName) || el.isContentEditable) return;
+      if(!(el.hasAttribute("tabindex") || el.getAttribute("role") === "button")) return;
+      e.preventDefault(); el.dispatchEvent(new MouseEvent("click", {bubbles:true, cancelable:true}));
+    });
+    /* setas: vai para o elemento mais próximo nessa direção */
+    function moveFocus(dir){
+      const all = [...document.querySelectorAll(SEL)].filter(vis);
+      const dlg = document.querySelector("dialog[open]"); const pool = dlg ? all.filter(x => dlg.contains(x)) : all;
+      let cur = document.activeElement; if(!cur || cur === document.body || !pool.includes(cur)){ const m = pool.find(x => x.closest("main")) || pool[0]; if(m){ m.focus(); m.scrollIntoView({block:"nearest"}); } return; }
+      const a = cur.getBoundingClientRect(), ax = a.left + a.width/2, ay = a.top + a.height/2;
+      let best = null, bs = Infinity;
+      for(const el of pool){ if(el === cur || el.contains(cur) || cur.contains(el)) continue; const b = el.getBoundingClientRect(), bx = b.left + b.width/2, by = b.top + b.height/2;
+        let main, side;
+        if(dir === "r"){ if(b.left < a.right - 6 && bx <= ax + 4) continue; main = Math.max(0, b.left - a.right); side = Math.abs(by - ay); if(b.bottom < a.top || b.top > a.bottom) side += 40; }
+        else if(dir === "l"){ if(b.right > a.left + 6 && bx >= ax - 4) continue; main = Math.max(0, a.left - b.right); side = Math.abs(by - ay); if(b.bottom < a.top || b.top > a.bottom) side += 40; }
+        else if(dir === "d"){ if(b.top < a.bottom - 6 && by <= ay + 4) continue; main = Math.max(0, b.top - a.bottom); side = Math.abs(bx - ax); if(b.right < a.left || b.left > a.right) side += 40; }
+        else { if(b.bottom > a.top + 6 && by >= ay - 4) continue; main = Math.max(0, a.top - b.bottom); side = Math.abs(bx - ax); if(b.right < a.left || b.left > a.right) side += 40; }
+        const sc = main + side*2.2; if(sc < bs){ bs = sc; best = el; } }
+      if(best){ best.focus({preventScroll:true}); best.scrollIntoView({block:"nearest", inline:"nearest"}); }
+    }
+    const searchOf = () => { const v = document.querySelector("section.view:not([hidden])"); return v && [...v.querySelectorAll('input[type=search],input[type=text],input:not([type])')].find(i => vis(i) && /procur|pesquis|search|rádio|canal|filme|música/i.test((i.placeholder || "") + (i.getAttribute("aria-label") || ""))); };
+    let help = null;
+    const showHelp = () => { if(help){ help.remove(); help = null; return; }
+      help = document.createElement("div"); help.id = "kbHelp"; help.innerHTML = '<div class="kh"><b>⌨ Teclado</b><ul>' +
+        '<li><kbd>Tab</kbd> / <kbd>Shift</kbd>+<kbd>Tab</kbd> ou as <kbd>←</kbd><kbd>↑</kbd><kbd>→</kbd><kbd>↓</kbd> — passar de botão em botão</li>' +
+        '<li><kbd>Enter</kbd> ou <kbd>Espaço</kbd> — carregar no botão escolhido</li>' +
+        '<li><kbd>Alt</kbd>+<kbd>1</kbd>…<kbd>9</kbd> — abrir as secções da barra lateral (Carro, Dashboard, Mapa…)</li>' +
+        '<li><kbd>/</kbd> — ir para a caixa de pesquisa da página</li>' +
+        '<li><kbd>Esc</kbd> — fechar janelas e esta ajuda; sair da caixa de texto</li>' +
+        '<li><kbd>?</kbd> — mostrar ou esconder esta ajuda</li></ul><p class="small muted" style="margin:8px 0 0">Na TV e nos jogos as setas continuam a fazer o que já faziam (mudar de canal, jogar).</p></div>';
+      document.body.appendChild(help); help.onclick = () => { help.remove(); help = null; }; };
+    document.addEventListener("keydown", e => {
+      if(e.defaultPrevented || e.ctrlKey || e.metaKey) return;
+      const el = document.activeElement;
+      if(e.altKey && /^[1-9]$/.test(e.key)){ const navs = [...document.querySelectorAll(".rail .nav[data-view]")].filter(vis); const n = navs[+e.key - 1]; if(n){ e.preventDefault(); n.click(); setTimeout(() => n.focus({preventScroll:true}), 50); } return; }
+      if(e.altKey) return;
+      if(typing(el)){ if(e.key === "Escape"){ el.blur(); } return; }
+      if(e.key === "?" ){ e.preventDefault(); showHelp(); return; }
+      if(e.key === "Escape" && help){ help.remove(); help = null; return; }
+      if(e.key === "/"){ const i = searchOf(); if(i){ e.preventDefault(); i.focus(); i.select && i.select(); } return; }
+      if(ownKeys()) return;
+      if(el && (el.type === "range" || el.tagName === "SELECT")) return;   /* nas barras deslizantes as setas mudam o valor */
+      const d = {ArrowRight:"r", ArrowLeft:"l", ArrowDown:"d", ArrowUp:"u"}[e.key];
+      if(d){ e.preventDefault(); document.body.classList.add("kbNav"); moveFocus(d); }
+    });
+    document.addEventListener("keydown", e => { if(e.key === "Tab") document.body.classList.add("kbNav"); });
+    document.addEventListener("pointerdown", () => document.body.classList.remove("kbNav"));
+  }catch(e){ console.log("teclado", e); }
+})();
+</script>
 </body>
 </html>
