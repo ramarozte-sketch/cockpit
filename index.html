@@ -3689,7 +3689,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v734";
+const APP_VERSION = "v735";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -26635,8 +26635,26 @@ body.layout-tesla .rail .nav[aria-current="page"] svg{color:var(--accent)}
       if(W.dur) r.duration = W.dur; return r; };
     /* depois de cada cálculo do Cockpit, pede as rotas ao Waze */
     const _np = nvPlan;
-    nvPlan = async function(dest, reroute){ const ok = await _np.apply(this, arguments); if(ok && !W.via){ if(!reroute){ W.key = ""; W.sel = -1; } setTimeout(() => load(true), 300); } return ok; };
-    const b = $("nvWazeLive"); if(b){ b.textContent = "🚦 Rotas do Waze"; b.onclick = () => { W.key = ""; load(false); }; }
+    /* v735: o Waze fechou o serviço de rotas que o Cockpit usava (410) e o novo só responde ao próprio site (403). Em vez da lista,
+       o mapa do Waze (com o trânsito ao vivo e o percurso até ao destino) abre por cima do mapa do Cockpit, dentro do próprio Cockpit. */
+    nvPlan = async function(dest, reroute){ const ok = await _np.apply(this, arguments); if(ok && !W.via && !reroute){ box.hidden = false;
+        box.innerHTML = '<button type="button" class="nvWzOpen">🚦 Ver este percurso no Waze (trânsito ao vivo)</button>'; box.querySelector("button").onclick = wzFrame; } return ok; };
+    function wzFrame(){
+      const host = document.querySelector(".navmapbox") || ($("nvMap") && $("nvMap").parentElement); if(!host) return;
+      let fr = $("wzFrame");
+      if(fr){ fr.remove(); $("wzFrameX") && $("wzFrameX").remove(); return; }
+      const to = nv.dest, from = nv.pos || (typeof carPos === "function" ? carPos() : null);
+      const c = to && from && isFinite(from.lat) ? {lat:(to.lat + from.lat)/2, lon:(to.lon + from.lon)/2} : (to || from || {lat:38.72, lon:-9.14});
+      const km = to && from && isFinite(from.lat) ? hav([from.lat, from.lon], [to.lat, to.lon]) / 1000 : 5, z = km > 150 ? 8 : km > 60 ? 9 : km > 25 ? 10 : km > 10 ? 11 : km > 4 ? 12 : 13;
+      let u = `https://embed.waze.com/pt-PT/iframe?zoom=${z}&lat=${c.lat.toFixed(5)}&lon=${c.lon.toFixed(5)}`;
+      if(to) u += `&to=ll.${to.lat.toFixed(6)}%2C${to.lon.toFixed(6)}` + (from && isFinite(from.lat) ? `&from=ll.${from.lat.toFixed(6)}%2C${from.lon.toFixed(6)}` : "");
+      fr = document.createElement("iframe"); fr.id = "wzFrame"; fr.src = u; fr.allow = "geolocation"; fr.referrerPolicy = "no-referrer-when-downgrade";
+      const x = document.createElement("button"); x.id = "wzFrameX"; x.type = "button"; x.className = "btn"; x.textContent = "✕ Voltar ao mapa do Cockpit"; x.onclick = wzFrame;
+      host.style.position = host.style.position || "relative"; host.appendChild(fr); host.appendChild(x);
+      try{ LZ.log("waze: mapa no Cockpit", {z}); }catch(e){}
+    }
+    window.__wzFrame = wzFrame;
+    const b = $("nvWazeLive"); if(b){ b.textContent = "🚦 Ver no Waze (no Cockpit)"; b.onclick = wzFrame; }
     /* «Trânsito Waze» = trânsito do Waze no próprio mapa (liga/desliga) */
     const tb = $("nvTraffic");
     if(tb){ const paint = () => { const on = cfg.trafficOn !== false; tb.textContent = on ? "🚦 Trânsito: ligado" : "🚦 Trânsito: desligado"; tb.classList.toggle("on", on); };
@@ -26647,5 +26665,11 @@ body.layout-tesla .rail .nav[aria-current="page"] svg{color:var(--accent)}
   }catch(e){ console.log("rota waze", e); }
 })();
 </script>
+<style>
+/* v735: Waze dentro do Cockpit */
+#wzFrame{position:absolute;inset:0;width:100%;height:100%;border:0;border-radius:inherit;z-index:800;background:#0b1220}
+#wzFrameX{position:absolute;left:12px;top:12px;z-index:801;box-shadow:0 6px 18px #0009}
+.nvWzOpen{width:100%;padding:12px 14px;border-radius:14px;border:1px solid #33ccff66;background:linear-gradient(135deg,#33ccff22,var(--panel-2));color:var(--fg);font:700 15px system-ui;cursor:pointer;text-align:left}
+</style>
 </body>
 </html>
