@@ -3689,7 +3689,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v741";
+const APP_VERSION = "v742";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -27009,6 +27009,40 @@ body.layout-tesla .view.navview{height:calc(100vh - 160px)}
       paint(); }
     setInterval(() => { try{ if(nvMap && (cfg.nvMapSrc || "osm") !== "osm") apply(); }catch(e){} }, 5000);
   }catch(e){ console.log("v741", e); }
+})();
+</script>
+<style>
+/* v742: Media › Visual — Avatares e Efeitos visuais num campo cada (◀ lista ▶) em vez de dezenas de botões */
+#visPanel .visGrp.vPk > .visSty{display:none !important}
+#visPanel .vPick{display:flex;align-items:center;gap:8px;margin:4px 0 10px;max-width:560px}
+#visPanel .vPick button{min-width:52px;min-height:52px;border-radius:12px;border:1px solid var(--line,#ffffff22);background:#ffffff10;color:inherit;font:700 22px/1 system-ui,sans-serif;cursor:pointer}
+#visPanel .vPick select{flex:1;min-width:0;min-height:52px;border-radius:12px;border:1px solid var(--line,#ffffff22);background:#ffffff10;color:inherit;font:600 17px system-ui,sans-serif;padding:0 12px}
+#visPanel .vPick select option{background:#1a1f27;color:#fff}
+#visPanel .vPick.on select{border-color:var(--accent,#7cc4ff);box-shadow:0 0 0 1px var(--accent,#7cc4ff) inset}
+#visPanel .visGl{display:block;font-weight:700;opacity:.85}
+</style>
+<script>/* v742: Media › Visual com dois campos: Avatares e Efeitos visuais, cada um com setas ◀ ▶ e lista */
+(function(){
+  const build = () => { const P = document.getElementById("visPanel"); if(!P) return false;
+    P.querySelectorAll(".visGrp").forEach(grp => { const row = grp.querySelector(".visSty"); if(!row || grp.classList.contains("vPk")) return;
+      grp.classList.add("vPk");
+      const pk = document.createElement("div"); pk.className = "vPick";
+      pk.innerHTML = '<button type="button" class="vPrev" aria-label="Anterior">◀</button><select aria-label="' + (row.getAttribute("aria-label") || "Escolher") + '"></select><button type="button" class="vNext" aria-label="Seguinte">▶</button>';
+      row.before(pk);
+      const sel = pk.querySelector("select"), btns = () => [...row.querySelectorAll("button[data-s]")];
+      const sync = () => { const bs = btns(), cur = bs.findIndex(b => b.getAttribute("aria-pressed") === "true");
+        const sig = bs.map(b => b.dataset.s).join("|");
+        if(sel._sig !== sig){ sel._sig = sig; sel.innerHTML = '<option value="" disabled>— escolher —</option>' + bs.map(b => '<option value="' + b.dataset.s + '">' + b.textContent.trim() + '</option>').join(""); }
+        sel.value = cur >= 0 ? bs[cur].dataset.s : ""; pk.classList.toggle("on", cur >= 0); };
+      const pick = v => { const b = btns().find(x => x.dataset.s === v); if(b) b.click(); setTimeout(sync, 30); };
+      sel.onchange = () => pick(sel.value);
+      const step = d => { const bs = btns(); if(!bs.length) return; let i = bs.findIndex(b => b.getAttribute("aria-pressed") === "true");
+        i = i < 0 ? (d > 0 ? 0 : bs.length - 1) : (i + d + bs.length) % bs.length; pick(bs[i].dataset.s); };
+      pk.querySelector(".vPrev").onclick = () => step(-1); pk.querySelector(".vNext").onclick = () => step(1);
+      new MutationObserver(sync).observe(row, {subtree:true, childList:true, attributes:true, attributeFilter:["aria-pressed"]});
+      sync(); });
+    return true; };
+  let n = 0; const t = setInterval(() => { if(build() || ++n > 40) clearInterval(t); }, 500);
 })();
 </script>
 </body>
