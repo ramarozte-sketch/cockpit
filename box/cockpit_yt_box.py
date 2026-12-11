@@ -14,7 +14,7 @@ Usa só a biblioteca padrão do Python. Configuração em /etc/cockpit-yt.conf:
 import base64, collections, hashlib, json, os, random, re, socket, ssl, struct, sys, threading, time
 import urllib.error, urllib.parse, urllib.request
 
-VERSION = "1.29"
+VERSION = "1.30"
 CONF = os.environ.get("COCKPIT_YT_CONF", "/etc/cockpit-yt.conf")
 ALPH = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 MAXH = 480
@@ -199,10 +199,12 @@ def codecs(f):
 SESS = {}
 def put(s):
     sid = "".join(random.choice("abcdefghijklmnopqrstuvwxyz0123456789") for _ in range(12))
-    SESS[sid] = s
-    if len(SESS) > 30:
-        for k in sorted(SESS, key=lambda k: SESS[k].get("t", 0))[:len(SESS) - 30]: SESS.pop(k, None)
+    # 1.30: a hora entra antes de arrumar as sessões antigas; antes, com 30 sessões guardadas, a nova (sem hora) era
+    # a primeira a sair e todos os vídeos seguintes davam logo «Sessão expirada» (HTTP 410)
     s["t"] = time.time()
+    SESS[sid] = s
+    if len(SESS) > 60:
+        for k in sorted(SESS, key=lambda k: SESS[k].get("t", 0))[:len(SESS) - 60]: SESS.pop(k, None)
     return sid
 
 def dash(j, vid, tp, maxh, aud_id, cli):
