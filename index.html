@@ -3689,7 +3689,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v722";
+const APP_VERSION = "v723";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -9325,8 +9325,8 @@ function gHorizon(el){
 }
 /* Velocímetro do dashboard: usa os mesmos mostradores da app Motor (Moderno, Clássico, Retro, Néon, Desportivo) em modo km/h.
    O estilo muda com as setas ou deslizando; a escolha fica guardada (cfg.dashGauge). */
-const DG_ORDER = ["supercar", "toro", "modern", "classic", "retro", "neon", "sport", "futuro"];
-const DG_NAMES = {supercar:"Supercarro", toro:"Toro (estilo Lamborghini)", modern:"Moderno", classic:"Clássico", retro:"Retro", neon:"Néon", sport:"Desportivo", futuro:"Horizontal futurista"};
+const DG_ORDER = ["supercar", "toro", "rosso", "kaiju", "modern", "classic", "retro", "neon", "sport", "futuro"];
+const DG_NAMES = {supercar:"Supercarro", toro:"Toro (estilo Lamborghini)", rosso:"Rosso (estilo Ferrari)", kaiju:"Kaiju (estilo Nissan GT-R)", modern:"Moderno", classic:"Clássico", retro:"Retro", neon:"Néon", sport:"Desportivo", futuro:"Horizontal futurista"};
 /* v714: mostrador «Toro», desenhado à medida ao estilo dos painéis digitais dos superdesportivos italianos de motor central:
    moldura hexagonal angulosa, arco de segmentos trapezoidais em amarelo que passam a vermelho na zona alta, mudança enorme
    num hexágono ao centro, valor digital numa caixa trapezoidal, linhas em «Y» e modo de condução. Sem logótipos nem marcas. */
@@ -9367,6 +9367,96 @@ function gToro(el, o){
   if(!o.min && o.min !== 0) GAUGE.fn = fn; return fn;
 }
 
+/* v723: mostrador «Rosso», à medida ao estilo dos conta-rotações dos GT italianos de Maranello: mostrador amarelo com números
+   pretos em itálico, zona vermelha, ponteiro vermelho, luzes de mudança no topo (verde, vermelho, azul), velocidade digital
+   e mudança. Sem logótipos nem marcas. */
+function gRosso(el, o){
+  o = o || {}; const lo = o.min ?? GAUGE.min, hi = o.max ?? GAUGE.max, red = o.red ?? GAUGE.red, step = o.step ?? GAUGE.step, unit = o.unit || "KM/H", lblDiv = o.lblDiv || 1;
+  const A0 = 150, SW = 240, cx = 150, cy = 156, R = 116, uid = "r" + Math.random().toString(36).slice(2, 7);
+  const pt = (f, r) => { const a = (A0 + SW*f)*Math.PI/180; return [cx + r*Math.cos(a), cy + r*Math.sin(a)]; };
+  const arc = (f0, f1, r) => { const [x0, y0] = pt(f0, r), [x1, y1] = pt(f1, r); return `M${x0.toFixed(1)} ${y0.toFixed(1)} A${r} ${r} 0 ${(f1 - f0)*SW > 180 ? 1 : 0} 1 ${x1.toFixed(1)} ${y1.toFixed(1)}`; };
+  const fr = v => Math.max(0, Math.min(1, (v - lo)/(hi - lo))), fRed = fr(red);
+  let t = "";
+  const sub = step >= 1000 ? 4 : 4;
+  for(let k = 0; k <= Math.round((hi - lo)/step*sub); k++){ const v = lo + k*step/sub, f = fr(v), maj = k % sub === 0, half = k % (sub/2) === 0;
+    const [a, b] = pt(f, R - 2), [c, d] = pt(f, maj ? R - 20 : half ? R - 13 : R - 9);
+    t += `<line x1="${a.toFixed(1)}" y1="${b.toFixed(1)}" x2="${c.toFixed(1)}" y2="${d.toFixed(1)}" stroke="#111" stroke-width="${maj ? 3.4 : half ? 2 : 1.2}"/>`;
+    if(maj){ const [lx, ly] = pt(f, R - 38); t += `<text x="${lx.toFixed(1)}" y="${(ly + 8).toFixed(1)}" text-anchor="middle" font-size="${hi/lblDiv > 15 ? 17 : 23}" font-weight="800" font-style="italic" style="fill:${v >= red ? "#c8102e" : "#111"};font-family:'Arial Narrow',Arial,system-ui,sans-serif">${Math.round(v/lblDiv)}</text>`; } }
+  let leds = ""; const NL = 15;
+  for(let i = 0; i < NL; i++){ const x = 150 - (NL - 1)*8 + i*16, c = i < 5 ? "#2bdc4a" : i < 10 ? "#ff2a2a" : "#2f7bff";
+    leds += `<circle class="led" data-i="${i}" cx="${x}" cy="15" r="5.2" fill="${c}" opacity=".14"/>`; }
+  el.innerHTML = `<svg viewBox="0 0 300 300" aria-hidden="true"><defs>
+      <radialGradient id="${uid}y" cx=".5" cy=".42" r=".62"><stop offset="0" stop-color="#ffe45c"/><stop offset=".7" stop-color="#f6c900"/><stop offset="1" stop-color="#d9a800"/></radialGradient>
+      <linearGradient id="${uid}m" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#d9dde3"/><stop offset=".45" stop-color="#5d6168"/><stop offset=".55" stop-color="#2a2c31"/><stop offset="1" stop-color="#b9bdc4"/></linearGradient>
+      <filter id="${uid}gl" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="3" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+      <filter id="${uid}sh"><feDropShadow dx="0" dy="2" stdDeviation="2" flood-opacity=".55"/></filter></defs>
+    <rect x="30" y="4" width="240" height="22" rx="11" fill="#0b0b0d" stroke="#ffffff1a"/>${leds}
+    <circle cx="${cx}" cy="${cy}" r="${R + 22}" fill="#0a0a0b"/>
+    <circle cx="${cx}" cy="${cy}" r="${R + 16}" fill="none" stroke="url(#${uid}m)" stroke-width="7"/>
+    <circle cx="${cx}" cy="${cy}" r="${R + 10}" fill="url(#${uid}y)"/>
+    <path d="${arc(fRed, 1, R - 6)}" fill="none" stroke="#c8102e" stroke-width="10"/>
+    ${t}
+    <text x="${cx}" y="${cy - 30}" text-anchor="middle" font-size="9" font-weight="800" letter-spacing="2" style="fill:#111;font-family:system-ui,sans-serif">${unit === "RPM" ? "×1000 RPM" : unit}</text>
+    <rect x="${cx - 40}" y="${cy + 36}" width="80" height="32" rx="6" fill="#111" stroke="#00000066"/>
+    <text class="vv" x="${cx}" y="${cy + 61}" text-anchor="middle" font-size="26" font-weight="800" style="fill:#fff;font-family:'Arial Narrow',system-ui,sans-serif;font-variant-numeric:tabular-nums">0</text>
+    <text x="${cx}" y="${cy + 80}" text-anchor="middle" font-size="9" font-weight="700" letter-spacing="2" style="fill:#3a2f00;font-family:system-ui,sans-serif">${unit === "RPM" ? "KM/H" : ""}</text>
+    <circle cx="${cx + 42}" cy="${cy + 12}" r="16" fill="#111"/><text class="gg" x="${cx + 42}" y="${cy + 20.5}" text-anchor="middle" font-size="23" font-weight="800" style="fill:#fff;font-family:'Arial Narrow',system-ui,sans-serif">P</text>
+    <g class="nd" filter="url(#${uid}sh)"><path d="M${cx - 3} ${cy + 22} L${cx - 1.2} ${cy - R + 8} L${cx + 1.2} ${cy - R + 8} L${cx + 3} ${cy + 22} Z" fill="#d1001f"/></g>
+    <circle cx="${cx}" cy="${cy}" r="13" fill="#111" stroke="#444" stroke-width="2"/><circle cx="${cx}" cy="${cy}" r="4" fill="#d1001f"/></svg>`;
+  const nd = el.querySelector(".nd"), vv = el.querySelector(".vv"), gg = el.querySelector(".gg"), L = [...el.querySelectorAll(".led")];
+  const fn = (val, gear, shown) => { const f = fr(val);
+    nd.setAttribute("transform", `rotate(${(A0 + SW*f + 90).toFixed(2)} ${cx} ${cy})`);
+    vv.textContent = Math.round(shown ?? val); gg.textContent = gear || "";
+    /* luzes de mudança: acendem a partir de 60 % da escala até à zona vermelha; na zona vermelha piscam todas */
+    const s0 = Math.max(.35, fRed - .32), p = (f - s0)/(fRed - s0), n = Math.max(0, Math.min(NL, Math.round(p*NL))), blink = f >= fRed && Date.now() % 240 < 120;
+    L.forEach((c, i) => { const on = f >= fRed ? blink : i < n; c.setAttribute("opacity", on ? 1 : .14); c.setAttribute("filter", on ? `url(#${uid}gl)` : ""); }); };
+  if(!o.min && o.min !== 0) GAUGE.fn = fn; return fn;
+}
+/* v723: mostrador «Kaiju», à medida ao estilo do conta-rotações central dos GT japoneses de tração integral biturbo:
+   mostrador negro com anel exterior iluminado a vermelho-alaranjado, números brancos, zona vermelha, ponteiro laranja,
+   mudança digital grande ao centro e pequeno mostrador da pressão do turbo. Sem logótipos nem marcas. */
+function gKaiju(el, o){
+  o = o || {}; const lo = o.min ?? GAUGE.min, hi = o.max ?? GAUGE.max, red = o.red ?? GAUGE.red, step = o.step ?? GAUGE.step, unit = o.unit || "KM/H", lblDiv = o.lblDiv || 1;
+  const A0 = 135, SW = 270, cx = 150, cy = 150, R = 118, uid = "k" + Math.random().toString(36).slice(2, 7), OR = "#ff5a1f";
+  const pt = (f, r, c = [cx, cy], a0 = A0, sw = SW) => { const a = (a0 + sw*f)*Math.PI/180; return [c[0] + r*Math.cos(a), c[1] + r*Math.sin(a)]; };
+  const arc = (f0, f1, r, c = [cx, cy], a0 = A0, sw = SW) => { const [x0, y0] = pt(f0, r, c, a0, sw), [x1, y1] = pt(f1, r, c, a0, sw); return `M${x0.toFixed(1)} ${y0.toFixed(1)} A${r} ${r} 0 ${(f1 - f0)*sw > 180 ? 1 : 0} 1 ${x1.toFixed(1)} ${y1.toFixed(1)}`; };
+  const fr = v => Math.max(0, Math.min(1, (v - lo)/(hi - lo))), fRed = fr(red);
+  let t = "";
+  for(let k = 0; k <= Math.round((hi - lo)/step*5); k++){ const v = lo + k*step/5, f = fr(v), maj = k % 5 === 0;
+    const [a, b] = pt(f, R - 4), [c, d] = pt(f, maj ? R - 20 : R - 11);
+    t += `<line x1="${a.toFixed(1)}" y1="${b.toFixed(1)}" x2="${c.toFixed(1)}" y2="${d.toFixed(1)}" stroke="${v >= red ? "#ff2a2a" : "#f2f2f2"}" stroke-width="${maj ? 3 : 1.3}"/>`;
+    if(maj){ const [lx, ly] = pt(f, R - 36); t += `<text x="${lx.toFixed(1)}" y="${(ly + 7).toFixed(1)}" text-anchor="middle" font-size="${hi/lblDiv > 15 ? 15 : 21}" font-weight="600" style="fill:${v >= red ? "#ff3b3b" : "#ffffff"};font-family:'Eurostile','Bank Gothic',Rajdhani,'Arial Narrow',system-ui,sans-serif">${Math.round(v/lblDiv)}</text>`; } }
+  const BC = [cx, cy + 66], bA0 = 200, bSW = 140;
+  el.innerHTML = `<svg viewBox="0 0 300 300" aria-hidden="true"><defs>
+      <radialGradient id="${uid}bg" cx=".5" cy=".45" r=".6"><stop offset="0" stop-color="#1a1c22"/><stop offset=".75" stop-color="#0b0c0f"/><stop offset="1" stop-color="#040405"/></radialGradient>
+      <linearGradient id="${uid}rim" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#8d9198"/><stop offset=".5" stop-color="#25272c"/><stop offset="1" stop-color="#6d7178"/></linearGradient>
+      <filter id="${uid}gl" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="3.2" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>
+    <circle cx="${cx}" cy="${cy}" r="147" fill="#050506" stroke="url(#${uid}rim)" stroke-width="5"/>
+    <circle cx="${cx}" cy="${cy}" r="138" fill="url(#${uid}bg)"/>
+    <path d="${arc(0, 1, R + 10)}" fill="none" stroke="${OR}" stroke-opacity=".22" stroke-width="5"/>
+    <path class="glo" d="${arc(0, .001, R + 10)}" fill="none" stroke="${OR}" stroke-width="5" filter="url(#${uid}gl)"/>
+    <path d="${arc(fRed, 1, R - 2)}" fill="none" stroke="#ff1f1f" stroke-width="7"/>
+    ${t}
+    <text x="${cx}" y="${cy - 52}" text-anchor="middle" font-size="9.5" letter-spacing="3" style="fill:#9aa0aa;font-family:system-ui,sans-serif">${unit === "RPM" ? "x1000 r/min" : unit}</text>
+    <rect x="${cx - 30}" y="${cy - 40}" width="60" height="56" rx="8" fill="#000" stroke="${OR}" stroke-opacity=".5"/>
+    <text class="gg" x="${cx}" y="${cy + 6}" text-anchor="middle" font-size="44" font-weight="700" style="fill:${OR};font-family:'Eurostile',Rajdhani,'Arial Narrow',system-ui,sans-serif" filter="url(#${uid}gl)">P</text>
+    <text class="vv" x="${cx}" y="${cy + 40}" text-anchor="middle" font-size="20" font-weight="700" style="fill:#fff;font-family:'Eurostile',Rajdhani,system-ui,sans-serif;font-variant-numeric:tabular-nums">0</text>
+    <text x="${cx}" y="${cy + 52}" text-anchor="middle" font-size="7.5" letter-spacing="2" style="fill:#9aa0aa;font-family:system-ui,sans-serif">${unit === "RPM" ? "KM/H" : ""}</text>
+    <path d="${arc(0, 1, 34, BC, bA0, bSW)}" fill="none" stroke="#ffffff22" stroke-width="5"/>
+    <path class="bst" d="${arc(0, .001, 34, BC, bA0, bSW)}" fill="none" stroke="#4fc3ff" stroke-width="5" filter="url(#${uid}gl)"/>
+    <text x="${cx}" y="${cy + 98}" text-anchor="middle" font-size="7.5" letter-spacing="2" style="fill:#7fb8d8;font-family:system-ui,sans-serif">BOOST</text>
+    <g class="nd" filter="url(#${uid}gl)"><path d="M${cx - 2.6} ${cy - 30} L${cx - 1} ${cy - R + 6} L${cx + 1} ${cy - R + 6} L${cx + 2.6} ${cy - 30} Z" fill="${OR}"/></g></svg>`;
+  const nd = el.querySelector(".nd"), vv = el.querySelector(".vv"), gg = el.querySelector(".gg"), glo = el.querySelector(".glo"), bst = el.querySelector(".bst");
+  let boost = 0;
+  const fn = (val, gear, shown) => { const f = fr(val);
+    nd.setAttribute("transform", `rotate(${(A0 + SW*f + 90).toFixed(2)} ${cx} ${cy})`);
+    glo.setAttribute("d", arc(0, Math.max(.001, f), R + 10)); glo.setAttribute("stroke", f >= fRed ? "#ff1f1f" : OR);
+    /* pressão do turbo ilustrativa: sobe com a carga (rotação) e cai devagar */
+    const tgt = Math.max(0, Math.min(1, (f - .25)/.5)); boost += (tgt - boost)*(tgt > boost ? .25 : .08);
+    bst.setAttribute("d", arc(0, Math.max(.001, boost), 34, BC, bA0, bSW));
+    vv.textContent = Math.round(shown ?? val); gg.textContent = gear || ""; };
+  if(!o.min && o.min !== 0) GAUGE.fn = fn; return fn;
+}
 /* v687: mostrador «Supercarro» — anéis em camadas, arco de progresso em gradiente com brilho, zona vermelha, ponteiro fino
    com rasto, número digital grande e mudança. Usado também (com outra escala) para o conta-rotações. */
 function gSuper(el, o){
@@ -9409,6 +9499,8 @@ function tachBuild(){ const el = $("dashTach"); if(!el) return; const r = tachRa
   el.style.aspectRatio = st === "futuro" || st === "toro" ? "3 / 1" : "1 / 1";
   if(st === "supercar"){ TACH.range = null; TACH.fn = gSuper(el, r); return; }
   if(st === "toro"){ TACH.range = null; TACH.fn = gToro(el, r); return; }
+  if(st === "rosso"){ TACH.range = null; TACH.fn = gRosso(el, r); return; }
+  if(st === "kaiju"){ TACH.range = null; TACH.fn = gKaiju(el, r); return; }
   const saved = gSnap(); TACH.range = {min:0, max:Math.ceil((r.red + 300)/1000)*1000, red:r.red - 500, step:1000, ev:false, kmh:false, key:""};
   Object.assign(GAUGE, TACH.range);
   try{ el.innerHTML = ""; GAUGE.fn = null;
@@ -9477,7 +9569,7 @@ function dashGaugeBuild(){
   Object.assign(GAUGE, DG_RANGE, {key:""});
   try{
     box.innerHTML = "";
-    if(st === "futuro") gHorizon(box); else if(st === "supercar") gSuper(box); else if(st === "toro") gToro(box); else if(st === "neon") gNeon(box); else if(st === "sport") gSport(box); else gDial(box, GAUGE_DIALS[st]);
+    if(st === "futuro") gHorizon(box); else if(st === "supercar") gSuper(box); else if(st === "toro") gToro(box); else if(st === "rosso") gRosso(box); else if(st === "kaiju") gKaiju(box); else if(st === "neon") gNeon(box); else if(st === "sport") gSport(box); else gDial(box, GAUGE_DIALS[st]);
     DG.fn = GAUGE.fn;
   } finally { gRestore(saved); }
   DG.st = st;
