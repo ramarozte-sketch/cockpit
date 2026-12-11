@@ -3689,7 +3689,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v717";
+const APP_VERSION = "v718";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -8858,7 +8858,7 @@ async function rbGet(path){
 }
 let podCur = null; // episódio de podcast a tocar
 let radioList = [], radioFavs = LS.get("radioFavs", []), radioCur = null, radioHls = null, radioTab = "pop", radioLoaded = false;
-const rSlim = s => ({id:s.stationuuid, name:String(s.name||"").trim(), url:s.url_resolved || s.url, logo:/^https:/.test(s.favicon||"") ? s.favicon : "", tags:String(s.tags||"").split(",").filter(Boolean).slice(0,3).join(", "), hls:+s.hls===1 || /\.m3u8/i.test(s.url_resolved||s.url||"")});
+const rSlim = s => ({id:s.stationuuid, name:String(s.name||"").trim(), url:s.url_resolved || s.url, logo:/^https:/.test(s.favicon||"") ? s.favicon : "", fav0:/^http:/.test(s.favicon||"") ? s.favicon : "", home:String(s.homepage||""), tags:String(s.tags||"").split(",").filter(Boolean).slice(0,3).join(", "), hls:+s.hls===1 || /\.m3u8/i.test(s.url_resolved||s.url||"")});
 async function loadRadios(q=""){
   radioLoaded = true; radioTab = q ? "search" : "pop";
   document.querySelectorAll("[data-rt]").forEach(x=>x.setAttribute("aria-selected", x.dataset.rt === (q ? "none" : "pop")));
@@ -24140,7 +24140,7 @@ dialog::backdrop{background:#00000080;-webkit-backdrop-filter:blur(4px);backdrop
       else { const ra = document.getElementById("radioAud"), tr = document.getElementById("rnTrack"); t = (tr && !tr.hidden && tr.textContent) || radioCur.name; a = tr && !tr.hidden && tr.textContent ? radioCur.name + " · Rádio" : "Rádio"; img = radioCur.logo || radioCur.favicon || ""; playing = ra && !ra.paused; if(document.activeElement !== vol) vol.value = Math.round((ra ? ra.volume : 1) * 100); }
       const key = t + "|" + a + "|" + img;
       if(key !== lastKey){ lastKey = key; mini.querySelector(".tt b").textContent = t; mini.querySelector(".tt span").textContent = a;
-        const cv = mini.querySelector(".cv"); cv.innerHTML = ""; if(img){ const im = document.createElement("img"); im.alt = ""; im.src = img; im.onerror = () => { cv.textContent = k === "amp" ? "🎵" : "📻"; }; cv.appendChild(im); } else cv.textContent = k === "amp" ? "🎵" : "📻"; }
+        const cv = mini.querySelector(".cv"); cv.innerHTML = ""; if(k !== "amp" && window.rdLogo && radioCur){ cv.appendChild(rdLogo(radioCur)); } else if(img){ const im = document.createElement("img"); im.alt = ""; im.src = img; im.onerror = () => { cv.textContent = k === "amp" ? "🎵" : "📻"; }; cv.appendChild(im); } else cv.textContent = k === "amp" ? "🎵" : "📻"; }
       const pi = mini.querySelector(".pp i"); pi.className = "ic " + (playing ? "ic-pause" : "ic-play");
       try{ somBoxBtns(); }catch(e){}
     };
@@ -25679,7 +25679,7 @@ dialog[open],.epgdlg:not([hidden]),.trkdlg:not([hidden]){animation:ckIn .18s eas
       now.querySelector(".rnLive").textContent = playing ? "AO VIVO" : "PARADO"; };
     const setArt = st => { try{ $("radioPanel").style.setProperty("--rnLogo", st && st.logo ? `url("${String(st.logo).replace(/"/g, "%22")}")` : "none"); }catch(e){} };
     const showLast = () => { const l = LS.get("radioLast", null); if(!l || !l.name) return; nm.textContent = l.name; tr.hidden = true;
-      ai.innerHTML = ""; if(l.logo){ const im = document.createElement("img"); im.alt = ""; im.src = l.logo; im.onerror = () => { ai.textContent = "📻"; }; ai.appendChild(im); } else ai.textContent = "📻";
+      { const a0 = now.querySelector(".aico"); if(a0 && window.rdLogo){ const n = a0.cloneNode(false); n.appendChild(rdLogo(l)); a0.replaceWith(n); } }
       setArt(l); setState(false); now.hidden = false; };
     const _play = playRadio;
     playRadio = function(st){ const r = _play.apply(this, arguments); if(r){ setArt(st); setState(true); paintPre(); const cv = now.querySelector("canvas.svEq"); if(cv && cv.parentElement !== now) now.appendChild(cv); } return r; };
@@ -25690,6 +25690,71 @@ dialog[open],.epgdlg:not([hidden]),.trkdlg:not([hidden]){animation:ckIn .18s eas
     fav.addEventListener("click", () => setTimeout(paintPre, 0));
     paintPre(); if(!radioCur) showLast(); else { setArt(radioCur); setState(true); }
   }catch(e){ console.log("rádio v717", e); }
+})();
+</script>
+<style>
+/* v718: rádio sem repetições — o cartão grande substitui o mini-leitor e o título no separador Rádio */
+#v-media:has(#radioPanel.mOn) #mMini{display:none!important}
+#v-media.mtabs #radioPanel > .mhead h2{display:none}
+#v-media.mtabs #radioPanel > .mhead{margin-bottom:4px}
+#radioPanel .radionow canvas.svEq{height:30px!important;opacity:.75}
+#radioPanel .rlogo{flex:none;display:grid;place-items:center;overflow:hidden;background:#fff;border-radius:14px}
+#radioPanel .rlogo img{width:100%;height:100%;object-fit:contain;display:block}
+#radioPanel .rlogo.ini{background:linear-gradient(145deg,hsl(var(--h) 70% 52%),hsl(calc(var(--h) + 40) 70% 34%));color:#fff;font:800 20px/1 var(--f-display,system-ui);letter-spacing:-.02em}
+#radioPanel .radiogrid .rcard .rlogo{width:56px;height:56px;padding:4px;box-sizing:border-box}
+#radioPanel .radiogrid .rcard .rlogo.ini{padding:0}
+#radioPanel .rdPre button .rlogo{width:54px;height:54px;padding:4px;box-sizing:border-box}
+#radioPanel .rdPre button .rlogo.ini{padding:0;font-size:18px}
+#radioPanel .radionow .aico .rlogo{width:100%;height:100%;border-radius:0;padding:10px;box-sizing:border-box}
+#radioPanel .radionow .aico .rlogo.ini{padding:0;font-size:44px}
+#mMini .cv .rlogo{width:100%;height:100%;border-radius:10px}
+</style>
+<script>
+/* v718: logótipo para todas as rádios: favicon do diretório → favicon http pela box → ícone do site da rádio → iniciais coloridas */
+(function(){
+  try{
+    const CK = "rdLogoCache", cache = LS.get(CK, {}) || {};
+    const host = u => { try{ return new URL(u).hostname.replace(/^www\./, ""); }catch(e){ return ""; } };
+    const s2 = h => h ? "https://www.google.com/s2/favicons?sz=128&domain=" + encodeURIComponent(h) : "";
+    const srcs = st => { const out = [], c = cache[st.id];
+      if(c && c.l) out.push(c.l);
+      if(st.logo) out.push(st.logo);
+      if(st.fav0){ try{ out.push(px(st.fav0)); }catch(e){} out.push("https://" + st.fav0.replace(/^http:\/\//i, "")); }
+      const h = host(st.home || (c && c.h) || ""); if(h) out.push(s2(h));
+      return [...new Set(out.filter(Boolean))]; };
+    const ini = n => { const w = String(n || "?").replace(/^r[aá]dio\s+/i, "").replace(/[^\p{L}\p{N} ]/gu, " ").trim().split(/\s+/).filter(Boolean); return ((w[0] || "?")[0] + (w[1] ? w[1][0] : (w[0] || "")[1] || "")).toUpperCase(); };
+    const hue = n => { let h = 0; for(const ch of String(n || "")) h = (h*31 + ch.charCodeAt(0)) % 360; return h; };
+    const lookups = {};
+    /* sem nenhum logótipo conhecido: pergunta uma vez ao diretório pela página da rádio (fica guardado no carro) */
+    const enrich = (st, done) => { if(!st.id || lookups[st.id] || (cache[st.id] && cache[st.id].t > Date.now() - 7*864e5)) return; lookups[st.id] = 1;
+      rbGet("/json/stations/byuuid/" + st.id).then(j => { const x = j && j[0]; if(!x) return; const e = {t:Date.now(), h:x.homepage || ""};
+        if(/^https:/.test(x.favicon || "")) e.l = x.favicon; else if(/^http:/.test(x.favicon || "")) st.fav0 = x.favicon;
+        if(!st.home && x.homepage) st.home = x.homepage; cache[st.id] = e; try{ LS.set(CK, cache); }catch(er){} done && done(); }).catch(() => {}); };
+    window.rdLogo = function(st){
+      const box = document.createElement("span"); box.className = "rlogo";
+      const list = srcs(st || {}); let k = 0;
+      const fallback = () => { box.className = "rlogo ini"; box.style.setProperty("--h", hue(st && st.name)); box.textContent = ini(st && st.name); };
+      const next = () => { if(k >= list.length){ fallback(); if(st && st.id && !box._tried){ box._tried = 1; enrich(st, () => { const l2 = srcs(st); if(l2.length){ box.replaceWith(rdLogo(st)); } }); } return; }
+        const im = new Image(); im.alt = ""; im.decoding = "async"; im.referrerPolicy = "no-referrer"; const src = list[k++];
+        im.onload = () => { if(im.naturalWidth && im.naturalWidth < 24 && /google\.com\/s2/.test(src)) return next(); box.className = "rlogo"; box.textContent = ""; box.appendChild(im);
+          if(st && st.id && (!cache[st.id] || cache[st.id].l !== src) && !/^https?:\/\/[^/]*(ramaro|trycloudflare|workers\.dev)/.test(src)){ cache[st.id] = Object.assign(cache[st.id] || {t:Date.now()}, {l:src}); try{ LS.set(CK, cache); }catch(e){} } };
+        im.onerror = next; im.src = src; };
+      fallback(); next(); return box; };
+    const fixGrid = () => { const g = $("radioGrid"); if(!g) return; const list = renderRadios.lastShown || [];
+      g.querySelectorAll(".rcard[data-ri]").forEach(c => { const st = list[+c.dataset.ri]; if(!st) return; const old = c.querySelector("img, .ph"); if(old) old.replaceWith(rdLogo(st)); }); };
+    const _rr = renderRadios;
+    renderRadios = function(list, empty){
+      /* reproduz o corte da lista que a função original faz, para saber que rádio está em cada cartão */
+      let shown = list || []; if(!radioAll && shown.length > 24){ const cur = radioCur ? shown.findIndex(s => s.id === radioCur.id) : -1; const keep = shown.slice(0, 24); if(cur >= 24) keep.unshift(shown[cur]); shown = keep; }
+      renderRadios.lastShown = shown; const r = _rr.apply(this, arguments); renderRadios.last = list; fixGrid(); return r; };
+    const fixNow = st => { try{ const ai = $("radioNow").querySelector(".aico"); if(ai && st){ const n = ai.cloneNode(false); n.appendChild(rdLogo(st)); ai.replaceWith(n); } }catch(e){} };
+    const _pl = playRadio; playRadio = function(st){ const r = _pl.apply(this, arguments); if(r) fixNow(st); fixPre(); return r; };
+    const fixPre = () => { const f = (radioFavs || []).slice(0, 8); document.querySelectorAll("#rdPre [data-pi]").forEach(b => { const st = f[+b.dataset.pi], o = b.querySelector("img, .ph"); if(st && o) o.replaceWith(rdLogo(st)); }); };
+    const _uf = radioUpdFav; radioUpdFav = function(){ const r = _uf.apply(this, arguments); fixPre(); return r; };
+    const _st = radioStop; radioStop = function(){ const r = _st.apply(this, arguments); setTimeout(() => { fixPre(); if(!radioCur){ const l = LS.get("radioLast", null); if(l) fixNow(l); } }, 5); return r; };
+    /* mini-leitor (noutros separadores): mesmo logótipo */
+    fixGrid(); fixPre(); if(radioCur) fixNow(radioCur); else { const l = LS.get("radioLast", null); if(l) fixNow(l); }
+  }catch(e){ console.log("logótipos rádio", e); }
 })();
 </script>
 </body>
