@@ -3689,7 +3689,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v731";
+const APP_VERSION = "v732";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -26395,6 +26395,28 @@ body.kbNav input:focus,body.kbNav select:focus,body.kbNav textarea:focus{border-
     document.addEventListener("keydown", e => { if(e.key === "Tab") document.body.classList.add("kbNav"); });
     document.addEventListener("pointerdown", () => document.body.classList.remove("kbNav"));
   }catch(e){ console.log("teclado", e); }
+})();
+</script>
+<style>
+/* v732: carro na horizontal */
+#v-car .carSum{grid-template-columns:minmax(200px,.9fr) minmax(250px,320px) minmax(0,1.5fr)!important}
+@media (max-width:900px){#v-car .carSum{grid-template-columns:1fr!important}}
+.carTop svg{max-width:320px!important}
+</style>
+<script>
+/* v732: desenho do carro na horizontal (frente para a direita): ocupa menos altura no cartão de cima */
+(function(){
+  try{
+    const svg = document.querySelector("#carTop svg"); if(!svg || svg.dataset.h) return; svg.dataset.h = "1";
+    const NS = "http://www.w3.org/2000/svg", g = document.createElementNS(NS, "g");
+    g.setAttribute("transform", "translate(380 0) rotate(90)");
+    [...svg.childNodes].forEach(n => { if(n.nodeName !== "defs") g.appendChild(n); });
+    svg.appendChild(g); svg.setAttribute("viewBox", "0 0 380 220");
+    /* números dos pneus e cadeado direitos (não rodados) */
+    svg.querySelectorAll(".tp").forEach(t => { const right = +t.getAttribute("x") > 110; const x = right ? 212 : 18, y = +t.getAttribute("y");
+      t.setAttribute("x", x); t.setAttribute("text-anchor", "middle"); t.setAttribute("dominant-baseline", "middle"); t.setAttribute("transform", `rotate(-90 ${x} ${y})`); });
+    const lk = svg.querySelector(".lk"); if(lk) lk.setAttribute("transform", "translate(110 194) rotate(-90)");
+  }catch(e){ console.log("carro horizontal", e); }
 })();
 </script>
 </body>
