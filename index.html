@@ -3689,7 +3689,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v736";
+const APP_VERSION = "v737";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -26676,5 +26676,126 @@ body.layout-tesla .rail .nav[aria-current="page"] svg{color:var(--accent)}
 #wzFrameX{position:absolute;left:12px;top:12px;right:60px;z-index:801;display:flex;flex-wrap:wrap;gap:8px;align-items:center;pointer-events:none}#wzFrameX .btn{pointer-events:auto;box-shadow:0 6px 18px #0009}.wzNote{font-size:12px;color:#fff;background:#000a;padding:4px 10px;border-radius:999px}
 .nvWzOpen{width:100%;padding:12px 14px;border-radius:14px;border:1px solid #33ccff66;background:linear-gradient(135deg,#33ccff22,var(--panel-2));color:var(--fg);font:700 15px system-ui;cursor:pointer;text-align:left}
 </style>
+<style>
+/* v737: TomTom */
+.ttSet{padding:12px;border-radius:14px;border:1px dashed #33ccff66;background:#33ccff0f}
+</style>
+<script>/* v737: navegação com trânsito real (TomTom) dentro do Cockpit, em vez das rotas do Waze (que o Waze fechou):
+   · até 3 percursos com o trânsito de agora (tempo real, atraso, km), escolhidos no mapa ou na lista;
+   · indicações e voz do Cockpit, com o texto do TomTom em português;
+   · troços com trânsito pintados no percurso; camada de trânsito (verde / laranja / vermelho) e incidentes no mapa;
+   · durante a viagem, de 4 em 4 min, procura um caminho mais rápido e muda se poupar 3 min ou mais.
+   Precisa de uma chave grátis do TomTom (Definições › Trânsito, ou no próprio Mapa). */
+(function(){
+  try{
+    if(!$("nvRoute")) return;
+    const TT = window.__TT = {routes:[], sel:0, cache:false, layer:null, tiles:null, last:0, chk:0};
+    const key = () => (cfg.ttKey || "").trim();
+    const ttFetch = async u => {
+      for(const url of [u, (typeof HASPX === "function" && HASPX()) ? px(u) : null].filter(Boolean)){
+        try{ const c = new AbortController(), tm = setTimeout(() => c.abort(), 15000); const r = await fetch(url, {signal:c.signal}); clearTimeout(tm);
+          if(r.status === 403 || r.status === 401){ const e = new Error("A chave do TomTom não foi aceite."); e.code = r.status; throw e; }
+          if(r.status === 429){ const e = new Error("Chegaste ao limite diário grátis do TomTom."); e.code = 429; throw e; }
+          if(r.ok) return await r.json(); }catch(e){ if(e.code) throw e; } }
+      throw new Error("O TomTom não respondeu.");
+    };
+    const ARROW = {TURN_LEFT:"↰", TURN_RIGHT:"↱", BEAR_LEFT:"↖", BEAR_RIGHT:"↗", KEEP_LEFT:"↖", KEEP_RIGHT:"↗", SHARP_LEFT:"↲", SHARP_RIGHT:"↳", MAKE_UTURN:"↶", TRY_MAKE_UTURN:"↶", STRAIGHT:"↑", ARRIVE:"🏁", ARRIVE_LEFT:"🏁", ARRIVE_RIGHT:"🏁", WAYPOINT_REACHED:"📍", MOTORWAY_EXIT_LEFT:"↖", MOTORWAY_EXIT_RIGHT:"↗", TAKE_EXIT:"↗", ENTER_MOTORWAY:"↗", ENTER_FREEWAY:"↗", ENTER_HIGHWAY:"↗", TAKE_FERRY:"⛴"};
+    async function query(from, to){
+      const u = `https://api.tomtom.com/routing/1/calculateRoute/${from.lat.toFixed(6)},${from.lon.toFixed(6)}:${to.lat.toFixed(6)},${to.lon.toFixed(6)}/json?` + new URLSearchParams({key:key(), traffic:"true", travelMode:"car", routeType:"fastest", maxAlternatives:"2", instructionsType:"text", language:"pt-PT", routeRepresentation:"polyline", computeTravelTimeFor:"all", sectionType:"traffic"});
+      const j = await ttFetch(u); try{ LZ.log("tomtom: rotas", {n:(j.routes || []).length}); }catch(e){}
+      return (j.routes || []).map((r, i) => {
+        const pts = (r.legs || []).flatMap(l => l.points || []).map(p => [p.latitude, p.longitude]);
+        const ins = (r.guidance && r.guidance.instructions) || [];
+        const steps = ins.map((x, k) => { const nx = ins[k + 1]; const mv = String(x.maneuver || "");
+          const type = /^ARRIVE/.test(mv) ? "arrive" : mv === "DEPART" ? "depart" : /ROUNDABOUT/.test(mv) ? "roundabout" : "turn";
+          return {maneuver:{type, location:[x.point.longitude, x.point.latitude], exit:x.roundaboutExitNumber}, distance:nx ? Math.max(0, nx.routeOffsetInMeters - x.routeOffsetInMeters) : 0, name:x.street || "",
+            _tt:String(x.message || "").replace(/<[^>]+>/g, "").trim(), _arrow:/ROUNDABOUT/.test(mv) ? "⟳" : (ARROW[mv] || "↑")}; });
+        const s = r.summary || {};
+        const secs = (r.sections || []).filter(x => x.sectionType === "TRAFFIC").map(x => ({a:x.startPointIndex, b:x.endPointIndex, mag:x.magnitudeOfDelay || 0, delay:x.delayInSeconds || 0, cat:x.simpleCategory || ""}));
+        return {i, pts, steps, t:s.travelTimeInSeconds || 0, t0:s.noTrafficTravelTimeInSeconds || s.travelTimeInSeconds || 0, delay:s.trafficDelayInSeconds || 0, len:s.lengthInMeters || 0, secs};
+      }).filter(r => r.pts.length > 1);
+    }
+    /* o Cockpit passa a usar o TomTom para calcular (o resto da navegação fica igual) */
+    const _nr = nvRoute;
+    nvRoute = async function(from, to){
+      if(!key() || (window.__WZ && window.__WZ.via)) return _nr.apply(this, arguments);
+      try{
+        if(!TT.cache || !TT.routes.length){ TT.routes = await query(from, to); TT.sel = 0; TT.at = Date.now(); }
+        TT.cache = false;
+        const r = TT.routes[TT.sel] || TT.routes[0]; if(!r) throw new Error("sem percurso");
+        return {geometry:{coordinates:r.pts.map(p => [p[1], p[0]])}, legs:[{steps:r.steps}], duration:r.t, _tt:r};
+      }catch(e){ if(e.code) toast(e.message + " A usar o cálculo sem trânsito.", true); return _nr.apply(this, arguments); }
+    };
+    const _tx = nvText; nvText = function(st){ return st && st._tt ? st._tt : _tx.apply(this, arguments); };
+    const _ar = nvArrow; nvArrow = function(st){ return st && st._arrow ? st._arrow : _ar.apply(this, arguments); };
+
+    const mins = s => Math.max(1, Math.round(s / 60));
+    const fmtT = s => { const m = mins(s); return m >= 60 ? Math.floor(m / 60) + " h " + String(m % 60).padStart(2, "0") : m + " min"; };
+    const COLS = ["#33ccff", "#9aa7bd", "#c8a6ff"];
+    const box = $("nvWz");
+    function draw(){
+      if(typeof nvMap === "undefined" || !nvMap || !window.L) return; const L = window.L;
+      if(!TT.layer) TT.layer = L.layerGroup().addTo(nvMap); TT.layer.clearLayers();
+      TT.routes.forEach((r, i) => { if(i === TT.sel) return;
+        L.polyline(r.pts, {color:"#0b1220", weight:9, opacity:.5}).addTo(TT.layer);
+        L.polyline(r.pts, {color:COLS[i % 3], weight:5, opacity:.9, dashArray:"10 8"}).on("click", () => pick(i)).bindTooltip(fmtT(r.t) + (r.delay > 60 ? " (🚦 +" + mins(r.delay) + " min)" : "") + " · toca para usar", {sticky:true}).addTo(TT.layer); });
+      const cur = TT.routes[TT.sel];
+      if(cur) cur.secs.forEach(x => { if(x.b <= x.a) return; const seg = cur.pts.slice(x.a, x.b + 1); const c = x.cat === "ROAD_CLOSURE" ? "#7a0010" : x.mag >= 3 ? "#e53935" : x.mag === 2 ? "#ff7043" : "#ffb300";
+        L.polyline(seg, {color:c, weight:9, opacity:.95}).bindTooltip((x.cat === "ROAD_WORK" ? "🚧 Obras" : x.cat === "ROAD_CLOSURE" ? "⛔ Estrada cortada" : "🚗 Trânsito") + (x.delay > 30 ? " · +" + mins(x.delay) + " min" : ""), {sticky:true}).addTo(TT.layer); });
+    }
+    function list(){
+      if(!box) return;
+      const waze = '<button type="button" class="nvWzOpen" data-wz="1">🚦 Ver o destino no Waze (trânsito ao vivo)</button>';
+      if(!key()){ box.hidden = false;
+        box.innerHTML = '<div class="ttSet"><b>🚦 Percursos com trânsito real</b><p class="small muted" style="margin:4px 0 8px">Põe uma chave grátis do TomTom (developer.tomtom.com › Register › copia a «API Key»). Fica guardada no carro.</p><form class="row" style="flex-wrap:nowrap;gap:8px"><input type="password" placeholder="Chave do TomTom" autocomplete="off" style="flex:1"><button class="btn primary">Guardar</button></form></div>' + waze;
+        box.querySelector("form").onsubmit = e => { e.preventDefault(); const v = box.querySelector("input").value.trim(); if(!v) return; cfg.ttKey = v; saveCfg(); toast("Chave do TomTom guardada."); if(nv.dest) nvPlan(nv.dest, false); else list(); syncTiles(); };
+      } else if(!TT.routes.length){ box.hidden = false; box.innerHTML = waze; }
+      else { box.hidden = false;
+        box.innerHTML = '<div class="nvWzH">🚦 Percursos com o trânsito de agora</div>' + TT.routes.map((r, i) => {
+          const late = r.delay;
+          return `<button type="button" class="nvWzR${i === TT.sel ? " on" : ""}" data-i="${i}"><i style="background:${COLS[i % 3]}"></i><span class="t"><b>${fmtT(r.t)}</b>${late > 60 ? `<em class="${late > 600 ? "bad" : "warn"}">🚦 +${mins(late)} min</em>` : '<em class="ok">sem trânsito</em>'}</span><span class="d">${(r.len / 1000).toLocaleString("pt-PT", {maximumFractionDigits:1})} km${i === 0 ? " · mais rápido" : i > 0 && TT.routes[0] ? " · +" + mins(r.t - TT.routes[0].t) + " min" : ""}</span><span class="u">${i === TT.sel ? "✓ A usar" : "Usar"}</span></button>`; }).join("") + waze; }
+      box.querySelectorAll("[data-i]").forEach(b => b.onclick = () => pick(+b.dataset.i));
+      const w = box.querySelector("[data-wz]"); if(w) w.onclick = () => window.__wzFrame && window.__wzFrame();
+    }
+    async function pick(i){ if(!nv.dest || i === TT.sel) return; TT.sel = i; TT.cache = true; await nvPlan(nv.dest, true); toast("Percurso escolhido: " + fmtT(TT.routes[i].t) + "."); }
+    const _np = nvPlan;
+    nvPlan = async function(dest, reroute){ if(!reroute) TT.cache = false; const ok = await _np.apply(this, arguments); try{ if(!key()) TT.routes = []; list(); draw(); syncTiles(); }catch(e){} return ok; };
+
+    /* camada de trânsito e incidentes do TomTom no mapa (liga/desliga no botão «🚦 Trânsito») */
+    function syncTiles(){
+      if(typeof nvMap === "undefined" || !nvMap || !window.L) return; const L = window.L, on = !!key() && cfg.trafficOn !== false;
+      if(on && !TT.tiles){ const k = encodeURIComponent(key());
+        TT.tiles = L.layerGroup([L.tileLayer(`https://api.tomtom.com/traffic/map/4/tile/flow/relative0/{z}/{x}/{y}.png?key=${k}&tileSize=256`, {opacity:.85, zIndex:420, maxZoom:20}),
+          L.tileLayer(`https://api.tomtom.com/traffic/map/4/tile/incidents/s3/{z}/{x}/{y}.png?key=${k}&tileSize=256`, {zIndex:421, maxZoom:20})]).addTo(nvMap); }
+      if(!on && TT.tiles){ nvMap.removeLayer(TT.tiles); TT.tiles = null; }
+    }
+    const tb = $("nvTraffic"); if(tb) tb.addEventListener("click", () => setTimeout(syncTiles, 50));
+    setInterval(() => { try{ if(currentView === "nav") syncTiles(); }catch(e){} }, 3000);
+
+    /* durante a viagem: procura um caminho mais rápido de 4 em 4 minutos */
+    setInterval(async () => {
+      try{ if(!key() || !nv.active || !nv.dest || !nv.r || !nv.pos || TT.busy) return; if(Date.now() - (TT.at || 0) < 240000) return;
+        TT.busy = true; TT.at = Date.now();
+        const rs = await query(nv.pos, nv.dest); TT.busy = false; if(!rs.length) return;
+        const rem = nv.r.dur * Math.max(0, nv.r.total - nv.s) / (nv.r.total || 1), best = rs[0];
+        if(rem - best.t >= 180){ TT.routes = rs; TT.sel = 0; TT.cache = true; await nvPlan(nv.dest, true);
+          const m = mins(rem - best.t); toast("🚦 Caminho mais rápido: poupa " + m + " min."); try{ speak("Encontrei um caminho mais rápido. Poupa " + m + " minutos."); }catch(e){} }
+      }catch(e){ TT.busy = false; }
+    }, 30000);
+
+    /* Definições: cartão «Trânsito (TomTom)» */
+    try{ const yt = $("setYtKey"), card = yt && yt.closest(".panel");
+      if(card && !$("setTtKey")){ const c = document.createElement("div"); c.className = "panel setcard";
+        c.innerHTML = '<h2>Trânsito (TomTom)</h2><p class="small muted setsub" style="margin:0">Percursos com o trânsito real, tempo de chegada com atrasos e camada de trânsito no Mapa. Grátis até 2 500 percursos por dia.</p><label class="f">Chave da API do TomTom<input type="password" id="setTtKey" autocomplete="off"></label><details class="small"><summary>Como obter a chave (grátis)</summary><ol style="padding-left:20px;margin:8px 0;display:flex;flex-direction:column;gap:4px"><li>Abre developer.tomtom.com e carrega em <b>Register</b> (só o email, sem cartão).</li><li>Depois de entrares, vai a <b>Dashboard › API &amp; SDK Keys</b>.</li><li>Copia a <b>API Key</b> que já lá está e cola-a aqui.</li></ol></details><div class="row"><button class="btn primary" id="btnSaveTt">Guardar</button><button class="btn" id="btnTestTt">Testar</button><span class="small muted" id="ttTestRes"></span></div>';
+        card.after(c); $("setTtKey").value = cfg.ttKey || "";
+        $("btnSaveTt").onclick = () => { cfg.ttKey = $("setTtKey").value.trim(); saveCfg(); toast(cfg.ttKey ? "Chave do TomTom guardada." : "Chave do TomTom apagada."); syncTiles(); };
+        $("btnTestTt").onclick = async () => { const r = $("ttTestRes"); const old = cfg.ttKey; cfg.ttKey = $("setTtKey").value.trim(); r.textContent = "A testar…";
+          try{ const rs = await query({lat:38.7369, lon:-9.1427}, {lat:38.7071, lon:-9.1365}); r.textContent = rs.length ? "✓ A funcionar (" + fmtT(rs[0].t) + " Saldanha → Baixa agora)" : "Respondeu, mas sem percurso."; }
+          catch(e){ r.textContent = "✗ " + e.message; } cfg.ttKey = old; };
+      } }catch(e){}
+    list();
+  }catch(e){ console.log("tomtom", e); }
+})();
+</script>
 </body>
 </html>
