@@ -22,8 +22,8 @@
 
   /* ---------- tema: dia / noite ---------- */
   const THEMES = {
-    night:{bg:0x0b1017, sky:[0x05080d, 0x18222f], ground:0x10151c, grid:[0x1d2836, 0x151e28], road:0x262d37, walk:0x1b212a, line:0xd5dde8, hemi:[0x8fa8c8, 0x05070a, .45], sun:[0xbfd4ff, .55], exposure:1.0, green:0x14261a, trunk:0x2a2018, leaf:0x1b3a23},
-    day:{bg:0xd9e2ea, sky:[0x8fb6dc, 0xe7eef4], ground:0x9fa89f, grid:[0x939c93, 0x99a299], road:0x5d656e, walk:0xbcc2c6, line:0xffffff, hemi:[0xdfeaf6, 0x8a8f84, .85], sun:[0xfff1dc, 1.9], exposure:1.05, green:0x7fae6a, trunk:0x6b4f38, leaf:0x5f9a4b}
+    night:{bg:0x0b1017, sky:[0x05080d, 0x18222f], ground:0x232a33, grid:[0x1d2836, 0x151e28], road:0x4a5260, walk:0x3a404a, line:0xd5dde8, hemi:[0x8fa8c8, 0x05070a, .45], sun:[0xbfd4ff, .55], exposure:1.0, green:0x2c4a33, trunk:0x2a2018, leaf:0x1b3a23},
+    day:{bg:0xd9e2ea, sky:[0x8fb6dc, 0xe7eef4], ground:0xd6d2c4, grid:[0x939c93, 0x99a299], road:0xb4b8bd, walk:0xf2f0ea, line:0xffffff, hemi:[0xdfeaf6, 0x8a8f84, .85], sun:[0xfff1dc, 1.9], exposure:1.05, green:0xd8ecc8, trunk:0x6b4f38, leaf:0x5f9a4b}
   };
   const sunIsUp = () => { const n = new Date(), h = n.getHours() + n.getMinutes() / 60, doy = (Date.UTC(n.getFullYear(), n.getMonth(), n.getDate()) - Date.UTC(n.getFullYear(), 0, 0)) / 864e5;
     const a = Math.cos((doy + 10) / 365 * 2 * Math.PI); const rise = 7.0 + .9 * a, set = 18.6 - 2.4 * a; return h >= rise && h < set; };   /* Portugal: nascer ~6h10–7h55, pôr ~17h15–21h00 */
@@ -50,8 +50,8 @@
   const skyDome = new T.Mesh(new T.SphereGeometry(1400, 24, 12), skyMat); skyDome.renderOrder = -1; scene.add(skyDome);
 
   /* chão */
-  const groundMat = new T.MeshStandardMaterial({color:0x10151c, roughness:1});
-  const ground = new T.Mesh(new T.PlaneGeometry(8000, 8000), groundMat); ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
+  const groundMat = new T.MeshStandardMaterial({color:0x10151c, roughness:1});   /* textura aplicada depois de criada */
+  const groundGeo = new T.PlaneGeometry(8000, 8000); groundGeo.rotateX(-Math.PI / 2); const ground = new T.Mesh(groundGeo, groundMat); ground.receiveShadow = true; scene.add(ground);
   let grid = null;
 
   /* ---------- coordenadas locais (metros) ---------- */
@@ -78,6 +78,27 @@
   const tileTex = tex(64, 64, (g) => { g.fillStyle = "#b5583a"; g.fillRect(0, 0, 64, 64); g.fillStyle = "rgba(0,0,0,.2)"; for(let y = 0; y < 64; y += 8){ g.fillRect(0, y, 64, 2); for(let x = (y / 8 % 2) * 8; x < 64; x += 16) g.fillRect(x, y, 1, 8); } });
   tileTex.wrapS = tileTex.wrapT = T.RepeatWrapping; tileTex.repeat.set(.4, .4);
 
+  /* ---------- texturas do chão (procedimentais, repetíveis, mapeadas em metros no mundo) ---------- */
+  const noiseFill = (g, w, h, base, amp, n) => { const im = g.getImageData(0, 0, w, h), d = im.data; for(let i = 0; i < d.length; i += 4){ const v = (Math.random() - .5) * amp; d[i] = base[0] + v; d[i + 1] = base[1] + v; d[i + 2] = base[2] + v; d[i + 3] = 255; } g.putImageData(im, 0, 0); };
+  const rep = (t, r) => { t.wrapS = t.wrapT = T.RepeatWrapping; t.repeat.set(r, r); t.anisotropy = 8; return t; };
+  /* asfalto: grão fino, manchas, remendos e fissuras */
+  const asphalt = rep(tex(512, 512, (g, w, h) => { noiseFill(g, w, h, [108, 110, 114], 30);
+    for(let i = 0; i < 26; i++){ const x = Math.random() * w, y = Math.random() * h, r = 20 + Math.random() * 60; const gr = g.createRadialGradient(x, y, 0, x, y, r); gr.addColorStop(0, `rgba(${Math.random() < .5 ? "0,0,0" : "255,255,255"},${.05 + Math.random() * .06})`); gr.addColorStop(1, "rgba(0,0,0,0)"); g.fillStyle = gr; g.fillRect(x - r, y - r, r * 2, r * 2); }
+    g.fillStyle = "rgba(40,42,46,.35)"; for(let i = 0; i < 3; i++){ g.fillRect(Math.random() * w, Math.random() * h, 40 + Math.random() * 80, 30 + Math.random() * 50); }
+    g.strokeStyle = "rgba(30,30,32,.55)"; g.lineWidth = 1.2; for(let i = 0; i < 7; i++){ let x = Math.random() * w, y = Math.random() * h; g.beginPath(); g.moveTo(x, y); for(let k = 0; k < 9; k++){ x += (Math.random() - .5) * 26; y += (Math.random() - .5) * 26; g.lineTo(x, y); } g.stroke(); } }), 1 / 9);
+  /* calçada portuguesa: pedras brancas irregulares com ondas pretas */
+  const calcada = rep(tex(512, 512, (g, w, h) => { g.fillStyle = "#aaa59c"; g.fillRect(0, 0, w, h);
+    for(let y = 0; y < h; y += 9) for(let x = (y / 9 % 2) * 4; x < w; x += 9){ const wave = Math.sin((x / w) * Math.PI * 4) * 60 + h / 2, onWave = Math.abs(((y - wave + h) % (h / 2)) - h / 4) < 22;
+      const c = onWave ? 70 + Math.random() * 25 : 222 + Math.random() * 25; g.fillStyle = `rgb(${c},${c - 2},${c - 6})`; g.beginPath(); g.moveTo(x + 1 + Math.random() * 2, y + 1); g.lineTo(x + 8, y + 1 + Math.random() * 2); g.lineTo(x + 7 + Math.random() * 2, y + 8); g.lineTo(x + 1, y + 7 + Math.random() * 2); g.closePath(); g.fill(); } }), 1 / 4);
+  /* relva: tufos em vários verdes */
+  const grass = rep(tex(256, 256, (g, w, h) => { noiseFill(g, w, h, [92, 128, 70], 34); for(let i = 0; i < 2600; i++){ const x = Math.random() * w, y = Math.random() * h; g.strokeStyle = `hsla(${90 + Math.random() * 30},${35 + Math.random() * 25}%,${25 + Math.random() * 25}%,.8)`; g.beginPath(); g.moveTo(x, y); g.lineTo(x + (Math.random() - .5) * 3, y - 2 - Math.random() * 4); g.stroke(); } }), 1 / 5);
+  /* terreno à volta: terra e erva rala */
+  const terrain = rep(tex(512, 512, (g, w, h) => { noiseFill(g, w, h, [134, 130, 116], 30); for(let i = 0; i < 60; i++){ const x = Math.random() * w, y = Math.random() * h, r = 15 + Math.random() * 55; const gr = g.createRadialGradient(x, y, 0, x, y, r); gr.addColorStop(0, `rgba(${80 + Math.random() * 30},${110 + Math.random() * 30},${60},.35)`); gr.addColorStop(1, "rgba(0,0,0,0)"); g.fillStyle = gr; g.fillRect(x - r, y - r, r * 2, r * 2); } }), 1 / 30);
+  /* terraço dos prédios: betão com juntas */
+  const concrete = rep(tex(256, 256, (g, w, h) => { noiseFill(g, w, h, [150, 150, 146], 28); g.strokeStyle = "rgba(60,60,60,.35)"; g.lineWidth = 2; for(let k = 0; k <= w; k += 64){ g.beginPath(); g.moveTo(k, 0); g.lineTo(k, h); g.moveTo(0, k); g.lineTo(w, k); g.stroke(); } }), 1 / 8);
+  /* coordenadas de textura no plano do chão (em metros) — sem costuras entre troços */
+  const planarUV = g => { const p = g.attributes.position, uv = new Float32Array(p.count * 2); for(let i = 0; i < p.count; i++){ uv[i * 2] = p.getX(i); uv[i * 2 + 1] = p.getZ(i); } g.setAttribute("uv", new T.BufferAttribute(uv, 2)); return g; };
+
   /* fachadas portuguesas (branco, creme, ocre, rosa velho, azul-claro, cinzento) */
   const WALLS = ["#ece8df", "#f1e6cf", "#e3cfa4", "#d9b99a", "#e7d3c8", "#cdd9e0", "#d8d6d0", "#c9c2b5", "#efe9dc", "#dfc8a0"];
   const MATS = {}; let matTheme = "";
@@ -88,16 +109,16 @@
       const m = new T.MeshStandardMaterial({map:t, roughness:.9, color:night ? 0x6a7482 : 0xffffff});
       if(night){ const e = emis(); e.wrapS = e.wrapT = T.RepeatWrapping; e.repeat.set(1 / 12, 1 / 6); m.emissive = new T.Color(0xffffff); m.emissiveMap = e; m.emissiveIntensity = .95; }
       return m; });
-    MATS.flat = new T.MeshStandardMaterial({color:night ? 0x3b4250 : 0xb9b4aa, roughness:.95});
+    MATS.flat = new T.MeshStandardMaterial({map:concrete, color:night ? 0x5a6170 : 0xe8e4dc, roughness:.95});
     MATS.tile = new T.MeshStandardMaterial({map:tileTex, color:night ? 0x6b4a3e : 0xffffff, roughness:.8, side:T.DoubleSide});
     MATS.edge = new T.LineBasicMaterial({color:night ? 0x8090a8 : 0x7a7369, transparent:true, opacity:night ? .25 : .35});
     return MATS; };
 
   /* ---------- materiais gerais ---------- */
   const M = {
-    road:new T.MeshStandardMaterial({color:0x252c36, roughness:.92, side:T.DoubleSide}),
-    walk:new T.MeshStandardMaterial({color:0x1a2029, roughness:1, side:T.DoubleSide}),
-    green:new T.MeshStandardMaterial({color:0x14261a, roughness:1, side:T.DoubleSide}),
+    road:new T.MeshStandardMaterial({color:0x252c36, map:asphalt, bumpMap:asphalt, bumpScale:.6, roughness:.92, side:T.DoubleSide}),
+    walk:new T.MeshStandardMaterial({color:0x1a2029, map:calcada, bumpMap:calcada, bumpScale:.4, roughness:.85, side:T.DoubleSide}),
+    green:new T.MeshStandardMaterial({color:0x14261a, map:grass, bumpMap:grass, bumpScale:.5, roughness:1, side:T.DoubleSide}),
     dash:new T.LineDashedMaterial({color:0xc8d2e0, dashSize:3, gapSize:6, transparent:true, opacity:.55}),
     edge:new T.LineBasicMaterial({color:0xd8e2ee, transparent:true, opacity:.6}),
     route:new T.MeshBasicMaterial({color:0x2f9bff, transparent:true, opacity:.88, side:T.DoubleSide}),
@@ -109,6 +130,7 @@
   };
 
   let worldT = -1, carKey = "";
+  groundMat.map = terrain; planarUV(groundGeo); groundMat.needsUpdate = true;
   const applyTheme = () => {
     const n = themeName(); if(n === thName) return; thName = n; TH = THEMES[n];
     scene.background = new T.Color(TH.bg); scene.fog.color.set(TH.bg);
@@ -116,7 +138,7 @@
     groundMat.color.set(TH.ground); M.road.color.set(TH.road); M.walk.color.set(TH.walk); M.green.color.set(TH.green); M.dash.color.set(TH.line); M.edge.color.set(TH.line); M.trunk.color.set(TH.trunk); M.leaf.color.set(TH.leaf);
     hemi.color.set(TH.hemi[0]); hemi.groundColor.set(TH.hemi[1]); hemi.intensity = TH.hemi[2]; sun.color.set(TH.sun[0]); sun.intensity = TH.sun[1];
     R.toneMappingExposure = TH.exposure; headL.intensity = n === "night" ? 2.2 : 0;
-    if(grid){ scene.remove(grid); grid.geometry.dispose(); } grid = new T.GridHelper(3000, 150, TH.grid[0], TH.grid[1]); grid.material.transparent = true; grid.material.opacity = n === "night" ? .45 : .25; grid.position.y = .01; scene.add(grid);
+    if(grid){ scene.remove(grid); grid.geometry.dispose(); } grid = new T.GridHelper(3000, 150, TH.grid[0], TH.grid[1]); grid.material.transparent = true; grid.material.opacity = n === "night" ? .25 : .08; grid.position.y = .01; scene.add(grid);
     ENV[n] = ENV[n] || makeEnv(n === "day"); carKey = ""; worldT = -1;
     const b = document.querySelector('#fsdZoomUi [data-z="theme"]'); if(b) b.textContent = {auto:"🌓", day:"☀️", night:"🌙"}[cfg.fsdTheme || "auto"];
   };
@@ -140,25 +162,31 @@
   const buildWorld = () => {
     const D = window.__fsdData; if(!D || !O) return; disposeGroup(world); worldT = D.t; worldO = O; const F = facadeMats();
     /* relva e parques */
-    (D.green || []).forEach(pp => { try{ const pts = pp.map(p => new T.Vector2(X(p[1]), -Z(p[0]))); if(pts.length < 4) return; const g = new T.ShapeGeometry(new T.Shape(pts)); g.rotateX(-Math.PI / 2); g.translate(0, .012, 0); const m = new T.Mesh(g, M.green); m.receiveShadow = true; world.add(m); }catch(e){} });
+    (D.green || []).forEach(pp => { try{ const pts = pp.map(p => new T.Vector2(X(p[1]), -Z(p[0]))); if(pts.length < 4) return; const g = new T.ShapeGeometry(new T.Shape(pts)); g.rotateX(-Math.PI / 2); g.translate(0, .012, 0); planarUV(g); const m = new T.Mesh(g, M.green); m.receiveShadow = true; world.add(m); }catch(e){} });
     /* ruas: passeio, asfalto, linhas */
     const walks = [], roads = [], dash = [], edges = [];
     D.roads.forEach(r => { const P = r.pts.map(p => [X(p[1]), Z(p[0])]); walks.push(ribbonGeo(P, r.w / 2 + 1.6, .02)); roads.push(ribbonGeo(P, r.w / 2, .035));
       if(r.w >= 6 && !r.oneway) for(let i = 1; i < P.length; i++) dash.push(P[i - 1][0], .055, P[i - 1][1], P[i][0], .055, P[i][1]);
       if(r.w >= 7){ for(const sd of [-1, 1]){ const L = offLine(P, sd * (r.w / 2 - .35), .056); for(let i = 1; i < L.length; i++) edges.push(L[i - 1].x, L[i - 1].y, L[i - 1].z, L[i].x, L[i].y, L[i].z); } } });
-    if(walks.length){ const w = new T.Mesh(mergeGeos(walks), M.walk); w.receiveShadow = true; world.add(w); const r = new T.Mesh(mergeGeos(roads), M.road); r.receiveShadow = true; world.add(r); }
+    if(walks.length){ const w = new T.Mesh(planarUV(mergeGeos(walks)), M.walk); w.receiveShadow = true; world.add(w); const r = new T.Mesh(planarUV(mergeGeos(roads)), M.road); r.receiveShadow = true; world.add(r); }
     if(dash.length){ const g = new T.BufferGeometry(); g.setAttribute("position", new T.Float32BufferAttribute(dash, 3)); const l = new T.LineSegments(g, M.dash); l.computeLineDistances(); world.add(l); }
     if(edges.length){ const g = new T.BufferGeometry(); g.setAttribute("position", new T.Float32BufferAttribute(edges, 3)); world.add(new T.LineSegments(g, M.edge)); }
-    /* edifícios: fachada com janelas por andar, telhado de telha nas moradias, platibanda nos prédios */
+    /* edifícios: fachada com janelas por andar, telhado de telha nas moradias, platibanda nos prédios.
+       Tudo é juntado por material num só desenho (em vez de um por edifício) — a forma mais eficaz de manter a fluidez. */
+    const acc = () => ({p:[], n:[], u:[]}), CAPS = acc(), WALLS = F.walls.map(acc), ROOF = acc(), EDGE = [];
+    const take = (A, g, start, count) => { const P = g.attributes.position.array, N = g.attributes.normal.array, U = g.attributes.uv.array;
+      for(let i = start; i < start + count; i++){ A.p.push(P[i * 3], P[i * 3 + 1], P[i * 3 + 2]); A.n.push(N[i * 3], N[i * 3 + 1], N[i * 3 + 2]); A.u.push(U[i * 2], U[i * 2 + 1]); } };
+    const flush = (A, mat) => { if(!A.p.length) return; const g = new T.BufferGeometry(); g.setAttribute("position", new T.Float32BufferAttribute(A.p, 3)); g.setAttribute("normal", new T.Float32BufferAttribute(A.n, 3)); g.setAttribute("uv", new T.Float32BufferAttribute(A.u, 2)); g.computeBoundingSphere();
+      const m = new T.Mesh(g, mat); m.castShadow = true; m.receiveShadow = true; world.add(m); };
     D.bld.forEach(b => { try{
       let pts = b.pts.map(p => new T.Vector2(X(p[1]), -Z(p[0]))); if(pts.length > 1 && pts[0].distanceTo(pts[pts.length - 1]) < .01) pts = pts.slice(0, -1); if(pts.length < 3) return;
       const ar = Math.abs(area(pts)); if(ar < 12) return;
       const r = rnd(b.id || ar), lv = b.lv || Math.max(1, Math.round((b.h - 1) / 3.1)), H = lv * 3.1 + .6;
       const house = lv <= 3 && ar < 260 && !/apartments|commercial|industrial|office|retail/.test(b.kind || "");
-      const wall = F.walls[Math.floor(r * F.walls.length)];
+      const wi = Math.floor(r * F.walls.length);
       const g = new T.ExtrudeGeometry(new T.Shape(pts), {depth:H, bevelEnabled:false}); g.rotateX(-Math.PI / 2);
-      const m = new T.Mesh(g, [F.flat, wall]); m.castShadow = true; m.receiveShadow = true; world.add(m);
-      world.add(new T.LineSegments(new T.EdgesGeometry(g, 30), F.edge));
+      g.groups.forEach(gr => take(gr.materialIndex === 0 ? CAPS : WALLS[wi], g, gr.start, gr.count));
+      const eg = new T.EdgesGeometry(g, 30); EDGE.push(...eg.attributes.position.array); eg.dispose(); g.dispose();
       const cx = pts.reduce((a, p) => a + p.x, 0) / pts.length, cy = pts.reduce((a, p) => a + p.y, 0) / pts.length;
       if(house || /gabled|hipped|pyramidal/.test(b.roof)){
         /* telhado de quatro águas com beirado */
@@ -166,11 +194,12 @@
         for(let i = 0; i < pts.length; i++){ const a = pts[i], c = pts[(i + 1) % pts.length], L = Math.hypot(c.x - a.x, c.y - a.y);
           v.push(a.x + (a.x - cx) * .06, H, -(a.y + (a.y - cy) * .06), c.x + (c.x - cx) * .06, H, -(c.y + (c.y - cy) * .06), cx, H + rh, -cy); uv.push(0, 0, L, 0, L / 2, rh * 1.4); }
         const rg = new T.BufferGeometry(); rg.setAttribute("position", new T.Float32BufferAttribute(v, 3)); rg.setAttribute("uv", new T.Float32BufferAttribute(uv, 2)); rg.computeVertexNormals();
-        const rm = new T.Mesh(rg, F.tile); rm.castShadow = true; world.add(rm);
+        take(ROOF, rg, 0, v.length / 3); rg.dispose();
       } else if(ar > 60){
-        const ring = pts.map(p => new T.Vector3(p.x, H + .7, -p.y)); ring.push(ring[0].clone());
-        world.add(new T.Line(new T.BufferGeometry().setFromPoints(ring), F.edge));
+        for(let i = 0; i < pts.length; i++){ const p = pts[i], q = pts[(i + 1) % pts.length]; EDGE.push(p.x, H + .7, -p.y, q.x, H + .7, -q.y); }
       } }catch(e){} });
+    flush(CAPS, F.flat); WALLS.forEach((A, i) => flush(A, F.walls[i])); flush(ROOF, F.tile);
+    if(EDGE.length){ const eg = new T.BufferGeometry(); eg.setAttribute("position", new T.Float32BufferAttribute(EDGE, 3)); world.add(new T.LineSegments(eg, F.edge)); }
     /* árvores (instâncias: tronco + copa) */
     const TRs = (D.trees || []).slice(0, 600);
     if(TRs.length){ const tg = new T.CylinderGeometry(.16, .22, 2.6, 6); tg.translate(0, 1.3, 0); const lg = new T.IcosahedronGeometry(2.1, 1); lg.translate(0, 3.9, 0);
@@ -189,7 +218,7 @@
   const routeG = new T.Group(); scene.add(routeG); let routeR = null, routeO = null;
   const buildRoute = () => { disposeGroup(routeG); routeR = nv.r; routeO = O; if(!nv.r || !O) return;
     const P = nv.r.pts.map(p => [X(p[1]), Z(p[0])]);
-    const road = new T.Mesh(ribbonGeo(P, 3.9, .04), M.road); road.receiveShadow = true; routeG.add(road);
+    const road = new T.Mesh(planarUV(ribbonGeo(P, 3.9, .04)), M.road); road.receiveShadow = true; routeG.add(road);
     for(const off of [-3.6, 3.6]) routeG.add(new T.Line(new T.BufferGeometry().setFromPoints(offLine(P, off, .065)), M.edge));
     const mid = new T.Line(new T.BufferGeometry().setFromPoints(offLine(P, 0, .065)), M.dash); mid.computeLineDistances(); routeG.add(mid);
     routeG.add(new T.Mesh(ribbonGeo(P, 2.3, .07, LANE), M.glow));
