@@ -3689,7 +3689,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v764";
+const APP_VERSION = "v765";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -3787,7 +3787,7 @@ const LZ = {
   log(m, o){
     try{ window.__dbgEv && window.__dbgEv(0, m, o || {}); }catch(e){}
     /* v629: também num resumo próprio, que vai no «ambiente» do registo (as tentativas só guardam o que acontece ao abrir um canal) */
-    try{ const d = new Date(); window.__lzInfo = (window.__lzInfo || []).slice(-15).concat([Object.assign({quando:d.toTimeString().slice(0, 8), e:m}, o || {})]); }catch(e){}
+    try{ const d = new Date(); window.__lzInfo = (window.__lzInfo || []).slice(-79).concat([Object.assign({quando:d.toTimeString().slice(0, 8), e:m}, o || {})]); }catch(e){}
   },
   /* quanto ocupa: entradas em memória por tipo, espaço do site no browser e memória do JavaScript */
   stats(){
@@ -24880,7 +24880,7 @@ dialog[open],.epgdlg:not([hidden]),.trkdlg:not([hidden]){animation:ckIn .18s eas
         if(r){ TR.at = {lat:p.lat, lon:p.lon}; TR.t = Date.now(); TR.src = r.src;
           const seen = new Set(), keep = x => { if(seen.has(x.id)) return false; seen.add(x.id); return true; };
           TR.alerts = r.A.concat(TR.rA || []).filter(keep); seen.clear(); TR.jams = r.J.concat(TR.rJ || []).filter(keep);
-          try{ LZ.log("trânsito: alertas", {n:TR.alerts.length, filas:TR.jams.length, fonte:r.src}); }catch(e){} try{ window.__trDraw && window.__trDraw(); }catch(e){} }
+          try{ const k = TR.alerts.length + "/" + TR.jams.length; if(k !== TR.lk || Date.now() - (TR.lt || 0) > 300000){ TR.lk = k; TR.lt = Date.now(); LZ.log("trânsito: alertas", {n:TR.alerts.length, filas:TR.jams.length, fonte:r.src}); } }catch(e){} try{ window.__trDraw && window.__trDraw(); }catch(e){} }
       }catch(e){} TR.busy = false; };
     const tick = () => {
       if(!trOn()){ ban.hidden = true; return; } let p0 = null; try{ p0 = rdPos(); }catch(e){} if(!p0){ ban.hidden = true; return; }
@@ -25090,12 +25090,13 @@ dialog[open],.epgdlg:not([hidden]),.trkdlg:not([hidden]){animation:ckIn .18s eas
     const renderList = () => { const el = listEl(); if(!el) return; const R = route(); const p = rdPos(); if(!R || !p){ el.classList.remove("on"); return; }
       const f = window.__trRoute(p); if(!f){ el.classList.remove("on"); return; }
       const items = TR().alerts.map(a => ({a, d:f(a)})).filter(x => x.d != null).sort((x, y) => x.d - y.d).slice(0, 12);
-      el.innerHTML = '<h2 style="margin:6px 0 2px">Alertas no percurso <span class="small muted">· ' + ((window.__TR && window.__TR.src) || "Waze") + '</span></h2>' + (items.length ? items.map(x => `<div class="na${x.a.bad ? " bad" : ""}" data-la="${x.a.lat}" data-lo="${x.a.lon}"><span style="font-size:20px">${x.a.ico}</span><b>${x.a.txt}${x.a.street ? ` <span class="small muted">${String(x.a.street).replace(/</g, "&lt;").slice(0, 40)}</span>` : ""}</b><small>${x.d < 1000 ? Math.round(x.d / 10) * 10 + " m" : (x.d / 1000).toFixed(1) + " km"}</small></div>`).join("") : '<p class="small muted" style="margin:0">Sem alertas no percurso, para já.</p>');
+      const html = '<h2 style="margin:6px 0 2px">Alertas no percurso <span class="small muted">· ' + ((window.__TR && window.__TR.src) || "Waze") + '</span></h2>' + (items.length ? items.map(x => `<div class="na${x.a.bad ? " bad" : ""}" data-la="${x.a.lat}" data-lo="${x.a.lon}"><span style="font-size:20px">${x.a.ico}</span><b>${x.a.txt}${x.a.street ? ` <span class="small muted">${String(x.a.street).replace(/</g, "&lt;").slice(0, 40)}</span>` : ""}</b><small>${x.d < 1000 ? Math.round(x.d / 10) * 10 + " m" : (x.d / 1000).toFixed(1) + " km"}</small></div>`).join("") : '<p class="small muted" style="margin:0">Sem alertas no percurso, para já.</p>'); if(el._h !== html){ el._h = html; el.innerHTML = html; }
       el.classList.add("on"); };
     document.addEventListener("click", e => { const r = e.target.closest && e.target.closest("#nvAlerts .na"); if(!r || typeof nvMap === "undefined" || !nvMap) return; try{ nv.follow = false; }catch(x){} nvMap.setView([+r.dataset.la, +r.dataset.lo], 16); });
     /* desenha no mapa: ícones dos alertas e filas a vermelho/laranja */
     window.__trDraw = () => { if(typeof nvMap === "undefined" || !nvMap || !window.L) return; const L = window.L;
-      if(!layer) layer = L.layerGroup().addTo(nvMap); layer.clearLayers();
+      const sig = TR().alerts.map(a => a.id).join() + "|" + TR().jams.map(j => j.id + ":" + j.level).join(); if(layer && nvMap.hasLayer(layer) && sig === layer._sig) return;   /* v765: nada mudou — não redesenha */
+      if(!layer) layer = L.layerGroup().addTo(nvMap); layer.clearLayers(); layer._sig = sig;
       TR().jams.forEach(j => L.polyline(j.pts, {color:j.level >= 4 ? "#e53935" : j.level >= 3 ? "#ff7043" : "#ffb300", weight:6, opacity:.85}).bindTooltip((j.street || "Fila") + (j.delay > 60 ? " · +" + Math.round(j.delay / 60) + " min" : "") + (j.speed ? " · " + Math.round(j.speed) + " km/h" : "")).addTo(layer));
       TR().alerts.filter(a => !a.jam).forEach(a => L.marker([a.lat, a.lon], {icon:L.divIcon({className:"", html:'<div class="wzI">' + a.ico + "</div>", iconSize:[24, 24], iconAnchor:[12, 12]}), zIndexOffset:500}).bindTooltip(a.txt + (a.street ? " · " + a.street : "")).addTo(layer));
       if(!chip){ chip = document.createElement("div"); chip.className = "wzChip"; const box = document.querySelector(".navmapbox"); if(box) box.appendChild(chip); }
@@ -25103,9 +25104,11 @@ dialog[open],.epgdlg:not([hidden]),.trkdlg:not([hidden]){animation:ckIn .18s eas
       renderList(); };
     /* com o mapa aberto, pede os alertas da zona que estás a ver (de minuto a minuto ou ao mudar de zona) */
     const tick = () => { try{ if(typeof currentView === "undefined" || currentView !== "nav" || typeof nvMap === "undefined" || !nvMap || !window.__trLoad) return;
-      if(!nvMap._wzHook){ nvMap._wzHook = 1; nvMap.on("moveend", () => { lastQ = 0; }); }
+      /* v765: antes, cada movimento do mapa (que segue o carro a cada posição) obrigava a pedir tudo de novo — de 3 em 3 s, com o mapa e a vista 3D redesenhados.
+         Agora só se pede de minuto a minuto ou quando o mapa sai da zona já carregada (e nunca mais do que de 20 em 20 s). */
       const c = nvMap.getCenter(), b = nvMap.getBounds(), span = Math.min(.35, Math.max(.05, (b.getNorth() - b.getSouth()) / 2 + .02));
-      if(Date.now() - lastQ > 60000){ lastQ = Date.now(); window.__trLoad({lat:c.lat, lon:c.lng}, true, span); }
+      const out = !tick.c || Math.abs(c.lat - tick.c.lat) > tick.c.s * .5 || Math.abs(c.lng - tick.c.lng) > tick.c.s * .65;
+      if(Date.now() - lastQ > 60000 || (out && Date.now() - lastQ > 20000)){ lastQ = Date.now(); tick.c = {lat:c.lat, lng:c.lng, s:span}; window.__trLoad({lat:c.lat, lon:c.lng}, true, span); }
       renderList(); }catch(e){} };
     setInterval(tick, 3000);
   }catch(e){ console.log("waze mapa", e); }

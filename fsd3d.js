@@ -403,7 +403,14 @@
       g.font = "64px system-ui,'Noto Color Emoji',sans-serif"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(ico, 64, 68);
       if(sub){ g.fillStyle = col; g.fillRect(34, 124, 60, 30); g.fillStyle = "#111"; g.font = "700 24px system-ui"; g.fillText(sub, 64, 140); } });
     return spriteCache[k] = new T.SpriteMaterial({map:t, depthTest:false, transparent:true}); };
-  const buildAlerts = () => { while(alertsG.children.length){ const o = alertsG.children.pop(); if(o.geometry && !o.isSprite) o.geometry.dispose(); if(o.material && o.material.__own) o.material.dispose(); } if(!O) return;
+  let alertSig = "";
+  const buildAlerts = () => {
+    /* v765: só refaz os marcadores quando os alertas à volta mudam (antes refazia tudo de 2 em 2 s) */
+    try{ const car = carG.position, L = []; (window.__TR && window.__TR.alerts || []).forEach(a => L.push(a.lat.toFixed(5) + a.lon.toFixed(5) + (a.ico || "") + (a.bad ? 1 : 0)));
+      if(cfg.radarOn && typeof RD !== "undefined") (RD.cams || []).forEach(c => L.push(c.lat.toFixed(5) + c.lon.toFixed(5) + (c.max || "")));
+      const sg = L.join("|") + "#" + (O ? O.lat.toFixed(4) + O.lon.toFixed(4) : "") + (demReady ? 1 : 0) + "#" + Math.round(car.x / 150) + "," + Math.round(car.z / 150);
+      if(sg === alertSig) return; alertSig = sg; }catch(e){}
+    while(alertsG.children.length){ const o = alertsG.children.pop(); if(o.geometry && !o.isSprite) o.geometry.dispose(); if(o.material && o.material.__own) o.material.dispose(); } if(!O) return;
     const items = []; try{ (window.__TR && window.__TR.alerts || []).forEach(a => items.push({lat:a.lat, lon:a.lon, ico:a.ico || "⚠️", col:a.bad ? "#ff5252" : "#ffd54f"})); }catch(e){}
     try{ if(cfg.radarOn && typeof RD !== "undefined") (RD.cams || []).forEach(c => items.push({lat:c.lat, lon:c.lon, ico:"📷", col:"#ffb74d", sub:c.max ? String(c.max) : ""})); }catch(e){}
     const car = carG.position;
