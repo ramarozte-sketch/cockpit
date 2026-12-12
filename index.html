@@ -3689,7 +3689,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v753";
+const APP_VERSION = "v754";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -26987,9 +26987,9 @@ body.layout-tesla .view.navview{height:calc(100vh - 160px)}
 <script>/* v741: Mapa — escolher o mapa de fundo: OpenStreetMap, TomTom ou TomTom satélite (precisa da chave do TomTom) */
 (function(){
   try{
-    const SRC = [["osm", "🗺 Mapa: OpenStreetMap"], ["tt", "🗺 Mapa: TomTom"], ["ttsat", "🛰 Mapa: TomTom satélite"]];
+    const SRC = [["osm", "🗺 Mapa: OpenStreetMap"], ["tt", "🗺 Mapa: TomTom"], ["ttsat", "🛰 Mapa: TomTom satélite"], ["fsd", "🚘 Mapa: Vista 3D"]];
     const key = () => (cfg.ttKey || "").trim();
-    const want = () => { const v = cfg.nvMapSrc || "osm"; return v !== "osm" && !key() ? "osm" : v; };
+    const want = () => { const v = cfg.nvMapSrc || "osm"; if(v === "fsd") return "osm"; return v !== "osm" && !key() ? "osm" : v; };
     const apply = () => { try{
       if(!nvMap || !window.L) return; const L = window.L, w = want(), dark = nvDark(), tag = w + (dark ? ":n" : ":d");
       if(w === "osm"){ if(nvTiles && nvTiles._src){ nvMap.removeLayer(nvTiles); nvTiles = null; _ens(); } return; }
@@ -27009,7 +27009,7 @@ body.layout-tesla .view.navview{height:calc(100vh - 160px)}
     if(box && !$("nvMapSrc")){ const b = document.createElement("button"); b.className = "btn"; b.id = "nvMapSrc"; box.appendChild(b);
       const paint = () => { const w = cfg.nvMapSrc || "osm"; b.textContent = (SRC.find(x => x[0] === w) || SRC[0])[1]; b.classList.toggle("on", w !== "osm"); };
       b.onclick = () => { const i = SRC.findIndex(x => x[0] === (cfg.nvMapSrc || "osm")); const nx = SRC[(i + 1) % SRC.length][0];
-        if(nx !== "osm" && !key()){ toast("Para o mapa do TomTom, põe a chave em Definições › Trânsito (TomTom).", true); cfg.nvMapSrc = "osm"; saveCfg(); paint(); return; }
+        if(nx !== "osm" && nx !== "fsd" && !key()){ toast("Para o mapa do TomTom, põe a chave em Definições › Trânsito (TomTom).", true); cfg.nvMapSrc = "osm"; saveCfg(); paint(); return; }
         cfg.nvMapSrc = nx; saveCfg(); paint(); apply(); try{ LZ.log("mapa: fundo", {src:nx}); }catch(e){} };
       paint(); }
     setInterval(() => { try{ if(nvMap && (cfg.nvMapSrc || "osm") !== "osm") apply(); }catch(e){} }, 5000);
@@ -27258,6 +27258,7 @@ body.nvFull .nvmapbtns{z-index:1000}
       '<rect x="7" y="48.4" width="20" height="2" rx="1" fill="#e53935"/>' +
       '<rect x="1.5" y="17" width="3" height="5" rx="1.2" fill="#2b3440"/><rect x="29.5" y="17" width="3" height="5" rx="1.2" fill="#2b3440"/></svg>';
     let curH = 0, shownH = 0, rotOn = false;
+    window.__nvHead = () => curH;
     const LFX = () => window.L;
     const setIcon = window.__nvSetIcon = () => { try{ if(!nvCarMk || !LFX()) return;
         nvCarMk.setIcon(LFX().divIcon({className:"", html:'<div class="nvTesla" id="nvTeslaIc" style="transform:rotate(' + shownH + 'deg)">' + (window.__carSvg ? window.__carSvg() : CAR) + '</div>', iconSize:[34,54], iconAnchor:[17,27]}));
@@ -27685,6 +27686,75 @@ body:not(.nvFull) .navmapbox{min-height:386px}
   };
   /* depois de recalcular, a linha nova aparece logo com o carro em cima */
   if(typeof nvPlan === "function"){ const _p = nvPlan; nvPlan = async function(d, re){ const r = await _p.apply(this, arguments); if(re && nv.pos) try{ window.__nvAnimTo(nv.pos.lat, nv.pos.lon); }catch(e){} return r; }; }
+})();
+</script>
+<style>
+/* v754: vista 3D estilo FSD (1.ª etapa: percurso e carro) */
+#fsdView{position:absolute;left:0;top:0;width:100%;z-index:450;display:none;pointer-events:none}
+body.fsdOn #fsdView{display:block}
+body.fsdOn .navmapbox .leaflet-control-zoom{display:none}
+</style>
+<script>/* v754: «🚘 Mapa: Vista 3D» — câmara baixa atrás do carro, estrada e percurso em perspetiva, carro em 3D (Canvas, sem bibliotecas).
+   Os dados vêm do percurso (não das câmaras do carro, a que o browser não tem acesso). Edifícios, faixas e alertas no chão vêm nas próximas etapas. */
+(function(){
+  const box = document.querySelector(".navmapbox"); if(!box) return;
+  const cv = document.createElement("canvas"); cv.id = "fsdView"; box.appendChild(cv);
+  const g = cv.getContext("2d");
+  let img = null, imgKey = "";
+  const carImg = () => { const k = (cfg.carShape || "tesla") + (cfg.carColor || ""); if(k === imgKey && img) return img; imgKey = k;
+    const svg = window.__carSvg ? window.__carSvg() : ""; img = new Image(); img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg.replace("<svg ", '<svg xmlns="http://www.w3.org/2000/svg" ')); return img; };
+  const on = () => (cfg.nvMapSrc || "osm") === "fsd" && typeof nv !== "undefined" && !!nv.r;
+  const R = 6371000, rad = Math.PI / 180;
+  let headS = 0;
+  const draw = () => {
+    const W = box.clientWidth, Hh = (document.body.classList.contains("nvFull") ? box.clientHeight : box.clientHeight - 66), dpr = Math.min(2, window.devicePixelRatio || 1);
+    if(cv.width !== Math.round(W * dpr) || cv.height !== Math.round(Hh * dpr)){ cv.width = Math.round(W * dpr); cv.height = Math.round(Hh * dpr); cv.style.height = Hh + "px"; }
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    /* céu e chão */
+    const pchD = 13, Fk = .7, cyK = .38; const hz = Math.max(0, Hh * cyK - W * Fk * Math.tan(pchD * Math.PI / 180));
+    let gr = g.createLinearGradient(0, 0, 0, hz); gr.addColorStop(0, "#05070a"); gr.addColorStop(1, "#131a23"); g.fillStyle = gr; g.fillRect(0, 0, W, hz + 1);
+    gr = g.createLinearGradient(0, hz, 0, Hh); gr.addColorStop(0, "#161d27"); gr.addColorStop(1, "#0b1016"); g.fillStyle = gr; g.fillRect(0, hz, W, Hh - hz);
+    const ll = nvCarMk && nvCarMk.getLatLng ? nvCarMk.getLatLng() : null; if(!ll || !nv.r) return;
+    const lat0 = ll.lat, lon0 = ll.lng, cl = Math.cos(lat0 * rad);
+    /* rumo suavizado */
+    let h = window.__nvHead ? window.__nvHead() : 0; let d = ((h - headS) % 360 + 540) % 360 - 180; headS += d * .12; const hr = headS * rad, sh = Math.sin(hr), ch = Math.cos(hr);
+    const loc = (la, lo) => { const x = (lo - lon0) * rad * R * cl, y = (la - lat0) * rad * R; return [x * ch - y * sh, x * sh + y * ch]; };   // [direita, frente]
+    /* câmara: 8,5 m de altura, 17 m atrás, inclinada 13° */
+    const Hc = 8.5, Dc = 17, pch = pchD * rad, sp = Math.sin(pch), cp = Math.cos(pch), F = W * Fk, cx = W / 2, cy = Hh * cyK;
+    const proj = (r, f, up) => { const z = Hc * sp + (f + Dc) * cp - (up || 0) * sp, y = -Hc * cp + (f + Dc) * sp + (up || 0) * cp; if(z < 1.5) return null; return [cx + F * r / z, cy - F * y / z, z]; };
+    /* grelha no chão presa ao mundo (dá a sensação de movimento) */
+    g.strokeStyle = "rgba(120,150,190,.07)"; g.lineWidth = 1; const step = 20, x0 = Math.floor((lon0 * rad * R * cl) / step) * step, y0 = Math.floor((lat0 * rad * R) / step) * step;
+    for(let k = -16; k <= 16; k++){ for(const axis of [0, 1]){ g.beginPath(); let first = true;
+      for(let t = -320; t <= 320; t += 20){ const wx = axis ? x0 + k * step : x0 + t, wy = axis ? y0 + t : y0 + k * step; const la = wy / (rad * R), lo = wx / (rad * R * cl); const q = loc(la, lo), pp = proj(q[0], q[1]); if(!pp){ first = true; continue; } first ? g.moveTo(pp[0], pp[1]) : g.lineTo(pp[0], pp[1]); first = false; }
+      g.stroke(); } }
+    /* percurso: estrada (cinzento) e faixa azul brilhante */
+    let s0 = 0; try{ const pr = nvProject(lat0, lon0); s0 = pr ? pr.s : 0; }catch(e){}
+    const c = nv.r.cum, P = nv.r.pts, pt = ss => { ss = Math.max(0, Math.min(nv.r.total, ss)); let lo = 0, hi = c.length - 1; while(hi - lo > 1){ const m = (lo + hi) >> 1; if(c[m] < ss) lo = m; else hi = m; } const t = c[hi] > c[lo] ? (ss - c[lo]) / (c[hi] - c[lo]) : 0; return [P[lo][0] + (P[hi][0] - P[lo][0]) * t, P[lo][1] + (P[hi][1] - P[lo][1]) * t]; };
+    const L = []; for(let ss = s0 - 25; ss <= Math.min(nv.r.total, s0 + 700); ss += ss < s0 + 120 ? 3 : 8){ const a = pt(ss); L.push(loc(a[0], a[1])); }
+    const ribbon = (half, up) => { const left = [], right = [];
+      for(let i = 0; i < L.length; i++){ const a = L[Math.max(0, i - 1)], b = L[Math.min(L.length - 1, i + 1)]; let dx = b[0] - a[0], dy = b[1] - a[1]; const n = Math.hypot(dx, dy) || 1; dx /= n; dy /= n;
+        left.push(proj(L[i][0] - dy * half, L[i][1] + dx * half, up)); right.push(proj(L[i][0] + dy * half, L[i][1] - dx * half, up)); }
+      return [left, right]; };
+    const fillRib = ([le, ri], style) => { g.beginPath(); let st = false; for(const q of le){ if(!q) continue; st ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1]); st = true; } for(let i = ri.length - 1; i >= 0; i--){ const q = ri[i]; if(q) g.lineTo(q[0], q[1]); } g.closePath(); g.fillStyle = style; g.fill(); };
+    fillRib(ribbon(6.5), "#262e39");
+    const [le, ri] = ribbon(6.5); g.strokeStyle = "rgba(220,230,240,.55)"; g.lineWidth = 2; for(const side of [le, ri]){ g.beginPath(); let st = false; for(const q of side){ if(!q){ st = false; continue; } st ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1]); st = true; } g.stroke(); }
+    g.save(); g.shadowColor = "#3ea6ff"; g.shadowBlur = 18; fillRib(ribbon(1.7), "rgba(62,166,255,.72)"); g.restore();
+    fillRib(ribbon(.45), "rgba(200,235,255,.45)");
+    /* próxima manobra: anel no chão */
+    const nx = (nv.r.steps || []).find(st => st.at > s0 + 8 && st.maneuver && st.maneuver.type !== "depart");
+    if(nx && nx.at - s0 < 700){ const a = pt(nx.at), q = loc(a[0], a[1]); g.save(); g.shadowColor = "#7fd0ff"; g.shadowBlur = 16; g.strokeStyle = "#bfe6ff"; g.lineWidth = 3; g.beginPath(); let st = false;
+      for(let k = 0; k <= 36; k++){ const an = k / 36 * Math.PI * 2, pp = proj(q[0] + Math.cos(an) * 5, q[1] + Math.sin(an) * 5); if(!pp){ st = false; continue; } st ? g.lineTo(pp[0], pp[1]) : g.moveTo(pp[0], pp[1]); st = true; } g.stroke(); g.restore(); }
+    /* carro: sombra e imagem em perspetiva */
+    const fr = proj(0, 2.4), bk = proj(0, -2.4), wl = proj(-1, 0), wr = proj(1, 0);
+    if(fr && bk && wl && wr){ const cw = (wr[0] - wl[0]) * 1.1, top = fr[1], bot = bk[1];
+      g.fillStyle = "rgba(0,0,0,.5)"; g.beginPath(); g.ellipse(cx, (top + bot) / 2 + 4, cw * .75, (bot - top) * .62, 0, 0, Math.PI * 2); g.fill();
+      const im = carImg(); if(im.complete && im.naturalWidth) g.drawImage(im, cx - cw / 2, top - (bot - top) * .1, cw, (bot - top) * 1.2); }
+    /* neblina no horizonte */
+    gr = g.createLinearGradient(0, hz - 10, 0, hz + Hh * .18); gr.addColorStop(0, "rgba(13,18,25,1)"); gr.addColorStop(1, "rgba(13,18,25,0)"); g.fillStyle = gr; g.fillRect(0, hz - 10, W, Hh * .18 + 10);
+  };
+  let last = 0;
+  const loop = t => { requestAnimationFrame(loop); const act = on(); document.body.classList.toggle("fsdOn", act); if(!act) return; if(t - last < 33) return; last = t; try{ draw(); }catch(e){} };
+  requestAnimationFrame(loop);
 })();
 </script>
 </body>
