@@ -191,7 +191,7 @@
     const pos = new Float32Array(n * 3), idx = new Uint32Array(m); let o = 0, oi = 0;
     list.forEach(g => { pos.set(g.attributes.position.array, o * 3); const a = g.index.array; for(let i = 0; i < a.length; i++) idx[oi + i] = a[i] + o; o += g.attributes.position.count; oi += a.length; g.dispose(); });
     const g = new T.BufferGeometry(); g.setAttribute("position", new T.BufferAttribute(pos, 3)); g.setIndex(new T.BufferAttribute(idx, 1)); g.computeVertexNormals(); return g; };
-  const disposeGroup = grp => { grp.traverse(o => { if(o.geometry) o.geometry.dispose(); const ms = Array.isArray(o.material) ? o.material : [o.material]; ms.forEach(m => { if(m && m.__own) m.dispose(); }); }); grp.clear(); };
+  const disposeGroup = grp => { grp.traverse(o => { if(o.geometry && !o.userData.keepGeo) o.geometry.dispose(); const ms = Array.isArray(o.material) ? o.material : [o.material]; ms.forEach(m => { if(m && m.__own) m.dispose(); }); }); grp.clear(); };
   const area = pts => { let a = 0; for(let i = 0, j = pts.length - 1; i < pts.length; j = i++) a += (pts[j].x + pts[i].x) * (pts[j].y - pts[i].y); return -a / 2; };
   const rnd = id => { const x = Math.sin(id * 12.9898) * 43758.5453; return x - Math.floor(x); };
 
@@ -319,8 +319,37 @@
     suv:{L:4.85, W:2.0, belt:1.2, hood:1.12, roof:1.85, wsx:1.05, wb:1.48, wr:.4, gw:1.72},
     van:{L:5.2, W:2.0, belt:1.15, hood:1.05, roof:2.25, wsx:1.45, wb:1.75, wr:.38, gw:1.9}
   };
+  /* Model Y 2025 em 3D (models/juniper.glb — modelo de BloxBloger, CC BY-NC 4.0, ver models/CREDITS.md): carregado à parte, só quando a forma é «Tesla» */
+  const GLB = {st:0, scene:null};
+  const loadGLB = () => { if(GLB.st) return; GLB.st = 1;
+    const add = (src, cb) => { if(src === "gltfloader.js" && window.GLTFLoader) return cb(); if(src === "meshopt_decoder.js" && window.MeshoptDecoder) return cb(); const sc = document.createElement("script"); sc.src = src + "?v=r149"; sc.onload = cb; sc.onerror = () => { GLB.st = 3; }; document.head.appendChild(sc); };
+    add("meshopt_decoder.js", () => add("gltfloader.js", () => { try{
+      const ld = new window.GLTFLoader(); ld.setMeshoptDecoder(window.MeshoptDecoder);
+      ld.load("models/juniper.glb", g => { const sc = g.scene;
+        /* rodas normais (não as desportivas), sem spoiler e sem o habitáculo (não se vê pelos vidros escuros e poupa triângulos) */
+        const drop = []; sc.traverse(o => { if(/^(wheel_sport|performance_spoiler|cabin|seat|steering)$/.test(o.name)) drop.push(o); }); drop.forEach(o => o.parent && o.parent.remove(o));
+        sc.traverse(o => { if(o.isMesh){ o.castShadow = true; o.receiveShadow = true; } });
+        GLB.scene = sc; GLB.st = 2; carKey = ""; try{ LZ.log("vista 3D: Model Y 3D carregado", {}); }catch(e){} },
+        undefined, () => { GLB.st = 3; try{ LZ.log("vista 3D: Model Y 3D falhou", {}); }catch(e){} });
+    }catch(e){ GLB.st = 3; } })); };
   const buildCar = () => {
-    const shp = cfg.carShape || "tesla", key = shp + (cfg.carColor || "") + thName; if(key === carKey) return; carKey = key; disposeGroup(carG);
+    const shp = cfg.carShape || "tesla", key = shp + (cfg.carColor || "") + thName + GLB.st; if(key === carKey) return; carKey = key; disposeGroup(carG);
+    if(shp === "tesla" && GLB.st === 0 && cfg.fsdGlb !== false) loadGLB();
+    if(shp === "tesla" && GLB.st === 2 && GLB.scene){
+      const env = ENV[thName] || null, color = PAINT[cfg.carColor || "branco"] || PAINT.branco;
+      const sh = new T.Mesh(new T.PlaneGeometry(3.0, 5.8), new T.MeshBasicMaterial({map:shadowTex, transparent:true, depthWrite:false, opacity:thName === "day" ? .7 : .9})); sh.material.__own = 1; sh.rotation.x = -Math.PI / 2; sh.position.y = .03; carG.add(sh);
+      const car = GLB.scene.clone(true);
+      car.traverse(o => { if(!o.isMesh) return; o.userData.keepGeo = true; const ms = Array.isArray(o.material) ? o.material : [o.material];
+        o.material = ms.map(m => { const c = m.clone(); c.__own = 1; c.envMap = env; c.envMapIntensity = /glass/.test(m.name) ? 1.6 : 1.1;
+          if(/glass/.test(m.name)){ c.color = new T.Color(0x0a1016); if("transmission" in c) c.transmission = 0; c.opacity = Math.max(c.opacity || 1, .85); c.roughness = .03; c.metalness = .25; }
+          if(m.name === "exterior_paint"){ c.color = new T.Color(color); if("clearcoat" in c){ c.clearcoat = 1; c.clearcoatRoughness = .05; } c.metalness = .55; c.roughness = .26; }
+          if(/taillight_led/.test(m.name) && "emissiveIntensity" in c) c.emissiveIntensity = thName === "night" ? 3 : 1.2;
+          if(/headlight_led|signature_led/.test(m.name) && "emissiveIntensity" in c) c.emissiveIntensity = thName === "night" ? 3 : 1;
+          return c; });
+        if(o.material.length === 1) o.material = o.material[0]; });
+      carG.add(car);
+      if(thName === "night"){ const tl = new T.PointLight(0xff2033, .5, 5, 2); tl.position.set(0, .9, 2.9); carG.add(tl); }
+      return; }
     const color = PAINT[cfg.carColor || "branco"] || PAINT.branco, env = ENV[thName] || null;
     const sh = new T.Mesh(new T.PlaneGeometry(3.2, 6.0), new T.MeshBasicMaterial({map:shadowTex, transparent:true, depthWrite:false, opacity:thName === "day" ? .75 : .95})); sh.material.__own = 1; sh.rotation.x = -Math.PI / 2; sh.position.y = .11; carG.add(sh);
     if(shp === "arrow" || shp === "dot"){

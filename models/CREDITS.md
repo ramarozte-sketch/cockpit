@@ -1,0 +1,15 @@
+# Model Y 2025 «Juniper» (models/juniper.glb)
+
+- Autor do modelo: BloxBloger — https://sketchfab.com/BloxBloger
+- Original: «2025 Tesla Model Y» — https://sketchfab.com/3d-models/2025-tesla-model-y-619601e7800d418da5922c4fa7833f74
+- Licença: Creative Commons Atribuição-NãoComercial 4.0 (CC BY-NC 4.0) — https://creativecommons.org/licenses/by-nc/4.0/
+- Ficheiro preparado pelo projeto «Tesla Studio» (aditano, https://github.com/aditano/tesla-studio):
+  eixos em metros (+Y para cima, −Z para a frente), comprimento ajustado a 4,794 m pelo manual do Model Y,
+  materiais físicos (pintura, vidro, luzes, pneus) e compressão meshopt sem perdas.
+- No Cockpit: usado sem alterações ao ficheiro; a cor da pintura e a intensidade das luzes são mudadas ao desenhar.
+- Uso pessoal, sem fins comerciais, como a licença exige. «Tesla» e o desenho do veículo pertencem aos respetivos donos.
+
+# Leitores (gltfloader.js, meshopt_decoder.js)
+
+- GLTFLoader do three.js r149 (licença MIT) e descodificador meshoptimizer (licença MIT, Arseny Kapoulkine),
+  convertidos para script clássico pelo Cockpit.
