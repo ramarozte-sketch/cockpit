@@ -3689,7 +3689,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v743";
+const APP_VERSION = "v744";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -27107,6 +27107,74 @@ body.layout-tesla .view.navview{height:calc(100vh - 160px)}
     window.__ttInc = async b => { const k = [b.s, b.n, b.w, b.e].map(x => x.toFixed(3)).join("|"), m = memo.get(k);
       if(m && Date.now() - m.t < 90000) return m.r; const r = await _inc(b); memo.set(k, {t:Date.now(), r}); if(memo.size > 60) memo.delete(memo.keys().next().value); return r; };
   }, 4000);
+})();
+</script>
+<script>/* v744: dados abertos da Câmara de Lisboa (CC0 / CC-BY):
+   · radares municipais de velocidade («Localização de radares») juntos aos do OpenStreetMap;
+   · condicionamentos de trânsito ativos («Condicionamentos de Trânsito», tempo real) como alertas no percurso.
+   Os endereços dos ficheiros são lidos do catálogo público (API CKAN de dados.cm-lisboa.pt), por isso continuam a funcionar se a Câmara os mudar. */
+(function(){
+  const LX = {s:38.68, n:38.81, w:-9.24, e:-9.08}, CAT = "https://dados.cm-lisboa.pt/api/3/action/package_show?id=";
+  const inLx = (la, lo) => la >= LX.s && la <= LX.n && lo >= LX.w && lo <= LX.e;
+  const near = p => p && p.lat > LX.s - .25 && p.lat < LX.n + .25 && p.lon > LX.w - .3 && p.lon < LX.e + .3;
+  const get = async (u, txt) => { for(const url of [u, (typeof HASPX === "function" && HASPX()) ? px(u) : null].filter(Boolean)){
+      try{ const c = new AbortController(), tm = setTimeout(() => c.abort(), 20000); const r = await fetch(url, {signal:c.signal}); clearTimeout(tm);
+        if(r.ok) return txt ? await r.text() : await r.json(); }catch(e){} } return null; };
+  const resUrl = async (id, want) => { const j = await get(CAT + id); const rs = (j && j.result && j.result.resources) || [];
+    const pick = rs.find(r => want.test(String(r.format || "") + " " + String(r.url || ""))) || rs[0]; return pick ? pick.url : null; };
+  const LXD = window.__LXD = {cams:[], cond:[], tCams:0, tCond:0, err:""};
+  /* radares: uma vez por semana */
+  const loadCams = async () => { try{
+      const m = LS.get("lxCams", null); if(m && Date.now() - m.t < 7 * 864e5 && m.c.length){ LXD.cams = m.c; LXD.tCams = m.t; return; }
+      let u = await resUrl("localizacao-de-radares", /geojson/i); if(!u) { LXD.err = "radares: catálogo"; return; }
+      if(/FeatureServer|MapServer/i.test(u) && !/f=geojson/i.test(u)) u = u.replace(/\/?(\?.*)?$/, "") + "/query?outFields=*&where=1%3D1&outSR=4326&f=geojson";
+      const j = await get(u); const fs = (j && j.features) || [];
+      const c = []; fs.forEach((f, i) => { const g = f.geometry || {}; let co = g.coordinates; if(!co) return;
+        if(g.type === "MultiPoint") co = co[0]; if(!Array.isArray(co) || Math.abs(co[0]) > 180) return;
+        const pr = f.properties || {}, mx = parseInt(pr.velocidade || pr.VELOCIDADE || pr.limite || pr.LIMITE || pr.maxspeed || "", 10);
+        c.push({id:"lx" + (pr.OBJECTID || pr.objectid || pr.id || i), lat:+co[1], lon:+co[0], max:isFinite(mx) && mx > 0 ? mx : null, lx:1}); });
+      LXD.cams = c; LXD.tCams = Date.now(); if(c.length) LS.set("lxCams", {t:Date.now(), c});
+      try{ LZ.log("lisboa: radares municipais", {n:c.length, fonte:String(u).slice(0, 90), campos:Object.keys((fs[0] || {}).properties || {}).slice(0, 12).join(",")}); }catch(e){}
+    }catch(e){ LXD.err = "radares: " + e; } };
+  /* condicionamentos: CSV com a coluna «position» em GeoJSON; atualiza de 10 em 10 min */
+  const csv = t => { const rows = []; let row = [], f = "", q = false;
+    for(let i = 0; i < t.length; i++){ const ch = t[i];
+      if(q){ if(ch === '"'){ if(t[i + 1] === '"'){ f += '"'; i++; } else q = false; } else f += ch; continue; }
+      if(ch === '"') q = true; else if(ch === "," || ch === ";"){ row.push(f); f = ""; } else if(ch === "\n"){ row.push(f); rows.push(row); row = []; f = ""; } else if(ch !== "\r") f += ch; }
+    if(f || row.length){ row.push(f); rows.push(row); } return rows; };
+  let condUrl = null;
+  const loadCond = async () => { try{
+      if(!condUrl) condUrl = await resUrl("condicionamentos-de-transito", /csv/i); if(!condUrl){ LXD.err = "condicionamentos: catálogo"; return; }
+      const t = await get(condUrl, true); if(!t) return; const R = csv(t); if(R.length < 2) return;
+      const H = R[0].map(h => h.trim().toLowerCase()), ix = k => H.indexOf(k);
+      const iP = ix("position"), iR = ix("restricao_circulacao"), iM = ix("morada"), iI = ix("impacto"), iMo = ix("motivo"), iId = ix("entity_id");
+      const out = [];
+      R.slice(1).forEach((r, n) => { try{ let g = JSON.parse(r[iP]); if(g && g.type === "Feature") g = g.geometry; if(!g) return;
+          let pts = g.coordinates; if(g.type === "Point") pts = [pts]; else if(g.type === "Polygon" || g.type === "MultiLineString") pts = pts[0]; else if(g.type === "MultiPolygon") pts = pts[0][0];
+          if(!pts || !pts.length || !Array.isArray(pts[0])) return; const a = pts[0], b = pts[pts.length - 1]; if(!inLx(a[1], a[0])) return;
+          const restr = String(r[iR] || "Condicionamento"), corte = /corte|encerr|fechad/i.test(restr), rel = /relevante|elevad|alto/i.test(String(r[iI] || ""));
+          out.push({id:"lxc" + (r[iId] || n), lat:a[1], lon:a[0], lat2:b[1], lon2:b[0], ico:corte ? "⛔" : "🚧", txt:corte ? "Rua cortada" : restr.slice(0, 40),
+            desc:String(r[iMo] || ""), street:(String(r[iM] || "") + (r[iMo] ? " · " + r[iMo] : "")).slice(0, 80), bad:corte || rel, jam:0, delay:0, lx:1}); }catch(e){} });
+      LXD.cond = out; LXD.tCond = Date.now();
+      try{ LZ.log("lisboa: condicionamentos", {n:out.length, linhas:R.length - 1, colunas:H.slice(0, 10).join(",")}); }catch(e){}
+    }catch(e){ LXD.err = "condicionamentos: " + e; } };
+  /* junta aos radares e aos alertas que o Cockpit já usa */
+  const merge = () => { try{
+      if(cfg.radarOn && LXD.cams.length && typeof RD !== "undefined"){ const ids = new Set(RD.cams.map(c => String(c.id)));
+        const add = LXD.cams.filter(c => !ids.has(c.id) && !RD.cams.some(o => Math.abs(o.lat - c.lat) < .0004 && Math.abs(o.lon - c.lon) < .0005));
+        if(add.length){ RD.cams = RD.cams.concat(add); try{ rdDrawCams(); }catch(e){} } }
+      const TR = window.__TR; if(TR && LXD.cond.length && cfg.trafficOn !== false){
+        const ids = new Set(TR.alerts.map(a => a.id)); const add = LXD.cond.filter(a => !ids.has(a.id));
+        TR.rA = (TR.rA || []).filter(a => !a.lx).concat(LXD.cond);
+        if(add.length){ TR.alerts = TR.alerts.filter(a => !a.lx || LXD.cond.some(c => c.id === a.id)).concat(add); try{ window.__trDraw && window.__trDraw(); }catch(e){} } }
+    }catch(e){} };
+  const pos = () => { try{ return (typeof rdPos === "function" && rdPos()) || (typeof nv !== "undefined" && nv.pos) || null; }catch(e){ return null; } };
+  const tick = async () => { const p = pos(); const dest = (typeof nv !== "undefined" && nv.dest) || null;
+    if(!near(p) && !near(dest)) return;
+    if(cfg.radarOn && Date.now() - LXD.tCams > 6 * 36e5) await loadCams();
+    if(cfg.trafficOn !== false && Date.now() - LXD.tCond > 6e5) await loadCond();
+    merge(); };
+  setTimeout(tick, 8000); setInterval(tick, 60000); setInterval(merge, 15000);
 })();
 </script>
 </body>
