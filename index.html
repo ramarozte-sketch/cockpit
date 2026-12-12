@@ -3689,7 +3689,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v749";
+const APP_VERSION = "v750";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -27518,5 +27518,43 @@ body.nvOn:not(.nvFull) .nvmapbtns .btn.nfOn{background:#ffffff1c !important}
 body.nvOn:not(.nvFull) .nvmapbtns .btn.nfOff{opacity:.45}
 body.nvOn:not(.nvFull) #nvRepMenu{bottom:76px}
 </style>
+<script>/* v750: alertas do Waze vindos do telemóvel (app Cockpit Cast › «Alertas do Waze no Cockpit»).
+   A app lê os avisos que o Waze lhe mostra e deixa-os na box (/sync, identificador derivado da chave); aqui são colocados
+   no percurso à distância indicada pelo Waze, desenhados no mapa e ditos em voz. */
+(function(){
+  const KIND = {policia:["👮", "Polícia", 1], acidente:["💥", "Acidente", 1], radar:["📷", "Radar", 1], fechada:["⛔", "Estrada cortada", 1], obras:["🚧", "Obras", 0], transito:["🚗", "Trânsito", 0], perigo:["⚠️", "Perigo na via", 0]};
+  const slot = () => { const sec = String(cfg.pkey || "").trim(); if(!sec) return null;
+    const h = VC.sha256(new TextEncoder().encode("cockpit-wz|" + sec)), A = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; let id = ""; for(let i = 0; i < 6; i++) id += A[h[i] % 32]; return id; };
+  const W = window.__WZA = {list:[], lastT:0, ok:0, fail:0};
+  const spoken = new Set();
+  const place = (a, carNow) => { /* ponto no percurso a «d» metros à frente do carro, quando o Waze diz a distância */
+    try{ if(a.d > 0 && typeof nv !== "undefined" && nv.r && nv.r.pts && carNow){ const pr = nvProject(carNow.lat, carNow.lon);
+        if(pr && pr.d < 60){ const s = Math.min(nv.r.total, pr.s + a.d), c = nv.r.cum, P = nv.r.pts; let i = 0; while(i < c.length - 2 && c[i + 1] < s) i++;
+          const t = c[i + 1] > c[i] ? (s - c[i]) / (c[i + 1] - c[i]) : 0; return {lat:P[i][0] + (P[i + 1][0] - P[i][0]) * t, lon:P[i][1] + (P[i + 1][1] - P[i][1]) * t}; } } }catch(e){}
+    return carNow ? {lat:carNow.lat, lon:carNow.lon} : null; };
+  let busy = false;
+  const poll = async () => {
+    if(busy) return; busy = true;
+    try{
+      if(document.hidden) return; const id = slot(); if(!id || typeof castBases !== "function") return;
+      let j = null; for(const b of castBases()){ try{ const r = await fetch(syncUrl(b.base, b.key, id), {cache:"no-store"}); if(r.ok){ j = await r.json(); break; } }catch(e){} }
+      if(!j || !Array.isArray(j.a)){ W.fail++; return; } W.ok++;
+      const p = typeof rdPos === "function" ? rdPos() : null;
+      j.a.forEach(a => { const key = "wz" + a.k + a.t; if(W.list.some(x => x.id === key) || Date.now() - a.t > 10 * 60000) return;
+        const k = KIND[a.k] || KIND.perigo; const at = place(a, p); if(!at) return;
+        W.list.push({id:key, lat:at.lat, lon:at.lon, ico:k[0], txt:k[1] + " (Waze)", street:"Avisado no Waze" + (a.d > 0 ? " a " + (a.d >= 1000 ? (a.d / 1000).toLocaleString("pt-PT", {maximumFractionDigits:1}) + " km" : a.d + " m") : ""), bad:!!k[2], jam:0, delay:0, wz:1, t:a.t});
+        if(!spoken.has(key)){ spoken.add(key); const fala = "Waze: " + k[1].toLowerCase() + (a.d > 0 ? " a " + (a.d >= 1000 ? (Math.round(a.d / 100) / 10).toLocaleString("pt-PT") + " quilómetros" : Math.round(a.d / 50) * 50 + " metros") : " perto");
+          try{ (typeof speak === "function" ? speak : ckTTS)(fala); }catch(e){} try{ toast(k[0] + " " + fala); }catch(e){}
+          try{ LZ.log("waze telemóvel: alerta", {tipo:a.k, d:a.d}); }catch(e){} } });
+      W.list = W.list.filter(x => Date.now() - x.t < 12 * 60000);
+      const TR = window.__TR; if(TR){ TR.rA = (TR.rA || []).filter(a => !a.wz).concat(W.list);
+        const ids = new Set(W.list.map(a => a.id)); TR.alerts = TR.alerts.filter(a => !a.wz || ids.has(a.id)); const have = new Set(TR.alerts.map(a => a.id));
+        let ch = false; W.list.forEach(a => { if(!have.has(a.id)){ TR.alerts.push(a); ch = true; } }); if(ch) try{ window.__trDraw && window.__trDraw(); }catch(e){} }
+    }catch(e){} finally{ busy = false; } };
+  /* a navegar: de 4 em 4 s; sem navegação mas em andamento: de 10 em 10 s */
+  let n = 0; setInterval(() => { n++; const nav = typeof nv !== "undefined" && nv.active; const p = typeof rdPos === "function" ? rdPos() : null; const moving = p && p.kmh > 8;
+    if(nav || (moving && n % 3 === 0)) poll(); }, 4000);
+})();
+</script>
 </body>
 </html>
