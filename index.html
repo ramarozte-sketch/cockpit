@@ -3689,7 +3689,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v746";
+const APP_VERSION = "v747";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -27264,7 +27264,7 @@ body.nvFull .nvmapbtns{z-index:1000}
         mapEl.style.setProperty("left", ((W - D) / 2) + "px", "important"); mapEl.style.setProperty("top", (H * .6 - D / 2) + "px", "important");
         mapEl.style.transform = "rotate(" + (-shownH) + "deg)"; }
       else { ["width", "height", "left", "top", "transform"].forEach(k => mapEl.style.removeProperty(k)); }
-      try{ nvMap && nvMap.invalidateSize({pan:false}); }catch(e){} };
+      try{ nvMap && nvMap.invalidateSize({pan:false}); if(nvMap && nv.pos && (rotOn || nv.follow)) nvMap.setView([nv.pos.lat, nv.pos.lon], nvMap.getZoom(), {animate:false}); }catch(e){} };
     const setRot = on => { if(on === rotOn) return; rotOn = on; box.classList.toggle("nvRot", on); layout();
       try{ if(nv.pos && nvMap) nvMap.setView([nv.pos.lat, nv.pos.lon], on ? 18 : nvMap.getZoom(), {animate:false}); }catch(e){} };
     const ic = () => { const el = document.getElementById("nvTeslaIc"); if(!el) setIcon(); return document.getElementById("nvTeslaIc"); };
@@ -27303,6 +27303,77 @@ body.nvFull .nvmapbtns{z-index:1000}
     setInterval(() => { try{ watch(); if(nvMap && !ic()) setIcon(); setRot(want()); }catch(e){} }, 1500);
     new ResizeObserver(() => layout()).observe(box);
   }catch(e){ console.log("v746", e); }
+})();
+</script>
+<style>
+/* v747: ecrã total da navegação redesenhado — cartões escuros translúcidos, barra de botões compacta, próximo alerta junto da manobra */
+/* fora do ecrã total: o contador de alertas passa para cima à direita, sem tapar os botões */
+.navmapbox .wzChip{left:auto;right:12px;bottom:auto;top:12px;font-size:12px;opacity:.9}
+.navmapbox:has(#nvBanner:not([hidden])) .wzChip{top:auto;bottom:74px}
+body.nvFull .wzChip{display:none !important}
+body.nvFull .nvbanner{background:rgba(12,17,26,.88) !important;color:#fff !important;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border:1px solid #ffffff1a;border-radius:20px !important;padding:12px 18px 12px 12px !important;gap:14px !important;box-shadow:0 12px 34px #0008 !important;max-width:min(520px,48vw) !important}
+body.nvFull .nvbanner .nvarrow{background:var(--accent,#3d9bff);color:#fff;border-radius:16px;width:72px !important;height:72px;display:flex;align-items:center;justify-content:center;font-size:46px !important}
+body.nvFull .nvbanner b{font:700 38px/1 var(--f-digital,system-ui) !important;color:#fff}
+body.nvFull .nvbanner #nvNextText{font-size:18px !important;color:#d7e3f2;margin-top:4px}
+/* viagem: um só cartão com três colunas */
+body.nvFull #nvFullInfo{top:16px !important;right:16px !important;gap:0 !important;background:rgba(12,17,26,.88);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border:1px solid #ffffff1a;border-radius:20px;box-shadow:0 12px 34px #0008;overflow:hidden}
+body.nvFull #nvFullInfo .fi{background:none !important;box-shadow:none !important;border-radius:0 !important;padding:10px 18px !important;min-width:0 !important}
+body.nvFull #nvFullInfo .fi + .fi{border-left:1px solid #ffffff1f}
+body.nvFull #nvFullInfo .fi b{font-size:26px !important}
+body.nvFull #nvFullInfo .fi:first-child b{color:#7fe0a2}
+body.nvFull .navmapbox .leaflet-control-zoom{display:none}
+/* próximos alertas, por baixo da manobra */
+#nfAlerts{display:none}
+body.nvFull #nfAlerts{display:flex;flex-direction:column;gap:8px;position:absolute;left:16px;top:122px;z-index:1000;max-width:min(420px,44vw)}
+#nfAlerts .al{display:flex;align-items:center;gap:12px;padding:8px 14px 8px 8px;border-radius:16px;background:rgba(12,17,26,.86);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border:1px solid #ffffff1a;color:#fff;box-shadow:0 8px 24px #0007}
+#nfAlerts .al.bad{border-color:#ff5c5c88;background:rgba(70,12,16,.9)}
+#nfAlerts .al.cam{border-color:#ffb74d88}
+#nfAlerts .ic{width:42px;height:42px;border-radius:12px;background:#ffffff14;display:flex;align-items:center;justify-content:center;font-size:24px;flex:none}
+#nfAlerts .tx{min-width:0;flex:1}
+#nfAlerts .tx b{display:block;font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#nfAlerts .tx small{display:block;font-size:13px;color:#aebbd0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#nfAlerts .dd{font:700 20px/1 var(--f-digital,system-ui);flex:none}
+#nfAlerts .more{font-size:12px;color:#aebbd0;padding-left:6px}
+/* barra de botões: só ícones, ao centro em baixo */
+body.nvFull .nvmapbtns{left:50% !important;right:auto !important;bottom:18px !important;transform:translateX(-50%);gap:4px !important;padding:6px;border-radius:999px;background:rgba(12,17,26,.88);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border:1px solid #ffffff1a;box-shadow:0 12px 34px #0008}
+body.nvFull .nvmapbtns .btn{min-width:58px !important;height:52px !important;min-height:52px !important;padding:0 14px !important;border-radius:999px !important;border:none !important;background:transparent !important;font-size:22px !important;justify-content:center;color:#fff}
+body.nvFull .nvmapbtns .btn.on,body.nvFull .nvmapbtns .btn.nfOn{background:#ffffff1c !important}
+body.nvFull .nvmapbtns .btn.nfOff{opacity:.45}
+body.nvFull .nvmapbtns .btn span{display:none !important}
+body.nvFull .nvmapbtns .btn i.ic{margin:0 !important;font-size:22px}
+body.nvFull #nvFullBtn{background:#ffffff14 !important}
+body.nvFull #trBanner{top:auto !important;bottom:92px}
+</style>
+<script>/* v747: no ecrã total, botões só com ícone (o nome completo fica no toque longo/leitor) e cartões dos próximos alertas */
+(function(){
+  try{
+    const mb = document.querySelector(".navmapbox"); if(!mb) return;
+    const al = document.createElement("div"); al.id = "nfAlerts"; mb.appendChild(al);
+    const full = () => document.body.classList.contains("nvFull");
+    const btns = () => [...document.querySelectorAll(".nvmapbtns .btn")];
+    /* separa o ícone do nome: no ecrã total o nome fica escondido (continua no title e para o leitor) */
+    const compact = () => btns().forEach(b => { const t = b.textContent.trim(); b.title = t; b.setAttribute("aria-label", t);
+        if(!b.querySelector("span") && !b.querySelector("i.ic")){ const m = /^(\S+)\s+(.+)$/u.exec(t); if(m) b.innerHTML = m[1] + '<span class="nfL"> ' + m[2].replace(/[&<]/g, c => c === "&" ? "&amp;" : "&lt;") + "</span>"; }
+        b.classList.toggle("nfOff", b.id === "nvTraffic" && /deslig/i.test(t)); b.classList.toggle("nfOn", b.id === "nvHeadBtn" && !/norte/i.test(t)); });
+    const restore = () => btns().forEach(b => b.classList.remove("nfOff", "nfOn"));
+    const fmt = m => m < 1000 ? Math.max(10, Math.round(m / 10) * 10) + " m" : (m / 1000).toLocaleString("pt-PT", {maximumFractionDigits:1}) + " km";
+    const esc = t => String(t || "").replace(/[&<>"]/g, c => ({"&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;"})[c]);
+    const alerts = () => { try{
+      const p = typeof rdPos === "function" ? rdPos() : null; if(!p || !window.__trRoute){ al.innerHTML = ""; return; }
+      const f = window.__trRoute(p); if(!f){ al.innerHTML = ""; return; }
+      const TR = window.__TR || {alerts:[]}, list = (TR.alerts || []).map(a => ({a, d:f(a)})).filter(x => x.d != null && x.d < 15000).sort((x, y) => x.d - y.d);
+      let cam = null; try{ if(cfg.radarOn && typeof RD !== "undefined") (RD.cams || []).forEach(c => { const d = f(c); if(d != null && d < 5000 && (!cam || d < cam.d)) cam = {c, d}; }); }catch(e){}
+      const rows = [];
+      if(cam) rows.push({cls:"cam", ic:"📷", t:"Radar" + (cam.c.max ? " · " + cam.c.max + " km/h" : ""), s:"Controlo de velocidade", d:cam.d});
+      list.slice(0, cam ? 1 : 2).forEach(x => rows.push({cls:x.a.bad ? "bad" : "", ic:x.a.ico, t:x.a.txt, s:x.a.street || x.a.desc || "", d:x.d}));
+      rows.sort((a, b) => a.d - b.d);
+      const more = list.length - rows.filter(r => r.cls !== "cam").length;
+      al.innerHTML = rows.map(r => `<div class="al ${r.cls}"><span class="ic">${esc(r.ic)}</span><span class="tx"><b>${esc(r.t)}</b>${r.s ? `<small>${esc(r.s)}</small>` : ""}</span><span class="dd">${fmt(r.d)}</span></div>`).join("") +
+        (more > 0 ? `<div class="more">+${more} ${more === 1 ? "alerta" : "alertas"} no percurso</div>` : "");
+    }catch(e){} };
+    let was = false;
+    setInterval(() => { const on = full(); if(on){ compact(); alerts(); } else if(was) restore(); was = on; }, 700);
+  }catch(e){ console.log("v747", e); }
 })();
 </script>
 </body>
