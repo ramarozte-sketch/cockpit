@@ -3689,7 +3689,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v751";
+const APP_VERSION = "v752";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -27263,7 +27263,7 @@ body.nvFull .nvmapbtns{z-index:1000}
         nvCarMk.setIcon(LFX().divIcon({className:"", html:'<div class="nvTesla" id="nvTeslaIc" style="transform:rotate(' + shownH + 'deg)">' + CAR + '</div>', iconSize:[34,54], iconAnchor:[17,27]}));
         nvCarMk.setZIndexOffset && nvCarMk.setZIndexOffset(1000); }catch(e){} };
     const want = () => cfg.nvHeadUp !== false && typeof nv !== "undefined" && nv.active && nv.follow !== false;
-    const layout = () => { const W = box.clientWidth, H = box.clientHeight; if(!W || !H) return;
+    const layout = () => { const W = box.clientWidth, H = box.clientHeight - (document.body.classList.contains("nvFull") ? 0 : 66); if(!W || !H) return;
       if(rotOn){ const D = Math.ceil(Math.hypot(W, H * 1.2)) + 24;
         mapEl.style.setProperty("width", D + "px", "important"); mapEl.style.setProperty("height", D + "px", "important");
         mapEl.style.setProperty("left", ((W - D) / 2) + "px", "important"); mapEl.style.setProperty("top", (H * .6 - D / 2) + "px", "important");
@@ -27576,6 +27576,46 @@ body.nvOn:not(.nvFull) #nvRepMenu{bottom:76px}
       try{ toast({on:"Som da navegação ligado.", alerts:"Só os alertas (sem instruções de viragem).", off:"Navegação em silêncio."}[cfg.nvSound]); }catch(e){} };
     paint(); bx.insertBefore(b, bx.firstChild.nextSibling);
   }catch(e){ console.log("v751", e); }
+})();
+</script>
+<style>
+/* v752: fora do ecrã total, os botões do mapa ficam numa faixa por baixo do mapa (não tapam o mapa nem ficam cortados) */
+body:not(.nvFull) .navmapbox #navMap{bottom:66px !important}
+body:not(.nvFull) .navmapbox .nvmapbtns{position:absolute !important;left:0 !important;right:0 !important;bottom:0 !important;top:auto !important;transform:none !important;height:66px;padding:6px 8px !important;gap:4px !important;
+  display:flex;justify-content:space-evenly;align-items:stretch;border-radius:0 !important;background:var(--panel-2,#141b24) !important;border:none !important;border-top:1px solid var(--line,#ffffff1a) !important;box-shadow:none !important;overflow-x:auto;scrollbar-width:none}
+body:not(.nvFull) .navmapbox .nvmapbtns .btn{flex:1 1 0;min-width:54px !important;max-width:110px;height:auto !important;min-height:0 !important;padding:2px 4px !important;border-radius:12px !important;border:none !important;background:transparent !important;
+  display:flex !important;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:20px !important;line-height:1.1;color:var(--ink,#fff);white-space:nowrap}
+body:not(.nvFull) .navmapbox .nvmapbtns .btn span{display:block !important;font-size:11px !important;font-weight:600;opacity:.75;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+body:not(.nvFull) .navmapbox .nvmapbtns .btn i.ic{margin:0 !important;width:24px !important;height:24px !important;min-width:24px;flex:none;display:block !important;background:currentColor;-webkit-mask-size:contain;mask-size:contain;-webkit-mask-repeat:no-repeat;mask-repeat:no-repeat;-webkit-mask-position:center;mask-position:center}
+body.nvFull .nvmapbtns .btn i.ic{display:inline-block;width:24px;height:24px;background:currentColor;-webkit-mask-size:contain;mask-size:contain;-webkit-mask-repeat:no-repeat;mask-repeat:no-repeat;-webkit-mask-position:center}
+body:not(.nvFull) .navmapbox .nvmapbtns .btn.nfOn,body:not(.nvFull) .navmapbox .nvmapbtns .btn.on{background:#ffffff14 !important;color:#9be3ff}
+body:not(.nvFull) .navmapbox .nvmapbtns .btn.nfOff{opacity:.45}
+body:not(.nvFull) .navmapbox .nvmapbtns .btn:active{background:#ffffff1f !important}
+body:not(.nvFull) #spdW{bottom:80px}
+body:not(.nvFull) .navmapbox .wzChip{bottom:auto !important;top:12px}
+body:not(.nvFull) .navmapbox .leaflet-bottom{bottom:66px}
+body:not(.nvFull) #nvRepMenu{bottom:76px}
+body:not(.nvFull) .navmapbox{min-height:386px}
+</style>
+<script>/* v752: legenda curta debaixo de cada ícone (fora do ecrã total) */
+(function(){
+  const SHORT = {nvRecenter:"Centrar", nvSound:null, nvTraffic:"Trânsito", nvMapSrc:"Mapa", nvReport:"Relatar", nvHeadBtn:null, nvFullBtn:"Ecrã total"};
+  const fix = () => { if(document.body.classList.contains("nvFull")) return;
+    document.querySelectorAll(".navmapbox .nvmapbtns .btn").forEach(b => { const t = b.textContent.trim(); if(b._v752 === t) return;
+      const m = /^(\S+)\s+(.+)$/u.exec(t); let ic = m ? m[1] : t, lab = m ? m[2] : "";
+      if(b.id === "nvRecenter"){ ic = "◎"; lab = "Centrar"; }
+      if(b.id === "nvMapSrc") lab = /satélite/i.test(t) ? "Satélite" : /tomtom/i.test(t) ? "TomTom" : "Mapa";
+      if(b.id === "nvTraffic") lab = /deslig/i.test(t) ? "Trânsito off" : "Trânsito";
+      if(b.id === "nvSound") lab = /deslig/i.test(t) ? "Silêncio" : /alertas/i.test(t) ? "Só alertas" : "Som";
+      if(b.id === "nvHeadBtn") lab = /norte/i.test(t) ? "Norte" : "Em frente";
+      if(b.id === "nvFullBtn"){ ic = "⛶"; lab = /sair/i.test(t) ? "Sair" : "Ecrã total"; }
+      if(b.querySelector("i.ic")){ const sp = b.querySelector("span"); if(sp) sp.textContent = lab || sp.textContent; b._v752 = b.textContent.trim(); return; }
+      if(!b.title) b.title = t; b.setAttribute("aria-label", t);
+      b.innerHTML = '<b class="nfI" style="font-weight:400">' + ic + '</b><span class="nfL">' + lab + "</span>"; b._v752 = b.textContent.trim();
+      b.classList.toggle("nfOff", (b.id === "nvTraffic" && /deslig/i.test(t)) || (b.id === "nvSound" && /deslig/i.test(t)));
+      b.classList.toggle("nfOn", b.id === "nvHeadBtn" && !/norte/i.test(t)); }); };
+  setInterval(fix, 600); setTimeout(fix, 1500);
+  setTimeout(() => { try{ nvMap && nvMap.invalidateSize(); }catch(e){} }, 2500);
 })();
 </script>
 </body>
