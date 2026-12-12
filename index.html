@@ -3689,7 +3689,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v744";
+const APP_VERSION = "v745";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -27175,6 +27175,59 @@ body.layout-tesla .view.navview{height:calc(100vh - 160px)}
     if(cfg.trafficOn !== false && Date.now() - LXD.tCond > 6e5) await loadCond();
     merge(); };
   setTimeout(tick, 8000); setInterval(tick, 60000); setInterval(merge, 15000);
+})();
+</script>
+<style>
+/* v745: Mapa em ecrã total durante a navegação (só o essencial) */
+#nvFullBtn{display:none}
+body.nvOn #nvFullBtn{display:inline-flex;align-items:center}
+#nvFullInfo{display:none}
+body.nvFull header.top,body.nvFull nav.rail,body.nvFull #tsPanel,body.nvFull .navside,body.nvFull #kikoBox,body.nvFull #avBox{display:none !important}
+body.nvFull .navmapbox{position:fixed !important;inset:0 !important;z-index:8000 !important;width:100vw !important;height:100vh !important;max-height:none !important;border-radius:0 !important;margin:0 !important}
+body.nvFull #navMap{width:100% !important;height:100% !important}
+body.nvFull .nvbanner{left:16px !important;right:auto !important;top:16px !important;max-width:min(560px,60vw);font-size:1.15em}
+body.nvFull #nvFullInfo{display:flex;position:absolute;top:16px;right:64px;z-index:1000;gap:10px;align-items:stretch}
+#nvFullInfo .fi{background:rgba(10,14,20,.86);color:#fff;border-radius:14px;padding:8px 14px;min-width:86px;text-align:center;box-shadow:0 4px 18px #0007}
+#nvFullInfo .fi span{display:block;font-size:12px;opacity:.7;text-transform:uppercase;letter-spacing:.05em}
+#nvFullInfo .fi b{font:700 24px/1.15 var(--f-digital,system-ui)}
+#nvFullInfo .fi.lim b{color:#ff5252}
+body.nvFull .nvmapbtns{z-index:1000}
+/* setas das manobras em desenho (o browser do Tesla não tem os símbolos ↰ ↱) */
+#nvArrow svg{width:1em;height:1em;display:block}
+</style>
+<script>/* v745: botão «⛶ Ecrã total» / «✕ Sair» no Mapa com a navegação ativa; fica só o mapa, a próxima manobra, chegada, distância e tempo */
+(function(){
+  try{
+    const box = document.querySelector(".nvmapbtns"); if(!box) return;
+    const b = document.createElement("button"); b.className = "btn"; b.id = "nvFullBtn"; b.textContent = "⛶ Ecrã total"; box.appendChild(b);
+    const mb = document.querySelector(".navmapbox"), info = document.createElement("div"); info.id = "nvFullInfo";
+    info.innerHTML = '<div class="fi"><span>Chegada</span><b id="nfEta">--</b></div><div class="fi"><span>Falta</span><b id="nfDist">--</b></div><div class="fi"><span>Tempo</span><b id="nfTime">--</b></div>';
+    mb.appendChild(info);
+    const fit = () => { try{ nvMap && nvMap.invalidateSize(); }catch(e){} setTimeout(() => { try{ nvMap && nvMap.invalidateSize(); }catch(e){} }, 300); };
+    const set = on => { document.body.classList.toggle("nvFull", on); b.textContent = on ? "✕ Sair do ecrã total" : "⛶ Ecrã total"; fit();
+      try{ if(on && typeof nv !== "undefined" && nv.pos && nvMap) nvMap.setView([nv.pos.lat, nv.pos.lon], Math.max(nvMap.getZoom(), 16)); }catch(e){}
+      try{ LZ.log("mapa: ecrã total", {on}); }catch(e){} };
+    b.onclick = e => { e.preventDefault(); set(!document.body.classList.contains("nvFull")); };
+    document.addEventListener("keydown", e => { if(e.key === "Escape" && document.body.classList.contains("nvFull")) set(false); });
+    const T = id => (document.getElementById(id) || {}).textContent || "--";
+    setInterval(() => { try{
+      const act = typeof nv !== "undefined" && !!nv.active, view = typeof currentView === "undefined" || currentView === "nav";
+      document.body.classList.toggle("nvOn", act);
+      if(document.body.classList.contains("nvFull") && (!act || !view)) set(false);
+      if(document.body.classList.contains("nvFull")){ $("nfEta").textContent = T("nvEta"); $("nfDist").textContent = T("nvDist"); $("nfTime").textContent = T("nvTime"); }
+    }catch(e){} }, 1000);
+  }catch(e){ console.log("v745 ecrã total", e); }
+  /* setas das manobras */
+  try{
+    const P = "M12 3l6 7h-4v11h-4V10H6z";
+    const rot = {"↑":0, "↗":45, "↱":90, "↳":135, "↶":180, "↲":225, "↰":270, "↖":315, "←":270, "→":90, "↓":180};
+    const svg = g => { if(g === "⟳" || g === "↻" || g === "↺") return '<svg viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" d="M18 8a7 7 0 1 0 1.5 6"/><path fill="currentColor" d="M20.5 3.5V10H14z"/></svg>';
+      if(!(g in rot)) return null; return '<svg viewBox="0 0 24 24"><path fill="currentColor" transform="rotate(' + rot[g] + ' 12 12)" d="' + P + '"/></svg>'; };
+    const el = document.getElementById("nvArrow");
+    const fix = () => { const t = (el.textContent || "").trim(); if(el.querySelector("svg") && el._g === t) return; const h = svg(t); if(h){ el._g = t; el.innerHTML = h; } };
+    new MutationObserver(() => { if(!el.querySelector("svg") || el.textContent.trim()) fix(); }).observe(el, {childList:true, characterData:true, subtree:true});
+    fix();
+  }catch(e){}
 })();
 </script>
 </body>
