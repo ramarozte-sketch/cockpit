@@ -3689,7 +3689,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v742";
+const APP_VERSION = "v743";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -26880,7 +26880,7 @@ body.dgFull #dgFullBtn{display:none}
       const k = (nv.dest ? nv.dest.lat.toFixed(4) + "," + nv.dest.lon.toFixed(4) : "") + ":" + R.pts.length;
       if(!force && k === routeKey) return; busy = true; routeKey = k;
       try{ const A = [], J = [], seen = new Set();
-        for(const b of boxes(R.pts)){ const r = await inc(b); if(!r) continue; r.A.forEach(a => { if(!seen.has(a.id)){ seen.add(a.id); A.push(a); } }); r.J.forEach(x => J.push(x)); }
+        for(const b of boxes(R.pts)){ const r = await window.__ttInc(b); if(!r) continue; r.A.forEach(a => { if(!seen.has(a.id)){ seen.add(a.id); A.push(a); } }); r.J.forEach(x => J.push(x)); }
         TR.rA = A; TR.rJ = J; TR.src = "TomTom";
         const ids = new Set(TR.alerts.map(a => a.id)); TR.alerts = TR.alerts.concat(A.filter(a => !ids.has(a.id)));
         const jd = new Set(TR.jams.map(x => x.id)); TR.jams = TR.jams.concat(J.filter(x => !jd.has(x.id)));
@@ -27043,6 +27043,70 @@ body.layout-tesla .view.navview{height:calc(100vh - 160px)}
       sync(); });
     return true; };
   let n = 0; const t = setInterval(() => { if(build() || ++n > 40) clearInterval(t); }, 500);
+})();
+</script>
+<script>/* v743: radares ao longo da rota (OpenStreetMap / Overpass) com cache de 7 dias no browser, servidores alternativos
+   e pedidos só às zonas que ainda não estão em cache. Os incidentes do TomTom também ficam em cache 90 s. */
+(function(){
+  const CELL = .05, TTL = 7 * 864e5, KEY = "radarCache743", MIRRORS = ["https://overpass-api.de/api/interpreter", "https://overpass.kumi.systems/api/interpreter", "https://overpass.private.coffee/api/interpreter"];
+  let cache = {}; try{ cache = JSON.parse(localStorage.getItem(KEY) || "{}") || {}; }catch(e){ cache = {}; }
+  const save = () => { try{ const now = Date.now(); Object.keys(cache).forEach(k => { if(now - cache[k].t > TTL) delete cache[k]; });
+      const ks = Object.keys(cache); if(ks.length > 400) ks.sort((a, b) => cache[a].t - cache[b].t).slice(0, ks.length - 400).forEach(k => delete cache[k]);
+      localStorage.setItem(KEY, JSON.stringify(cache)); }catch(e){} };
+  const ck = (la, lo) => Math.floor(la / CELL) + "," + Math.floor(lo / CELL);
+  const bounds = k => { const [a, b] = k.split(",").map(Number); return {s:a * CELL, w:b * CELL, n:(a + 1) * CELL, e:(b + 1) * CELL}; };
+  const fetchCells = async keys => {
+    // agrupa células vizinhas numa só caixa para fazer poucos pedidos
+    const bb = keys.map(bounds); if(!bb.length) return;
+    const s = Math.min(...bb.map(x => x.s)), n = Math.max(...bb.map(x => x.n)), w = Math.min(...bb.map(x => x.w)), e = Math.max(...bb.map(x => x.e));
+    const q = `[out:json][timeout:25];node["highway"="speed_camera"](${s.toFixed(4)},${w.toFixed(4)},${n.toFixed(4)},${e.toFixed(4)});out;`;
+    for(const base of MIRRORS){ for(const url of [base + "?data=" + encodeURIComponent(q), (typeof HASPX === "function" && HASPX()) ? px(base + "?data=" + encodeURIComponent(q)) : null].filter(Boolean)){
+      try{ const c = new AbortController(), tm = setTimeout(() => c.abort(), 25000); const r = await fetch(url, {signal:c.signal}); clearTimeout(tm);
+        if(r.ok){ const j = await r.json(); const els = (j.elements || []).map(x => ({id:x.id, lat:x.lat, lon:x.lon, max:parseInt(x.tags?.maxspeed) || null}));
+          keys.forEach(k => { const b = bounds(k); cache[k] = {t:Date.now(), c:els.filter(x => x.lat >= b.s && x.lat < b.n && x.lon >= b.w && x.lon < b.e)}; });
+          save(); return true; } }catch(e){} } }
+    return false; };
+  const cellsOf = pts => { const set = new Set(); pts.forEach(p => set.add(ck(p.lat, p.lon)));
+    // acrescenta vizinhas para o radar aparecer um pouco antes da curva
+    [...set].forEach(k => { const [a, b] = k.split(",").map(Number); for(const da of [-1, 0, 1]) for(const db of [-1, 0, 1]) set.add((a + da) + "," + (b + db)); });
+    return [...set]; };
+  const fresh = k => cache[k] && Date.now() - cache[k].t < TTL;
+  const RDV2 = {busy:false, lastRoute:""};
+  window.__radarRoute = async function(){
+    try{
+      if(RDV2.busy || typeof nv === "undefined" || !nv.active || !nv.r || !nv.r.pts || !cfg.radarOn) return;
+      const pts = nv.r.pts, rk = pts.length + ":" + (pts[0] && pts[0].lat) + ":" + (pts[pts.length - 1] && pts[pts.length - 1].lat);
+      if(rk === RDV2.lastRoute && Date.now() - (RDV2.t || 0) < 600000) return;
+      RDV2.busy = true; RDV2.lastRoute = rk; RDV2.t = Date.now();
+      const need = cellsOf(pts).filter(k => !fresh(k));
+      if(need.length){ // no máximo 6 pedidos por vez, cada um com uma faixa de células
+        const rows = {}; need.forEach(k => { const [a] = k.split(",").map(Number); (rows[a] = rows[a] || []).push(k); });
+        const groups = Object.values(rows).map(g => g.sort()).slice(0, 6);
+        for(const g of groups){ await fetchCells(g); }
+      }
+      if(cellsOf(pts).some(k => !fresh(k))) RDV2.lastRoute = ""; /* faltam zonas: continua na passagem seguinte */
+      const els = {}; cellsOf(pts).forEach(k => { if(cache[k]) (cache[k].c || []).forEach(x => els[x.id] = x); });
+      if(Object.keys(els).length){ RD.cams = Object.values(els); RD.at = {lat:pts[0].lat, lon:pts[0].lon}; RD.lastQ = Date.now(); try{ rdDrawCams(); }catch(e){} }
+      try{ LZ.log("radares: rota", {pedidos:need.length, radares:Object.keys(els).length}); }catch(e){}
+    }catch(e){ console.log("radares rota", e); }
+    finally{ RDV2.busy = false; }
+  };
+  // quando a rota muda, carrega os radares ao longo dela (em vez de só num raio de 10 km)
+  setInterval(() => { try{ if(typeof nv !== "undefined" && nv.active && cfg.radarOn) window.__radarRoute(); }catch(e){} }, 30000);
+  // sem rota ativa, o carregamento antigo continua a funcionar, mas passa também a usar a cache
+  const _ov = rdOverpass;
+  rdOverpass = async function(q){ const m = /around:(\d+),([\d.-]+),([\d.-]+)/.exec(q || "");
+    if(m){ const lat = +m[2], lon = +m[3], r = +m[1] / 1000, k = []; const dl = r / 111, dn = r / (111 * Math.cos(lat * Math.PI / 180));
+      for(let a = lat - dl; a <= lat + dl; a += CELL) for(let b = lon - dn; b <= lon + dn; b += CELL) k.push(ck(a, b));
+      const keys = [...new Set(k)]; if(keys.some(x => !fresh(x))) await fetchCells(keys.filter(x => !fresh(x)).slice(0, 40));
+      const els = []; const seen = new Set(); keys.forEach(x => (cache[x] && cache[x].c || []).forEach(e => { if(!seen.has(e.id)){ seen.add(e.id); els.push({type:"node", id:e.id, lat:e.lat, lon:e.lon, tags:e.max ? {maxspeed:String(e.max)} : {}}); } }));
+      return {elements:els}; }
+    return _ov.apply(this, arguments); };
+  // incidentes do TomTom: 90 s de cache para não repetir pedidos iguais
+  setTimeout(() => { const _inc = window.__ttInc; if(!_inc) return; const memo = new Map();
+    window.__ttInc = async b => { const k = [b.s, b.n, b.w, b.e].map(x => x.toFixed(3)).join("|"), m = memo.get(k);
+      if(m && Date.now() - m.t < 90000) return m.r; const r = await _inc(b); memo.set(k, {t:Date.now(), r}); if(memo.size > 60) memo.delete(memo.keys().next().value); return r; };
+  }, 4000);
 })();
 </script>
 </body>
