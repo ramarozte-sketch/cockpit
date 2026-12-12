@@ -3689,7 +3689,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v750";
+const APP_VERSION = "v751";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -27468,7 +27468,7 @@ body.nvOn:not(.nvFull) .nvmapbtns{left:auto}
     const over = L && v != null && v > L + Math.max(3, L * .06);
     if(over){ if(!overSince) overSince = Date.now(); } else overSince = 0;
     const show = over && Date.now() - overSince > 2500; w.classList.toggle("over", !!show);
-    if(show && Date.now() - lastChime > 45000){ lastChime = Date.now(); chime(); try{ LZ.log("velocidade: acima do limite", {kmh:v, limite:L}); }catch(e){} }
+    if(show && Date.now() - lastChime > 45000){ lastChime = Date.now(); if(!(window.__nvMuted && window.__nvMuted())) chime(); try{ LZ.log("velocidade: acima do limite", {kmh:v, limite:L}); }catch(e){} }
   }catch(e){} };
   setInterval(tick, 1000);
 
@@ -27554,6 +27554,28 @@ body.nvOn:not(.nvFull) #nvRepMenu{bottom:76px}
   /* a navegar: de 4 em 4 s; sem navegação mas em andamento: de 10 em 10 s */
   let n = 0; setInterval(() => { n++; const nav = typeof nv !== "undefined" && nv.active; const p = typeof rdPos === "function" ? rdPos() : null; const moving = p && p.kmh > 8;
     if(nav || (moving && n % 3 === 0)) poll(); }, 4000);
+})();
+</script>
+<script>/* v751: som da navegação como no Waze — 🔊 Ligado · 🔔 Só alertas (sem as instruções de viragem) · 🔇 Silêncio.
+   Só atua com a navegação ativa; o resto do Cockpit (assistente, golos, etc.) continua a falar. */
+(function(){
+  try{
+    const M = () => cfg.nvSound || "on", nav = () => typeof nv !== "undefined" && !!nv.active;
+    const ALERT = /^(waze:|radar|aten[cç][aã]o|acidente|pol[ií]cia|obras|perigo|tr[aâ]nsito|estrada cortada|rua cortada|faixa cortada|fila|ve[ií]culo|nevoeiro|gelo|chuva|vento|inunda|incidente|excesso)/i;
+    const isAlert = t => ALERT.test(String(t || "").trim()) || / a \d[\d.,]* (metros|quil[oó]metros)\b/i.test(String(t || ""));
+    /* instruções de viragem e avisos falados */
+    const _sp = speak; speak = function(t){ if(nav()){ const m = M(); if(m === "off") return; if(m === "alerts" && !isAlert(t)) return; } return _sp.apply(this, arguments); };
+    const _tts = ckTTS; ckTTS = function(t){ if(nav() && M() === "off" && isAlert(t)) return; return _tts.apply(this, arguments); };
+    const _bp = rdBeep; rdBeep = function(){ if(nav() && M() === "off") return; return _bp.apply(this, arguments); };
+    window.__nvMuted = () => nav() && M() === "off";
+    const bx = document.querySelector(".nvmapbtns"); if(!bx) return;
+    const b = document.createElement("button"); b.className = "btn"; b.id = "nvSound";
+    const L = {on:"🔊 Som ligado", alerts:"🔔 Só alertas", off:"🔇 Som desligado"};
+    const paint = () => { b.textContent = L[M()] || L.on; b.classList.toggle("nfOff", M() === "off"); };
+    b.onclick = () => { const order = ["on", "alerts", "off"]; cfg.nvSound = order[(order.indexOf(M()) + 1) % 3]; saveCfg(); paint();
+      try{ toast({on:"Som da navegação ligado.", alerts:"Só os alertas (sem instruções de viragem).", off:"Navegação em silêncio."}[cfg.nvSound]); }catch(e){} };
+    paint(); bx.insertBefore(b, bx.firstChild.nextSibling);
+  }catch(e){ console.log("v751", e); }
 })();
 </script>
 </body>
