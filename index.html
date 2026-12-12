@@ -3689,7 +3689,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v754";
+const APP_VERSION = "v755";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -27102,7 +27102,7 @@ body.layout-tesla .view.navview{height:calc(100vh - 160px)}
   // sem rota ativa, o carregamento antigo continua a funcionar, mas passa também a usar a cache
   const _ov = rdOverpass;
   rdOverpass = async function(q){ const m = /around:(\d+),([\d.-]+),([\d.-]+)/.exec(q || "");
-    if(m){ const lat = +m[2], lon = +m[3], r = +m[1] / 1000, k = []; const dl = r / 111, dn = r / (111 * Math.cos(lat * Math.PI / 180));
+    if(m && /speed_camera/.test(q)){ const lat = +m[2], lon = +m[3], r = +m[1] / 1000, k = []; const dl = r / 111, dn = r / (111 * Math.cos(lat * Math.PI / 180));
       for(let a = lat - dl; a <= lat + dl; a += CELL) for(let b = lon - dn; b <= lon + dn; b += CELL) k.push(ck(a, b));
       const keys = [...new Set(k)]; if(keys.some(x => !fresh(x))) await fetchCells(keys.filter(x => !fresh(x)).slice(0, 40));
       const els = []; const seen = new Set(); keys.forEach(x => (cache[x] && cache[x].c || []).forEach(e => { if(!seen.has(e.id)){ seen.add(e.id); els.push({type:"node", id:e.id, lat:e.lat, lon:e.lon, tags:e.max ? {maxspeed:String(e.max)} : {}}); } }));
@@ -27393,7 +27393,7 @@ body.nvOn:not(.nvFull) #nfAlerts .dd{font-size:17px}
 /* avisos que aparecem ao aproximares: no ecrã total ficam em baixo, por cima da barra */
 body.nvFull #rdBanner{top:auto !important;bottom:92px !important;z-index:8700 !important}
 body.nvFull #trBanner{z-index:8700 !important}
-body.nvFull #trBanner:not([hidden]) ~ #rdBanner:not([hidden]){bottom:150px !important}
+body.nvFull:has(#trBanner:not([hidden])) #rdBanner{bottom:150px !important}
 </style>
 <script>/* v748: atualiza os cartões dos alertas também fora do ecrã total */
 (function(){
@@ -27727,6 +27727,7 @@ body.fsdOn .navmapbox .leaflet-control-zoom{display:none}
     for(let k = -16; k <= 16; k++){ for(const axis of [0, 1]){ g.beginPath(); let first = true;
       for(let t = -320; t <= 320; t += 20){ const wx = axis ? x0 + k * step : x0 + t, wy = axis ? y0 + t : y0 + k * step; const la = wy / (rad * R), lo = wx / (rad * R * cl); const q = loc(la, lo), pp = proj(q[0], q[1]); if(!pp){ first = true; continue; } first ? g.moveTo(pp[0], pp[1]) : g.lineTo(pp[0], pp[1]); first = false; }
       g.stroke(); } }
+    const X = window.__fsdLayers; try{ X && X.under(g, loc, proj, W, Hh, lat0, lon0); }catch(e){}
     /* percurso: estrada (cinzento) e faixa azul brilhante */
     let s0 = 0; try{ const pr = nvProject(lat0, lon0); s0 = pr ? pr.s : 0; }catch(e){}
     const c = nv.r.cum, P = nv.r.pts, pt = ss => { ss = Math.max(0, Math.min(nv.r.total, ss)); let lo = 0, hi = c.length - 1; while(hi - lo > 1){ const m = (lo + hi) >> 1; if(c[m] < ss) lo = m; else hi = m; } const t = c[hi] > c[lo] ? (ss - c[lo]) / (c[hi] - c[lo]) : 0; return [P[lo][0] + (P[hi][0] - P[lo][0]) * t, P[lo][1] + (P[hi][1] - P[lo][1]) * t]; };
@@ -27744,17 +27745,137 @@ body.fsdOn .navmapbox .leaflet-control-zoom{display:none}
     const nx = (nv.r.steps || []).find(st => st.at > s0 + 8 && st.maneuver && st.maneuver.type !== "depart");
     if(nx && nx.at - s0 < 700){ const a = pt(nx.at), q = loc(a[0], a[1]); g.save(); g.shadowColor = "#7fd0ff"; g.shadowBlur = 16; g.strokeStyle = "#bfe6ff"; g.lineWidth = 3; g.beginPath(); let st = false;
       for(let k = 0; k <= 36; k++){ const an = k / 36 * Math.PI * 2, pp = proj(q[0] + Math.cos(an) * 5, q[1] + Math.sin(an) * 5); if(!pp){ st = false; continue; } st ? g.lineTo(pp[0], pp[1]) : g.moveTo(pp[0], pp[1]); st = true; } g.stroke(); g.restore(); }
+    try{ X && X.over(g, loc, proj, W, Hh, lat0, lon0, s0); }catch(e){}
+    if(X && X.car && X.car(g, proj, cx)) { /* carro 3D desenhado */ }
+    else {
     /* carro: sombra e imagem em perspetiva */
     const fr = proj(0, 2.4), bk = proj(0, -2.4), wl = proj(-1, 0), wr = proj(1, 0);
     if(fr && bk && wl && wr){ const cw = (wr[0] - wl[0]) * 1.1, top = fr[1], bot = bk[1];
       g.fillStyle = "rgba(0,0,0,.5)"; g.beginPath(); g.ellipse(cx, (top + bot) / 2 + 4, cw * .75, (bot - top) * .62, 0, 0, Math.PI * 2); g.fill();
       const im = carImg(); if(im.complete && im.naturalWidth) g.drawImage(im, cx - cw / 2, top - (bot - top) * .1, cw, (bot - top) * 1.2); }
+    }
     /* neblina no horizonte */
     gr = g.createLinearGradient(0, hz - 10, 0, hz + Hh * .18); gr.addColorStop(0, "rgba(13,18,25,1)"); gr.addColorStop(1, "rgba(13,18,25,0)"); g.fillStyle = gr; g.fillRect(0, hz - 10, W, Hh * .18 + 10);
   };
   let last = 0;
   const loop = t => { requestAnimationFrame(loop); const act = on(); document.body.classList.toggle("fsdOn", act); if(!act) return; if(t - last < 33) return; last = t; try{ draw(); }catch(e){} };
   requestAnimationFrame(loop);
+})();
+</script>
+<script>/* v755: vista 3D — 2.ª e 3.ª etapas
+   · ruas à volta (largura pela categoria e pelo n.º de faixas do OpenStreetMap), edifícios em volume, semáforos e STOP;
+   · alertas de trânsito, acidentes, Waze e radares como marcadores de pé na estrada à tua frente;
+   · carro em 3D visto de trás (carroçaria, vidros, farolins), na cor escolhida. */
+(function(){
+  const MIRRORS = ["https://overpass-api.de/api/interpreter", "https://overpass.kumi.systems/api/interpreter", "https://overpass.private.coffee/api/interpreter"];
+  const D = {roads:[], bld:[], sig:[], at:null, busy:false, t:0};
+  const ROADW = {motorway:12, trunk:11, primary:9, secondary:8, tertiary:7, unclassified:6, residential:6, living_street:5, service:4, motorway_link:6, trunk_link:6, primary_link:6, secondary_link:6, tertiary_link:6};
+  const load = async (lat, lon) => {
+    if(D.busy) return; D.busy = true;
+    const q = `[out:json][timeout:25];(way["highway"~"^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|service|motorway_link|trunk_link|primary_link|secondary_link|tertiary_link)$"](around:700,${lat.toFixed(5)},${lon.toFixed(5)});way["building"](around:380,${lat.toFixed(5)},${lon.toFixed(5)});node["highway"~"^(traffic_signals|stop)$"](around:600,${lat.toFixed(5)},${lon.toFixed(5)}););out geom tags;`;
+    try{
+      let j = null;
+      for(const base of MIRRORS){ for(const u of [base + "?data=" + encodeURIComponent(q), (typeof HASPX === "function" && HASPX()) ? px(base + "?data=" + encodeURIComponent(q)) : null].filter(Boolean)){
+        try{ const c = new AbortController(), tm = setTimeout(() => c.abort(), 25000); const r = await fetch(u, {signal:c.signal}); clearTimeout(tm); if(r.ok){ j = await r.json(); break; } }catch(e){} } if(j) break; }
+      if(!j) return;
+      const roads = [], bld = [], sig = [];
+      (j.elements || []).forEach(e => { const t = e.tags || {};
+        if(e.type === "node"){ sig.push({lat:e.lat, lon:e.lon, k:t.highway}); return; }
+        if(!e.geometry || e.geometry.length < 2) return; const pts = e.geometry.map(g => [g.lat, g.lon]);
+        if(t.building){ let h = parseFloat(t.height); if(!(h > 0)){ const lv = parseFloat(t["building:levels"]); h = lv > 0 ? lv * 3.1 + 1 : 7 + ((e.id % 5) * 1.3); } bld.push({pts, h:Math.min(120, h)}); }
+        else if(t.highway){ const ln = parseInt(t.lanes, 10); let w = ROADW[t.highway] || 6; if(ln > 0) w = Math.max(w, ln * 3.3 + (t.oneway === "yes" ? 0 : .5)); roads.push({pts, w, main:/motorway|trunk|primary/.test(t.highway)}); } });
+      D.roads = roads; D.bld = bld; D.sig = sig; D.at = {lat, lon}; D.t = Date.now();
+      try{ LZ.log("vista 3D: mapa", {ruas:roads.length, edificios:bld.length, sinais:sig.length}); }catch(e){}
+    }finally{ D.busy = false; } };
+  const far = (a, b) => { const dl = (a.lat - b.lat) * 111000, dn = (a.lon - b.lon) * 111000 * Math.cos(a.lat * Math.PI / 180); return Math.hypot(dl, dn); };
+  setInterval(() => { try{ if((cfg.nvMapSrc || "osm") !== "fsd" || typeof nv === "undefined" || !nv.r || !nvCarMk) return; const p = nvCarMk.getLatLng(); if(!p) return;
+    const c = {lat:p.lat, lon:p.lng}; if(!D.at || far(c, D.at) > 280) load(c.lat, c.lon); }catch(e){} }, 3000);
+
+  const line = (g, pts) => { g.beginPath(); let st = false; for(const q of pts){ if(!q){ st = false; continue; } st ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1]); st = true; } };
+  const ribbon = (L, half, proj, up) => { const le = [], ri = [];
+    for(let i = 0; i < L.length; i++){ const a = L[Math.max(0, i - 1)], b = L[Math.min(L.length - 1, i + 1)]; let dx = b[0] - a[0], dy = b[1] - a[1]; const n = Math.hypot(dx, dy) || 1; dx /= n; dy /= n;
+      le.push(proj(L[i][0] - dy * half, L[i][1] + dx * half, up)); ri.push(proj(L[i][0] + dy * half, L[i][1] - dx * half, up)); } return [le, ri]; };
+  const fillRib = (g, [le, ri]) => { g.beginPath(); let st = false; for(const q of le){ if(!q) continue; st ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1]); st = true; } for(let i = ri.length - 1; i >= 0; i--){ const q = ri[i]; if(q) g.lineTo(q[0], q[1]); } g.closePath(); g.fill(); };
+  /* subdivide segmentos longos para a perspetiva não partir as ruas perto da câmara */
+  const dens = (L, step) => { const o = []; for(let i = 0; i < L.length; i++){ if(i){ const a = L[i - 1], b = L[i], d = Math.hypot(b[0] - a[0], b[1] - a[1]), n = Math.floor(d / step); for(let k = 1; k < n; k++) o.push([a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n]); } o.push(L[i]); } return o; };
+  const vis = q => q[1] > -40 && q[1] < 900 && Math.abs(q[0]) < 700;
+
+  const under = (g, loc, proj) => {
+    if(!D.roads.length) return;
+    const list = [];
+    for(const r of D.roads){ const L = r.pts.map(p => loc(p[0], p[1])); if(!L.some(vis)) continue; list.push([dens(L, 12), r]); }
+    g.fillStyle = "#1c232d"; for(const [L, r] of list) fillRib(g, ribbon(L, r.w / 2 + .8, proj));      /* passeio */
+    g.fillStyle = "#232b36"; for(const [L, r] of list) fillRib(g, ribbon(L, r.w / 2, proj));
+    g.setLineDash([6, 9]); g.strokeStyle = "rgba(200,210,225,.28)"; g.lineWidth = 1.2;
+    for(const [L, r] of list){ if(r.w < 6) continue; line(g, L.map(q => proj(q[0], q[1]))); g.stroke(); }
+    g.setLineDash([]);
+  };
+
+  const ALERT_TTL = 15000;
+  const over = (g, loc, proj, W, Hh, lat0, lon0, s0) => {
+    /* edifícios: de trás para a frente */
+    const B = [];
+    for(const b of D.bld){ const L = b.pts.map(p => loc(p[0], p[1])); let cxl = 0, cyl = 0; L.forEach(q => { cxl += q[0]; cyl += q[1]; }); cxl /= L.length; cyl /= L.length;
+      if(cyl < -10 || cyl > 380 || Math.abs(cxl) > 320) continue; if(Math.abs(cxl) < 6 && cyl < 30) continue; B.push({L, h:b.h, d:Math.hypot(cxl, cyl + 17)}); }
+    B.sort((a, b) => b.d - a.d);
+    for(const b of B.slice(-260)){ const base = b.L.map(q => proj(q[0], q[1])), top = b.L.map(q => proj(q[0], q[1], b.h)); if(base.some(q => !q) || top.some(q => !q)) continue;
+      const fog = Math.max(0, Math.min(1, (b.d - 60) / 320));
+      for(let i = 0; i < base.length - 1; i++){ const a = base[i], c = base[i + 1], at = top[i], ct = top[i + 1];
+        const nx = (b.L[i + 1][1] - b.L[i][1]), shade = .5 + .35 * Math.abs(nx) / (Math.hypot(b.L[i + 1][0] - b.L[i][0], nx) || 1);
+        const v = Math.round(52 * shade + 18 * (1 - fog)); g.fillStyle = `rgba(${v},${v + 6},${v + 16},${.92 - fog * .5})`;
+        g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(c[0], c[1]); g.lineTo(ct[0], ct[1]); g.lineTo(at[0], at[1]); g.closePath(); g.fill(); }
+      g.fillStyle = `rgba(88,98,114,${.95 - fog * .5})`; g.beginPath(); top.forEach((q, i) => i ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1])); g.closePath(); g.fill();
+      g.strokeStyle = `rgba(150,170,195,${.35 - fog * .3})`; g.lineWidth = 1; g.stroke(); }
+    /* semáforos e STOP */
+    for(const sg of D.sig){ const q = loc(sg.lat, sg.lon); if(q[1] < 4 || q[1] > 250 || Math.abs(q[0]) > 60) continue; const bt = proj(q[0], q[1]), tp = proj(q[0], q[1], 4.2); if(!bt || !tp) continue;
+      const s = Math.max(.35, Math.min(2.2, 30 / bt[2])); g.strokeStyle = "#5b6573"; g.lineWidth = 2 * s; g.beginPath(); g.moveTo(bt[0], bt[1]); g.lineTo(tp[0], tp[1]); g.stroke();
+      if(sg.k === "stop"){ g.fillStyle = "#d32f2f"; g.beginPath(); for(let k = 0; k < 8; k++){ const an = Math.PI / 8 + k * Math.PI / 4; g.lineTo(tp[0] + Math.cos(an) * 9 * s, tp[1] + Math.sin(an) * 9 * s); } g.closePath(); g.fill(); }
+      else { g.fillStyle = "#11161d"; g.fillRect(tp[0] - 4 * s, tp[1] - 14 * s, 8 * s, 18 * s); ["#ff5252", "#ffca28", "#4caf50"].forEach((c, k) => { g.fillStyle = c; g.globalAlpha = .55; g.beginPath(); g.arc(tp[0], tp[1] - 10 * s + k * 5.5 * s, 2.1 * s, 0, 7); g.fill(); }); g.globalAlpha = 1; } }
+    /* alertas e radares à frente: marcador de pé com anel no chão */
+    const items = [];
+    try{ (window.__TR && window.__TR.alerts || []).forEach(a => items.push({lat:a.lat, lon:a.lon, ico:a.ico || "⚠️", bad:a.bad})); }catch(e){}
+    try{ if(cfg.radarOn && typeof RD !== "undefined") (RD.cams || []).forEach(c => items.push({lat:c.lat, lon:c.lon, ico:"📷", cam:1, max:c.max})); }catch(e){}
+    const vis2 = items.map(it => ({it, q:loc(it.lat, it.lon)})).filter(x => x.q[1] > 6 && x.q[1] < 600 && Math.abs(x.q[0]) < 40).sort((a, b) => b.q[1] - a.q[1]).slice(-12);
+    for(const {it, q} of vis2){ const bt = proj(q[0], q[1]), tp = proj(q[0], q[1], 5); if(!bt || !tp) continue; const s = Math.max(.45, Math.min(2.4, 34 / bt[2]));
+      const col = it.cam ? "#ffb74d" : it.bad ? "#ff5252" : "#ffd54f";
+      g.save(); g.shadowColor = col; g.shadowBlur = 14; g.strokeStyle = col; g.lineWidth = 2.4;
+      g.beginPath(); for(let k = 0; k <= 30; k++){ const an = k / 30 * Math.PI * 2, pp = proj(q[0] + Math.cos(an) * 3.2, q[1] + Math.sin(an) * 3.2); if(pp) k ? g.lineTo(pp[0], pp[1]) : g.moveTo(pp[0], pp[1]); } g.stroke(); g.restore();
+      g.strokeStyle = col; g.globalAlpha = .7; g.lineWidth = 2 * s; g.beginPath(); g.moveTo(bt[0], bt[1]); g.lineTo(tp[0], tp[1] + 14 * s); g.stroke(); g.globalAlpha = 1;
+      g.fillStyle = "rgba(12,17,26,.9)"; g.strokeStyle = col; g.lineWidth = 2; g.beginPath(); g.arc(tp[0], tp[1], 15 * s, 0, 7); g.fill(); g.stroke();
+      g.font = `${Math.round(17 * s)}px system-ui,"Noto Color Emoji",sans-serif`; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(it.ico, tp[0], tp[1] + 1);
+      if(it.cam && it.max){ g.font = `700 ${Math.round(11 * s)}px system-ui`; g.fillStyle = "#fff"; g.fillText(it.max, tp[0], tp[1] + 24 * s); } }
+  };
+
+  /* carro 3D visto de trás: caixa da carroçaria + cabine, com faces sombreadas */
+  const COLHEX = {branco:["#f4f6f8", "#c9d0d8"], preto:["#30353c", "#16191e"], cinzento:["#8c939b", "#5d646b"], prata:["#d6dbe0", "#a2a9b1"], azul:["#2f6fd6", "#1d4a95"], vermelho:["#d32f2f", "#8e1c1c"], verde:["#2e9d5b", "#1d6a3c"], amarelo:["#f6c431", "#c19414"], laranja:["#f57c00", "#b35900"]};
+  const DIM = {tesla:[4.75, 1.95, .72, .5, 2.6], sport:[4.6, 2.0, .6, .42, 2.1], suv:[4.8, 2.0, .9, .62, 2.9], van:[5.2, 2.0, 1.05, .8, 3.8]};
+  const car = (g, proj) => {
+    const shp = cfg.carShape || "tesla"; if(!DIM[shp]) return false;
+    const [Lc, Wc, Hb, Hcab, Lcab] = DIM[shp], [c1, c2] = COLHEX[cfg.carColor || "branco"] || COLHEX.branco;
+    const box = (x0, x1, y0, y1, z0, z1) => [[x0, y0, z0], [x1, y0, z0], [x1, y1, z0], [x0, y1, z0], [x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]].map(v => proj(v[0], v[1], v[2]));
+    const quad = (P, idx, fill) => { const q = idx.map(i => P[i]); if(q.some(v => !v)) return; g.fillStyle = fill; g.beginPath(); q.forEach((v, i) => i ? g.lineTo(v[0], v[1]) : g.moveTo(v[0], v[1])); g.closePath(); g.fill(); };
+    /* sombra */
+    const sh = [proj(-Wc * .62, -Lc * .58), proj(Wc * .62, -Lc * .58), proj(Wc * .62, Lc * .58), proj(-Wc * .62, Lc * .58)]; if(sh.every(Boolean)){ g.fillStyle = "rgba(0,0,0,.55)"; g.filter = "blur(6px)"; g.beginPath(); sh.forEach((v, i) => i ? g.lineTo(v[0], v[1]) : g.moveTo(v[0], v[1])); g.closePath(); g.fill(); g.filter = "none"; }
+    const hw = Wc / 2, hl = Lc / 2;
+    /* carroçaria (y = frente) */
+    /* rodas (por baixo da carroçaria) */
+    g.fillStyle = "#0b0d10"; for(const sx of [-1, 1]) for(const sy of [-1, 1]){ const a = proj(sx * (hw - .05), sy * (hl - .85), .02), b = proj(sx * (hw - .05), sy * (hl - .85), .7); if(a && b){ const r = Math.abs(a[1] - b[1]) * .6; g.beginPath(); g.ellipse(a[0], (a[1] + b[1]) / 2, Math.max(3, r * .55), r, 0, 0, 7); g.fill(); } }
+    const Bx = box(-hw, hw, -hl, hl, .28, .28 + Hb);
+    quad(Bx, [0, 3, 7, 4], c2); quad(Bx, [1, 2, 6, 5], c2);   /* lados */
+    quad(Bx, [4, 5, 6, 7], c1);                      /* tampa */
+    quad(Bx, [0, 1, 5, 4], c2);                      /* traseira */
+    /* cabine com vidros escuros */
+    const yc = shp === "van" ? -hl + .3 : -hl + (Lc - Lcab) * .45, zb = .28 + Hb, zt = zb + Hcab, ti = shp === "van" ? .12 : .38, tl0 = shp === "van" ? .1 : .55, tl1 = shp === "van" ? .3 : .7;
+    /* cabine em tronco de pirâmide (vidros inclinados), como um carro real */
+    const Cx = [[-hw + .16, yc, zb], [hw - .16, yc, zb], [hw - .16, yc + Lcab, zb], [-hw + .16, yc + Lcab, zb], [-hw + .16 + ti, yc + tl0, zt], [hw - .16 - ti, yc + tl0, zt], [hw - .16 - ti, yc + Lcab - tl1, zt], [-hw + .16 + ti, yc + Lcab - tl1, zt]].map(v => proj(v[0], v[1], v[2]));
+    quad(Cx, [0, 3, 7, 4], "#1b2430"); quad(Cx, [1, 2, 6, 5], "#1b2430");
+    quad(Cx, [4, 5, 6, 7], shp === "tesla" ? "#1a222c" : c1);
+    quad(Cx, [0, 1, 5, 4], "#141b24");
+    /* farolins traseiros */
+    const tl = [proj(-hw + .05, -hl - .01, .28 + Hb * .62), proj(-hw + .6, -hl - .01, .28 + Hb * .62), proj(hw - .6, -hl - .01, .28 + Hb * .62), proj(hw - .05, -hl - .01, .28 + Hb * .62)];
+    if(tl.every(Boolean)){ g.save(); g.shadowColor = "#ff1744"; g.shadowBlur = 12; g.strokeStyle = "#ff3d57"; g.lineWidth = 3.2; g.beginPath(); g.moveTo(tl[0][0], tl[0][1]); g.lineTo(tl[1][0], tl[1][1]); g.moveTo(tl[2][0], tl[2][1]); g.lineTo(tl[3][0], tl[3][1]); if(shp === "tesla"){ g.moveTo(tl[1][0], tl[1][1]); g.lineTo(tl[2][0], tl[2][1]); g.globalAlpha = .9; } g.stroke(); g.restore(); }
+    return true; };
+  window.__fsdLayers = {under, over, car};
 })();
 </script>
 </body>
