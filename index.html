@@ -3689,7 +3689,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v752";
+const APP_VERSION = "v753";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -10851,10 +10851,10 @@ function nvOnPos(lat, lon, src){
   if(!isFinite(lat) || !isFinite(lon)) return;
   if(src === "gps") nv.lastGps = Date.now();
   nv.pos = {lat, lon};
-  if(nvMap){ nvCarMk.setLatLng([lat, lon]); if(!nvMap.hasLayer(nvCarMk)) nvCarMk.addTo(nvMap); if(nv.follow && nv.active) nvMap.setView([lat, lon], Math.max(nvMap.getZoom(), 16), {animate:true}); }
+  if(nvMap){ if(!nvMap.hasLayer(nvCarMk)) nvCarMk.addTo(nvMap); if(window.__nvAnimTo && nv.active) window.__nvAnimTo(lat, lon); else { nvCarMk.setLatLng([lat, lon]); if(nv.follow && nv.active) nvMap.setView([lat, lon], Math.max(nvMap.getZoom(), 16), {animate:true}); } }
   if(!nv.r || !nv.active) return;
   const pr = nvProject(lat, lon);
-  if(pr.d > 60){ nv.off++; if(nv.off >= 2 && Date.now() - nv.lastReroute > 20000){ nv.lastReroute = Date.now(); nvPlan(nv.dest, true); } }
+  if(pr.d > 40){ nv.off++; if(nv.off >= 2 && Date.now() - nv.lastReroute > 8000){ nv.lastReroute = Date.now(); try{ toast("A recalcular o percurso…"); }catch(e){} nvPlan(nv.dest, true); } }
   else { nv.off = 0; nv.s = Math.max(nv.s, pr.s); }
   nvProgress();
 }
@@ -27259,8 +27259,8 @@ body.nvFull .nvmapbtns{z-index:1000}
       '<rect x="1.5" y="17" width="3" height="5" rx="1.2" fill="#2b3440"/><rect x="29.5" y="17" width="3" height="5" rx="1.2" fill="#2b3440"/></svg>';
     let curH = 0, shownH = 0, rotOn = false;
     const LFX = () => window.L;
-    const setIcon = () => { try{ if(!nvCarMk || !LFX()) return;
-        nvCarMk.setIcon(LFX().divIcon({className:"", html:'<div class="nvTesla" id="nvTeslaIc" style="transform:rotate(' + shownH + 'deg)">' + CAR + '</div>', iconSize:[34,54], iconAnchor:[17,27]}));
+    const setIcon = window.__nvSetIcon = () => { try{ if(!nvCarMk || !LFX()) return;
+        nvCarMk.setIcon(LFX().divIcon({className:"", html:'<div class="nvTesla" id="nvTeslaIc" style="transform:rotate(' + shownH + 'deg)">' + (window.__carSvg ? window.__carSvg() : CAR) + '</div>', iconSize:[34,54], iconAnchor:[17,27]}));
         nvCarMk.setZIndexOffset && nvCarMk.setZIndexOffset(1000); }catch(e){} };
     const want = () => cfg.nvHeadUp !== false && typeof nv !== "undefined" && nv.active && nv.follow !== false;
     const layout = () => { const W = box.clientWidth, H = box.clientHeight - (document.body.classList.contains("nvFull") ? 0 : 66); if(!W || !H) return;
@@ -27287,13 +27287,13 @@ body.nvFull .nvmapbtns{z-index:1000}
       return null; };
     const _on = nvOnPos;
     nvOnPos = function(lat, lon, src){
-      try{ if(want() && nvMap && nvMap.getZoom() < 17 && isFinite(lat)) nvMap.setView([lat, lon], 18, {animate:false}); }catch(e){}
+      try{ if(want() && nvMap && nvMap.getZoom() < 17 && isFinite(lat)) nvMap.setZoom(18, {animate:false}); }catch(e){}
       _on.apply(this, arguments);
       try{ if(!isFinite(lat) || !isFinite(lon)) return;
         const h = heading(lat, lon); if(h != null) curH = h;
         if(!last || hav([last.lat, last.lon], [lat, lon]) > 8) last = {lat, lon};
         setRot(want()); apply();
-        if(rotOn && nvMap){ if(nvMap.getZoom() < 17) nvMap.setView([lat, lon], 18, {animate:false}); else nvMap.panTo([lat, lon], {animate:true, duration:.6}); }
+        if(rotOn && nvMap && nvMap.getZoom() < 17) nvMap.setZoom(18, {animate:false});
       }catch(e){} };
     /* botão */
     const bx = document.querySelector(".nvmapbtns");
@@ -27616,6 +27616,75 @@ body:not(.nvFull) .navmapbox{min-height:386px}
       b.classList.toggle("nfOn", b.id === "nvHeadBtn" && !/norte/i.test(t)); }); };
   setInterval(fix, 600); setTimeout(fix, 1500);
   setTimeout(() => { try{ nvMap && nvMap.invalidateSize(); }catch(e){} }, 2500);
+})();
+</script>
+<style>
+#carPick{display:grid;grid-template-columns:repeat(auto-fill,minmax(86px,1fr));gap:8px;margin:6px 0}
+#carPick button,#carCol button{border:1px solid var(--line,#ffffff22);background:#ffffff0a;border-radius:14px;padding:8px 4px;color:inherit;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:4px;font:600 12px system-ui}
+#carPick button.on,#carCol button.on{border-color:var(--accent,#4fc3f7);background:#4fc3f71c}
+#carPick svg{width:30px;height:46px}
+#carCol{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0}
+#carCol button{flex-direction:row;padding:6px 10px}
+#carCol i{width:20px;height:20px;border-radius:50%;border:2px solid #fff6;display:block}
+</style>
+<script>/* v753: navegação mais fluida e o carro à escolha
+   · o carro desliza entre posições do GPS (animação ~60 fps) e, colado ao percurso, continua a andar à velocidade atual entre leituras;
+   · quando está a menos de 25 m do percurso, aparece em cima da linha (sem o desvio do GPS);
+   · fora do percurso (> 40 m em 2 leituras) recalcula ao fim de 8 s em vez de 20 s;
+   · Definições › «Carro no mapa»: forma (Tesla, desportivo, SUV, carrinha, seta, ponto) e cor. */
+(function(){
+  /* ---------- formas e cores ---------- */
+  const COLS = [["branco", "Branco", "#f4f6f8", "#cfd5dc"], ["preto", "Preto", "#2a2e34", "#111418"], ["cinzento", "Cinzento", "#8c939b", "#5d646b"], ["prata", "Prata", "#d6dbe0", "#a7aeb5"],
+    ["azul", "Azul", "#2f6fd6", "#1d4a95"], ["vermelho", "Vermelho", "#d32f2f", "#8e1c1c"], ["verde", "Verde", "#2e9d5b", "#1d6a3c"], ["amarelo", "Amarelo", "#f6c431", "#c19414"], ["laranja", "Laranja", "#f57c00", "#b35900"]];
+  const col = () => COLS.find(c => c[0] === (cfg.carColor || "branco")) || COLS[0];
+  const SH = {
+    tesla:(a, b) => `<svg viewBox="0 0 34 54"><defs><linearGradient id="cg1" x1="0" x2="1"><stop offset="0" stop-color="${b}"/><stop offset=".5" stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient></defs><rect x="4" y="2" width="26" height="50" rx="11" fill="url(#cg1)" stroke="#1b222b" stroke-width="1.4"/><path d="M8 15 Q17 10 26 15 L24.5 22 Q17 20 9.5 22Z" fill="#1d2733"/><rect x="9.5" y="23" width="15" height="15" rx="3" fill="#2a3644"/><path d="M9.5 40 Q17 42 24.5 40 L25.5 45 Q17 48 8.5 45Z" fill="#1d2733"/><rect x="7" y="3.5" width="6" height="2.4" rx="1.2" fill="#fff6c8"/><rect x="21" y="3.5" width="6" height="2.4" rx="1.2" fill="#fff6c8"/><rect x="7" y="48.4" width="20" height="2" rx="1" fill="#e53935"/></svg>`,
+    sport:(a, b) => `<svg viewBox="0 0 34 54"><path d="M17 1 C25 1 30 7 30 16 L31 40 C31 48 26 53 17 53 C8 53 3 48 3 40 L4 16 C4 7 9 1 17 1Z" fill="${a}" stroke="#1b222b" stroke-width="1.4"/><path d="M9 17 Q17 12 25 17 L23 25 Q17 23 11 25Z" fill="#141b24"/><path d="M11 37 Q17 39 23 37 L24 43 Q17 45 10 43Z" fill="#141b24"/><path d="M15 3 L15 52 M19 3 L19 52" stroke="${b}" stroke-width="1.6"/><path d="M6 4 L11 6 M28 4 L23 6" stroke="#fff6c8" stroke-width="2" stroke-linecap="round"/><rect x="8" y="49.5" width="18" height="1.8" rx=".9" fill="#e53935"/></svg>`,
+    suv:(a, b) => `<svg viewBox="0 0 34 54"><rect x="3" y="2" width="28" height="50" rx="7" fill="${a}" stroke="#1b222b" stroke-width="1.4"/><rect x="7" y="12" width="20" height="8" rx="2" fill="#1d2733"/><rect x="7" y="21" width="20" height="20" rx="2" fill="${b}"/><path d="M9 23 H25 M9 27 H25 M9 31 H25 M9 35 H25" stroke="#0007" stroke-width="1"/><rect x="7" y="42" width="20" height="6" rx="2" fill="#1d2733"/><rect x="5" y="3.5" width="7" height="2.4" rx="1.2" fill="#fff6c8"/><rect x="22" y="3.5" width="7" height="2.4" rx="1.2" fill="#fff6c8"/><rect x="5" y="49" width="24" height="2" rx="1" fill="#e53935"/></svg>`,
+    van:(a, b) => `<svg viewBox="0 0 34 54"><rect x="4" y="1" width="26" height="52" rx="5" fill="${a}" stroke="#1b222b" stroke-width="1.4"/><path d="M7 5 H27 L26 12 H8Z" fill="#1d2733"/><rect x="7" y="14" width="20" height="36" rx="2" fill="${b}"/><path d="M17 14 V50" stroke="#0006" stroke-width="1"/><rect x="6" y="2.2" width="6" height="2" rx="1" fill="#fff6c8"/><rect x="22" y="2.2" width="6" height="2" rx="1" fill="#fff6c8"/></svg>`,
+    arrow:(a, b) => `<svg viewBox="0 0 34 54"><path d="M17 4 L31 46 L17 37 L3 46Z" fill="${a}" stroke="#fff" stroke-width="2.6" stroke-linejoin="round"/><path d="M17 4 L17 37 L3 46Z" fill="${b}" opacity=".55"/></svg>`,
+    dot:(a, b) => `<svg viewBox="0 0 34 54"><circle cx="17" cy="27" r="15" fill="${a}" opacity=".22"/><path d="M17 9 L23 18 H11Z" fill="${a}"/><circle cx="17" cy="27" r="9" fill="${a}" stroke="#fff" stroke-width="3"/></svg>`
+  };
+  const NAMES = [["tesla", "Tesla"], ["sport", "Desportivo"], ["suv", "SUV"], ["van", "Carrinha"], ["arrow", "Seta"], ["dot", "Ponto"]];
+  window.__carSvg = () => { const c = col(); let a = c[2], b = c[3]; if(cfg.carShape === "dot" && cfg.carColor === undefined){ a = "#2f7cf6"; b = "#1d4a95"; } return (SH[cfg.carShape] || SH.tesla)(a, b); };
+  const refresh = () => { try{ window.__nvSetIcon && window.__nvSetIcon(); }catch(e){} };
+  /* cartão nas Definições */
+  setTimeout(() => { try{ const after = $("setTtKey") && $("setTtKey").closest(".panel"); if(!after || $("carPick")) return;
+    const c = document.createElement("div"); c.className = "panel setcard";
+    c.innerHTML = '<h2>Carro no mapa</h2><p class="small muted setsub" style="margin:0">Como aparece o teu carro durante a navegação.</p><div id="carPick"></div><div class="small muted">Cor</div><div id="carCol"></div>';
+    after.after(c);
+    const paint = () => { const sh = cfg.carShape || "tesla", co = col();
+      $("carPick").innerHTML = NAMES.map(n => '<button type="button" data-s="' + n[0] + '" class="' + (n[0] === sh ? "on" : "") + '">' + SH[n[0]](co[2], co[3]) + n[1] + "</button>").join("");
+      $("carCol").innerHTML = COLS.map(x => '<button type="button" data-c="' + x[0] + '" class="' + (x[0] === co[0] ? "on" : "") + '"><i style="background:' + x[2] + '"></i>' + x[1] + "</button>").join(""); };
+    c.onclick = e => { const b = e.target.closest("button"); if(!b) return; if(b.dataset.s) cfg.carShape = b.dataset.s; if(b.dataset.c) cfg.carColor = b.dataset.c; saveCfg(); paint(); refresh(); };
+    paint(); }catch(e){ console.log("carro no mapa", e); } }, 3000);
+
+  /* ---------- movimento fluido e colado ao percurso ---------- */
+  const A = {cur:null, from:null, to:null, t0:0, dur:800, lastFix:0, s:null, v:0, raf:0, lastPan:0};
+  const pointAt = s => { const c = nv.r.cum, P = nv.r.pts; s = Math.max(0, Math.min(nv.r.total, s)); let lo = 0, hi = c.length - 1;
+    while(hi - lo > 1){ const m = (lo + hi) >> 1; if(c[m] < s) lo = m; else hi = m; }
+    const t = c[hi] > c[lo] ? (s - c[lo]) / (c[hi] - c[lo]) : 0; return {lat:P[lo][0] + (P[hi][0] - P[lo][0]) * t, lon:P[lo][1] + (P[hi][1] - P[lo][1]) * t}; };
+  const speed = () => { try{ const p = typeof rdPos === "function" ? rdPos() : null; return p && isFinite(p.kmh) ? p.kmh / 3.6 : 0; }catch(e){ return 0; } };
+  window.__nvAnimTo = (lat, lon) => {
+    const now = performance.now(); let to = {lat, lon}, s = null;
+    try{ if(nv.r && nv.r.pts){ const pr = nvProject(lat, lon); if(pr && pr.d < 25){ s = pr.s; to = pointAt(s); } } }catch(e){}
+    if(!A.cur){ A.cur = to; }
+    A.from = {...A.cur}; A.to = to; A.s = s; A.t0 = now; A.dur = Math.max(300, Math.min(1500, A.lastFix ? now - A.lastFix : 800)); A.lastFix = now; A.v = speed();
+    if(!A.raf) A.raf = requestAnimationFrame(frame);
+  };
+  const frame = () => {
+    A.raf = 0; if(typeof nv === "undefined" || !nv.active || !nvMap || !A.to){ A.cur = null; return; }
+    const now = performance.now(), k = (now - A.t0) / A.dur; let p;
+    if(k <= 1){ const e = k * (2 - k); p = {lat:A.from.lat + (A.to.lat - A.from.lat) * e, lon:A.from.lon + (A.to.lon - A.from.lon) * e}; }
+    else if(A.s != null && A.v > 1.5 && now - A.t0 - A.dur < 1600){ p = pointAt(A.s + A.v * (now - A.t0 - A.dur) / 1000); }   /* entre leituras, continua pelo percurso */
+    else p = A.to;
+    A.cur = p;
+    try{ nvCarMk.setLatLng([p.lat, p.lon]);
+      if(nv.follow && now - A.lastPan > 33){ A.lastPan = now; nvMap.setView([p.lat, p.lon], Math.max(nvMap.getZoom(), 16), {animate:false}); } }catch(e){}
+    if(k <= 1 || (A.s != null && A.v > 1.5 && now - A.t0 - A.dur < 1600)) A.raf = requestAnimationFrame(frame);
+  };
+  /* depois de recalcular, a linha nova aparece logo com o carro em cima */
+  if(typeof nvPlan === "function"){ const _p = nvPlan; nvPlan = async function(d, re){ const r = await _p.apply(this, arguments); if(re && nv.pos) try{ window.__nvAnimTo(nv.pos.lat, nv.pos.lon); }catch(e){} return r; }; }
 })();
 </script>
 </body>
