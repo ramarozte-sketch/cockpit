@@ -3689,7 +3689,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v763";
+const APP_VERSION = "v764";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -18988,6 +18988,7 @@ body.ahStuck #v-tvinicio .ahFsHint{display:none}
       upload("automático: " + w).then(n => toast("Problema registado e enviado para o GitHub (" + w + ").")).catch(e => console.log("dbg", e)); }, 20000);
   };
 
+  window.__dbgAutoSend = autoSend;
   /* --- Definições → Diagnóstico --- */
   const o = $("tsDgOut");
   if(o){
@@ -27011,7 +27012,7 @@ body.layout-tesla .view.navview{height:calc(100vh - 160px)}
       b.onclick = () => { const i = SRC.findIndex(x => x[0] === (cfg.nvMapSrc || "osm")); const nx = SRC[(i + 1) % SRC.length][0];
         if(nx !== "osm" && nx !== "fsd" && !key()){ toast("Para o mapa do TomTom, põe a chave em Definições › Trânsito (TomTom).", true); cfg.nvMapSrc = "osm"; saveCfg(); paint(); return; }
         cfg.nvMapSrc = nx; saveCfg(); paint(); apply(); try{ LZ.log("mapa: fundo", {src:nx}); }catch(e){} };
-      paint(); }
+      paint(); window.__nvMapSet = v => { cfg.nvMapSrc = v; saveCfg(); paint(); apply(); try{ LZ.log("mapa: fundo", {src:v}); }catch(e){} }; }
     setInterval(() => { try{ if(nvMap && (cfg.nvMapSrc || "osm") !== "osm") apply(); }catch(e){} }, 5000);
   }catch(e){ console.log("v741", e); }
 })();
@@ -27784,6 +27785,9 @@ body.fsdOn .navmapbox .leaflet-control-zoom{display:none}
         if(t.building){ let h = parseFloat(t.height); if(!(h > 0)){ const lv = parseFloat(t["building:levels"]); h = lv > 0 ? lv * 3.1 + 1 : 7 + ((e.id % 5) * 1.3); } bld.push({pts, h:Math.min(120, h), lv:parseFloat(t["building:levels"]) || 0, kind:t.building, roof:t["roof:shape"] || "", col:t["building:colour"] || "", id:e.id}); }
         else if(t.highway){ const ln = parseInt(t.lanes, 10); let w = ROADW[t.highway] || 6; if(ln > 0) w = Math.max(w, ln * 3.3 + (t.oneway === "yes" ? 0 : .5)); roads.push({pts, w, main:/motorway|trunk|primary/.test(t.highway), oneway:t.oneway === "yes" || t.junction === "roundabout", lanes:ln || 0, round:t.junction === "roundabout"}); } });
       return {roads, bld, sig, trees, green, cross}; };
+  /* v764: a box faz o trabalho pesado — vai ao OpenStreetMap, simplifica e guarda; o carro só recebe o essencial */
+  const boxB = () => { try{ const b = (typeof castBases === "function" ? castBases() : []).find(x => x.nome === "box"); return b && b.base ? {u:String(b.base).replace(/\/+$/, "") + "/osm3d?k=" + encodeURIComponent(b.key || ""), } : null; }catch(e){ return null; } };
+  const boxGet = async (url, opt, ms) => { const c = new AbortController(), tm = setTimeout(() => c.abort(), ms); try{ const r = await fetch(url, Object.assign({signal:c.signal}, opt || {})); if(!r.ok) return {err:"box:" + r.status}; return {j:await r.json()}; }catch(e){ return {err:"box:" + (e && e.name === "AbortError" ? "tempo" : "rede")}; }finally{ clearTimeout(tm); } };
   const GRID = .004;
   const load = async (lat0, lon0) => {
     if(D.busy) return; D.busy = true;
@@ -27793,15 +27797,18 @@ body.fsdOn .navmapbox .leaflet-control-zoom{display:none}
     const Q = f => `[out:json][timeout:${f < 1 ? 15 : 25}];(way["highway"~"^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|service|motorway_link|trunk_link|primary_link|secondary_link|tertiary_link)$"](around:${Math.round(700 * f)},${lat.toFixed(5)},${lon.toFixed(5)});way["building"](around:${Math.round(320 * f)},${lat.toFixed(5)},${lon.toFixed(5)});node["highway"~"^(traffic_signals|stop)$"](around:${Math.round(600 * f)},${lat.toFixed(5)},${lon.toFixed(5)});node["natural"="tree"](around:${Math.round(260 * f)},${lat.toFixed(5)},${lon.toFixed(5)});node["highway"="crossing"](around:${Math.round(450 * f)},${lat.toFixed(5)},${lon.toFixed(5)});way["leisure"~"^(park|garden|pitch)$"](around:${Math.round(400 * f)},${lat.toFixed(5)},${lon.toFixed(5)});way["landuse"~"^(grass|forest|meadow|recreation_ground)$"](around:${Math.round(400 * f)},${lat.toFixed(5)},${lon.toFixed(5)}););out geom tags;`;
     try{
       let j = null; const errs = []; D.st = "load";
+      const bx = boxB(); let dd = null;
+      if(bx){ const r = await boxGet(bx.u + "&lat=" + lat0.toFixed(5) + "&lon=" + lon0.toFixed(5), null, 40000); if(r.j && r.j.ok && r.j.d) dd = r.j.d; else errs.push(r.err || "box:vazio"); }
+      if(dd){ j = {box:1}; }
       /* v762: se a consulta completa falhar em todos os servidores, tenta uma mais leve (raio menor) — melhor pouco do que nada */
       for(const f of [1, .55]){ if(j) break; const q = Q(f);
       for(const base of MIRRORS){ for(const u of [base + "?data=" + encodeURIComponent(q), (typeof HASPX === "function" && HASPX()) ? px(base + "?data=" + encodeURIComponent(q)) : null].filter(Boolean)){
         try{ const c = new AbortController(), tm = setTimeout(() => c.abort(), 25000); const r = await fetch(u, {signal:c.signal}); clearTimeout(tm); if(r.ok){ j = await r.json(); break; } errs.push(base.split("/")[2] + ":" + r.status); }catch(e){ errs.push(base.split("/")[2] + ":" + (e && e.name === "AbortError" ? "tempo" : "rede")); } } if(j) break; } }
       if(!j){ D.st = "fail"; try{ LZ.log("vista 3D: mapa falhou", {erros:errs.join(" ")}); }catch(e){} if(!D.fromCache) D.at = {lat:lat0, lon:lon0}; D.fail = (D.fail || 0) + 1; D.tf = Date.now(); return; }
-      const {roads, bld, sig, trees, green, cross} = parse(j);
+      const {roads, bld, sig, trees, green, cross} = dd || parse(j);
       D.roads = roads; D.bld = bld; D.sig = sig; D.trees = trees; D.green = green; D.cross = cross; D.at = {lat:lat0, lon:lon0}; D.t = Date.now(); D.fromCache = 0; D.st = "ok";
       IDB.put(key, {t:Date.now(), d:{roads, bld, sig, trees, green, cross}}).then(() => IDB.trim());
-      try{ LZ.log("vista 3D: mapa", {ruas:roads.length, edificios:bld.length, sinais:sig.length}); }catch(e){}
+      try{ LZ.log("vista 3D: mapa", {ruas:roads.length, edificios:bld.length, sinais:sig.length, via:dd ? "box" : "direto"}); }catch(e){}
     }finally{ D.busy = false; } };
   /* v763: ao iniciar a navegação, descarrega de uma vez as ruas e os edifícios ao longo da rota (primeiros 12 km, em troços de 4 km)
      e guarda-os por zona no próprio carro — se o servidor do mapa falhar a meio da viagem, a vista 3D continua completa */
@@ -27822,6 +27829,12 @@ body.fsdOn .navmapbox .leaflet-control-zoom{display:none}
         const L = pts.map(p => p[0].toFixed(5) + "," + p[1].toFixed(5)).join(",");
         const q = `[out:json][timeout:60];(way["highway"~"^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|service|motorway_link|trunk_link|primary_link|secondary_link|tertiary_link)$"](around:350,${L});way["building"](around:220,${L});node["highway"~"^(traffic_signals|stop)$"](around:300,${L});node["natural"="tree"](around:150,${L});node["highway"="crossing"](around:250,${L});way["leisure"~"^(park|garden|pitch)$"](around:250,${L});way["landuse"~"^(grass|forest|meadow|recreation_ground)$"](around:250,${L}););out geom tags;`;
         let j = null; const errs = [];
+        const bx = boxB();
+        if(bx){ const r = await boxGet(bx.u, {method:"POST", body:JSON.stringify({pts:pts.slice(0, 60).map(p => [+p[0].toFixed(5), +p[1].toFixed(5)])}), headers:{"Content-Type":"text/plain"}}, 90000);
+          if(r.j && r.j.ok && r.j.cells){ const now = Date.now();
+            for(const k of Object.keys(r.j.cells)){ const old = await IDB.get(k); if(old && old.d && !old.pre && now - old.t < 7 * 864e5) continue; const d = r.j.cells[k]; await IDB.put(k, {t:now, pre:1, d}); nC++; nR += d.roads.length; nB += d.bld.length; }
+            continue; }
+          errs.push(r.err || "box:vazio"); }
         for(const base of MIRRORS){ try{ const c = new AbortController(), tm = setTimeout(() => c.abort(), 70000);
             const res = await fetch(base, {method:"POST", body:"data=" + encodeURIComponent(q), headers:{"Content-Type":"application/x-www-form-urlencoded"}, signal:c.signal}); clearTimeout(tm);
             if(res.ok){ j = await res.json(); break; } errs.push(base.split("/")[2] + ":" + res.status); }catch(e){ errs.push(base.split("/")[2] + ":" + (e && e.name === "AbortError" ? "tempo" : "rede")); } }
@@ -27836,7 +27849,7 @@ body.fsdOn .navmapbox .leaflet-control-zoom{display:none}
       }
       if(nC) IDB.trim();
       if(tot && bad === tot){ PF.key = ""; PF.tf = Date.now(); }
-      if(nC){ try{ LZ.log("vista 3D: rota pré-carregada", {zonas:nC, ruas:nR, edificios:nB}); }catch(e){} if(!D.roads.length && !D.busy){ D.at = null; } }
+      if(nC){ try{ LZ.log("vista 3D: rota pré-carregada", {zonas:nC, ruas:nR, edificios:nB, via:boxB() ? "box" : "direto"}); }catch(e){} if(!D.roads.length && !D.busy){ D.at = null; } }
     }catch(e){ PF.key = ""; PF.tf = Date.now(); }finally{ PF.busy = false; } };
   window.__fsdPrefetch = prefetch;
   const far = (a, b) => { const dl = (a.lat - b.lat) * 111000, dn = (a.lon - b.lon) * 111000 * Math.cos(a.lat * Math.PI / 180); return Math.hypot(dl, dn); };
@@ -27962,6 +27975,16 @@ body:not(.nvFull) #fsdZoomUi{top:calc(50% - 33px)}
 #nvMapMenu .x{grid-column:1/-1;height:42px}
 body:not(.nvFull) #nvMapMenu{bottom:76px}
 </style>
+<script>/* v764: no fim de uma viagem com a vista 3D, o registo vai sozinho para o GitHub (se o envio automático estiver ligado),
+   para se poder ver a fluidez, o carregamento do mapa e os alertas sem teres de o enviar à mão */
+(function(){
+  try{
+    let t0 = 0, used = false;
+    setInterval(() => { try{ const on = typeof nv !== "undefined" && nv.r && nv.active; if(on && !t0) t0 = Date.now(); if(on && (cfg.nvMapSrc || "osm") === "fsd") used = true;
+      if(!on && t0){ const min = (Date.now() - t0) / 60000; if(used && min > 3 && window.__dbgAutoSend){ try{ LZ.log("vista 3D: fim da viagem", {min:Math.round(min)}); }catch(e){} window.__dbgAutoSend("viagem com vista 3D"); } t0 = 0; used = false; } }catch(e){} }, 5000);
+  }catch(e){}
+})();
+</script>
 <script>/* v757: o botão do mapa abre um menu com as 4 vistas (em vez de ir passando uma a uma, que no ecrã total não se percebia) */
 (function(){
   const b = document.getElementById("nvMapSrc"), box = document.querySelector(".navmapbox"); if(!b || !box) return;
@@ -27973,7 +27996,8 @@ body:not(.nvFull) #nvMapMenu{bottom:76px}
   b.onclick = e => { e.preventDefault(); e.stopPropagation(); paint(); m.hidden = !m.hidden; const r = document.getElementById("nvRepMenu"); if(r) r.hidden = true; };
   m.onclick = e => { const x = e.target.closest("button"); if(!x) return; m.hidden = true; const v = x.dataset.m; if(!v) return;
     /* usa o próprio botão antigo até chegar à vista escolhida, para manter tudo o que ele faz */
-    for(let i = 0; i < 4 && (cfg.nvMapSrc || "osm") !== v; i++) old.call(b, new Event("click"));
+    /* v764: escolhe diretamente a vista (antes ia passando pelas outras e, sem chave TomTom, ficava presa no OpenStreetMap) */
+    if(window.__nvMapSet) window.__nvMapSet(v); else for(let i = 0; i < 4 && (cfg.nvMapSrc || "osm") !== v; i++) old.call(b, new Event("click"));
     const o = OPT.find(z => z[0] === v); try{ toast(o[1] + " " + o[2]); }catch(err){} };
 })();
 </script>

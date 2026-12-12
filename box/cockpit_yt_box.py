@@ -11,10 +11,10 @@ Usa só a biblioteca padrão do Python. Configuração em /etc/cockpit-yt.conf:
     proxy=https://cockpit-proxy.<conta>.workers.dev
     chave=<a mesma chave do Cockpit; vazio = usa o endereço do proxy>
 """
-import base64, collections, hashlib, json, os, random, re, socket, ssl, struct, sys, threading, time
+import base64, collections, hashlib, json, math, os, random, re, socket, ssl, struct, sys, threading, time
 import urllib.error, urllib.parse, urllib.request
 
-VERSION = "1.30"
+VERSION = "1.31"
 CONF = os.environ.get("COCKPIT_YT_CONF", "/etc/cockpit-yt.conf")
 ALPH = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 MAXH = 480
@@ -1414,6 +1414,127 @@ def _rl_cands(fav, home, name):
         if host:
             out += ["https://%s/apple-touch-icon.png" % host, "https://www.google.com/s2/favicons?sz=256&domain=" + host, "https://icons.duckduckgo.com/ip3/%s.ico" % host]
     return list(dict.fromkeys(out))
+# ===== v1.31: mapa 3D do Cockpit — a box vai buscar as ruas e os edifícios ao OpenStreetMap (Overpass), =====
+# simplifica-os e guarda-os em memória; o carro recebe só o essencial (menos dados, menos trabalho no browser do Tesla).
+OSM3D = collections.OrderedDict(); OSM3D_LOCK = threading.Lock(); OSM3D_MAX = 160
+OVP = ["https://overpass-api.de/api/interpreter", "https://overpass.kumi.systems/api/interpreter",
+       "https://overpass.private.coffee/api/interpreter", "https://maps.mail.ru/osm/tools/overpass/api/interpreter"]
+OSM_HWY = "motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|service|motorway_link|trunk_link|primary_link|secondary_link|tertiary_link"
+OSM_ROADW = {"motorway": 12, "trunk": 11, "primary": 9, "secondary": 8, "tertiary": 7, "unclassified": 6, "residential": 6, "living_street": 5, "service": 4,
+             "motorway_link": 6, "trunk_link": 6, "primary_link": 6, "secondary_link": 6, "tertiary_link": 6}
+OSM3D_GRID = 0.004
+
+def _osm_cell(la, lo):
+    return "%.3f,%.3f" % (round(la / OSM3D_GRID) * OSM3D_GRID, round(lo / OSM3D_GRID) * OSM3D_GRID)
+
+def _osm_query(L, r, tmo):
+    # L: "lat,lon" ou "lat,lon,lat,lon,..." (corredor); r: raios em metros
+    return ('[out:json][timeout:%d];(way["highway"~"^(%s)$"](around:%d,%s);way["building"](around:%d,%s);node["highway"~"^(traffic_signals|stop)$"](around:%d,%s);'
+            'node["natural"="tree"](around:%d,%s);node["highway"="crossing"](around:%d,%s);way["leisure"~"^(park|garden|pitch)$"](around:%d,%s);'
+            'way["landuse"~"^(grass|forest|meadow|recreation_ground)$"](around:%d,%s););out geom tags;'
+            % (tmo, OSM_HWY, r[0], L, r[1], L, r[2], L, r[3], L, r[4], L, r[5], L, r[5], L))
+
+def _osm_fetch(q, tmo):
+    errs = []
+    for u in OVP:
+        try:
+            rq = urllib.request.Request(u, data=urllib.parse.urlencode({"data": q}).encode(), headers={"User-Agent": "cockpit-box/" + VERSION})
+            with urllib.request.urlopen(rq, timeout=tmo, context=CTX) as r:
+                return json.loads(r.read().decode("utf-8", "replace")), errs
+        except urllib.error.HTTPError as e: errs.append("%s:%d" % (u.split("/")[2], e.code))
+        except Exception as e: errs.append("%s:%s" % (u.split("/")[2], type(e).__name__))
+    return None, errs
+
+def _osm_parse(j):
+    R = lambda v: round(v, 6)
+    roads, bld, sig, trees, green, cross = [], [], [], [], [], []
+    for e in j.get("elements", []):
+        t = e.get("tags") or {}
+        if e.get("type") == "node":
+            p = [R(e["lat"]), R(e["lon"])]
+            if t.get("natural") == "tree": trees.append(p)
+            elif t.get("highway") == "crossing": cross.append(p)
+            else: sig.append({"lat": p[0], "lon": p[1], "k": t.get("highway", "")})
+            continue
+        g = e.get("geometry") or []
+        if len(g) < 2: continue
+        pts = [[R(x["lat"]), R(x["lon"])] for x in g if x]
+        if t.get("leisure") or t.get("landuse"): green.append(pts); continue
+        if t.get("building"):
+            try: h = float(t.get("height", "0"))
+            except Exception: h = 0
+            try: lv = float(t.get("building:levels", "0"))
+            except Exception: lv = 0
+            if not h > 0: h = lv * 3.1 + 1 if lv > 0 else 7 + (e.get("id", 0) % 5) * 1.3
+            bld.append({"pts": pts, "h": min(120, h), "lv": lv, "kind": t.get("building", ""), "roof": t.get("roof:shape", ""), "col": t.get("building:colour", ""), "id": e.get("id", 0)})
+        elif t.get("highway"):
+            hw = t["highway"]; w = OSM_ROADW.get(hw, 6)
+            try: ln = int(t.get("lanes", "0"))
+            except Exception: ln = 0
+            if ln > 0: w = max(w, ln * 3.3 + (0 if t.get("oneway") == "yes" else .5))
+            roads.append({"pts": pts, "w": w, "main": bool(re.search("motorway|trunk|primary", hw)), "oneway": t.get("oneway") == "yes" or t.get("junction") == "roundabout",
+                          "lanes": ln, "round": t.get("junction") == "roundabout"})
+    return {"roads": roads, "bld": bld, "sig": sig, "trees": trees, "green": green, "cross": cross}
+
+def _osm_split(A, key):
+    la, lo = [float(x) for x in key.split(",")]; kl = math.cos(la * math.pi / 180)
+    near = lambda p, m: abs(p[0] - la) * 111000 < m and abs(p[1] - lo) * 111000 * kl < m
+    return {"roads": [x for x in A["roads"] if any(near(p, 800) for p in x["pts"])], "bld": [x for x in A["bld"] if near(x["pts"][0], 420)],
+            "sig": [x for x in A["sig"] if near([x["lat"], x["lon"]], 650)], "trees": [p for p in A["trees"] if near(p, 320)],
+            "green": [x for x in A["green"] if any(near(p, 480) for p in x)], "cross": [p for p in A["cross"] if near(p, 500)]}
+
+def _osm_put(key, d, pre):
+    with OSM3D_LOCK:
+        old = OSM3D.get(key)
+        if pre and old and not old["pre"] and time.time() - old["t"] < 7 * 86400: return
+        OSM3D[key] = {"t": time.time(), "pre": pre, "d": d}; OSM3D.move_to_end(key)
+        while len(OSM3D) > OSM3D_MAX: OSM3D.popitem(last=False)
+
+def osm3d(h, q):
+    c = read_conf(); chave = c.get("chave", "").strip()
+    def out(code, o):
+        b = json.dumps(o, ensure_ascii=False, separators=(",", ":")).encode()
+        h.send_response(code); h.send_header("Content-Type", "application/json; charset=utf-8"); h.send_header("Content-Length", str(len(b)))
+        h.send_header("Access-Control-Allow-Origin", "*"); h.send_header("Cache-Control", "no-store"); h.end_headers()
+        if h.command != "HEAD": h.wfile.write(b)
+    if not chave or q.get("k", "") != chave: return out(403, {"ok": False, "motivo": "chave errada"})
+    try:
+        if h.command == "POST":
+            # corredor ao longo da rota: {"pts":[[lat,lon],...]} (até 60 pontos, ~150 m entre eles) → zonas guardadas e devolvidas
+            ln = int(h.headers.get("Content-Length") or 0)
+            if not 0 < ln <= 100000: return out(413, {"ok": False})
+            pts = [[float(a), float(b)] for a, b in json.loads(h.rfile.read(ln).decode()).get("pts", [])[:60]]
+            if len(pts) < 2: return out(400, {"ok": False})
+            cells = []
+            for i in range(1, len(pts)):
+                for k in range(4):
+                    t = k / 4.0; kk = _osm_cell(pts[i - 1][0] + (pts[i][0] - pts[i - 1][0]) * t, pts[i - 1][1] + (pts[i][1] - pts[i - 1][1]) * t)
+                    if kk not in cells: cells.append(kk)
+            kk = _osm_cell(pts[-1][0], pts[-1][1])
+            if kk not in cells: cells.append(kk)
+            L = ",".join("%.5f,%.5f" % (a, b) for a, b in pts)
+            j, errs = _osm_fetch(_osm_query(L, [350, 220, 300, 150, 250, 250], 60), 75)
+            if j is None: return out(502, {"ok": False, "erros": " ".join(errs)})
+            A = _osm_parse(j); res = {}
+            for kk in cells:
+                d = _osm_split(A, kk); _osm_put(kk, d, True); res[kk] = d
+            return out(200, {"ok": True, "cells": res})
+        la, lo = float(q.get("lat", "x")), float(q.get("lon", "x")); key = _osm_cell(la, lo)
+        with OSM3D_LOCK: v = OSM3D.get(key)
+        if v and not v["pre"] and time.time() - v["t"] < 7 * 86400: return out(200, {"ok": True, "key": key, "d": v["d"], "cache": 1})
+        clat, clon = [float(x) for x in key.split(",")]
+        for f in (1, .55):
+            r = [int(x * f) for x in (700, 320, 600, 260, 450, 400)]
+            j, errs = _osm_fetch(_osm_query("%.5f,%.5f" % (clat, clon), r, 25 if f == 1 else 15), 30)
+            if j is not None: break
+        if j is None:
+            if v: return out(200, {"ok": True, "key": key, "d": v["d"], "cache": 1, "pre": 1})
+            return out(502, {"ok": False, "erros": " ".join(errs)})
+        d = _osm_parse(j); _osm_put(key, d, False)
+        return out(200, {"ok": True, "key": key, "d": d})
+    except Exception as e:
+        return out(500, {"ok": False, "motivo": type(e).__name__})
+
 def radio_logo(h, q, head=False):
     c = read_conf(); chave = c.get("chave", "").strip()
     def out(code, body, ctype):
@@ -1490,6 +1611,8 @@ def lan_server(c):
                                 "relay_min": int((time.time() - ESTADO["relay_ok"]) / 60), "solar": _servico_vivo("/var/run/solarcharge.pid")})
             if u.path == "/rlogo":
                 return radio_logo(self, q, head)
+            if u.path == "/osm3d":
+                return osm3d(self, q)
             if u.path in ("/sync", "/turn"):
                 return cast_route(self, u.path, q)
             if u.path in ("/", "/px") and "url" in q:

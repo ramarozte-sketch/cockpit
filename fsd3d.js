@@ -16,7 +16,7 @@
   const lowEnd = (navigator.hardwareConcurrency || 4) <= 4;
   R.setPixelRatio(Math.min(lowEnd ? 1 : 1.5, window.devicePixelRatio || 1));
   R.outputEncoding = T.sRGBEncoding; R.toneMapping = T.ACESFilmicToneMapping; R.toneMappingExposure = 1.0;
-  R.shadowMap.enabled = true; R.shadowMap.type = T.PCFSoftShadowMap;
+  R.shadowMap.enabled = true; R.shadowMap.type = T.PCFShadowMap;
   const scene = new T.Scene(); scene.fog = new T.Fog(0x0c1118, 140, 720);
   const cam = new T.PerspectiveCamera(52, 1, .5, 1600);
 
@@ -90,18 +90,19 @@
   /* ---------- texturas ---------- */
   const tex = (w, h, f) => { const c = document.createElement("canvas"); c.width = w; c.height = h; f(c.getContext("2d"), w, h); const t = new T.CanvasTexture(c); t.encoding = T.sRGBEncoding; t.anisotropy = 4; return t; };
   /* fachada: 4 janelas × 2 andares por bloco (12 m × 6 m) com caixilho, peitoril e alguns estores */
+  /* v764: moradias modernas de 2 pisos — rés-do-chão com envidraçados até ao chão, 1.º andar com janelas corridas, laje marcada entre pisos */
   const facade = (wall, glass, frame) => tex(256, 128, (g, w, h) => {
     g.fillStyle = wall; g.fillRect(0, 0, w, h);
-    g.fillStyle = "rgba(0,0,0,.05)"; for(let y = 0; y < h; y += 4) g.fillRect(0, y, w, 1);
-    for(let r = 0; r < 2; r++) for(let c = 0; c < 4; c++){ const x = c * 64 + 18, y = r * 64 + 16, ww = 28, hh = 34;
-      g.fillStyle = frame; g.fillRect(x - 3, y - 3, ww + 6, hh + 6);
-      const shut = Math.random() < .3;
-      g.fillStyle = shut ? "#8a7966" : glass; g.fillRect(x, y, ww, hh);
-      if(!shut){ const gr = g.createLinearGradient(x, y, x + ww, y + hh); gr.addColorStop(0, "rgba(255,255,255,.25)"); gr.addColorStop(.5, "rgba(255,255,255,0)"); g.fillStyle = gr; g.fillRect(x, y, ww, hh); }
-      else { g.fillStyle = "rgba(0,0,0,.18)"; for(let k = y + 3; k < y + hh; k += 4) g.fillRect(x, k, ww, 1); }
-      g.fillStyle = frame; g.fillRect(x + ww / 2 - 1, y, 2, hh); g.fillRect(x - 5, y + hh + 3, ww + 10, 4); } });
+    g.fillStyle = "rgba(0,0,0,.035)"; for(let y = 0; y < h; y += 6) g.fillRect(0, y, w, 1);
+    g.fillStyle = "rgba(0,0,0,.28)"; g.fillRect(0, 62, w, 3); g.fillStyle = "rgba(0,0,0,.18)"; g.fillRect(0, 0, w, 4);
+    const win = (x, y, ww, hh) => { g.fillStyle = frame; g.fillRect(x - 2, y - 2, ww + 4, hh + 4); g.fillStyle = glass; g.fillRect(x, y, ww, hh);
+      const gr = g.createLinearGradient(x, y, x + ww, y + hh); gr.addColorStop(0, "rgba(255,255,255,.28)"); gr.addColorStop(.55, "rgba(255,255,255,0)"); g.fillStyle = gr; g.fillRect(x, y, ww, hh);
+      g.fillStyle = frame; for(let k = x + 40; k < x + ww - 8; k += 40) g.fillRect(k, y, 2, hh); };
+    win(18, 18, 104, 26); win(150, 18, 88, 26);
+    win(26, 78, 86, 50); win(156, 82, 72, 30);
+  });
   const emis = () => tex(256, 128, (g, w, h) => { g.fillStyle = "#000"; g.fillRect(0, 0, w, h);
-    for(let r = 0; r < 2; r++) for(let c = 0; c < 4; c++){ if(Math.random() < .42){ g.fillStyle = `hsl(${36 + Math.random() * 14},85%,${55 + Math.random() * 15}%)`; g.fillRect(c * 64 + 18, r * 64 + 16, 28, 34); } } });
+    [[18, 18, 104, 26], [150, 18, 88, 26], [26, 78, 86, 50], [156, 82, 72, 30]].forEach(r => { if(Math.random() < .5){ g.fillStyle = `hsl(${36 + Math.random() * 14},85%,${55 + Math.random() * 15}%)`; g.fillRect(...r); } }); });
   const shadowTex = tex(128, 128, (g, w) => { const gr = g.createRadialGradient(64, 64, 4, 64, 64, 62); gr.addColorStop(0, "rgba(0,0,0,.8)"); gr.addColorStop(1, "rgba(0,0,0,0)"); g.fillStyle = gr; g.fillRect(0, 0, w, w); });
   const tileTex = tex(64, 64, (g) => { g.fillStyle = "#b5583a"; g.fillRect(0, 0, 64, 64); g.fillStyle = "rgba(0,0,0,.2)"; for(let y = 0; y < 64; y += 8){ g.fillRect(0, y, 64, 2); for(let x = (y / 8 % 2) * 8; x < 64; x += 16) g.fillRect(x, y, 1, 8); } });
   tileTex.wrapS = tileTex.wrapT = T.RepeatWrapping; tileTex.repeat.set(.4, .4);
@@ -128,17 +129,17 @@
   const planarUV = g => { const p = g.attributes.position, uv = new Float32Array(p.count * 2); for(let i = 0; i < p.count; i++){ uv[i * 2] = p.getX(i); uv[i * 2 + 1] = p.getZ(i); } g.setAttribute("uv", new T.BufferAttribute(uv, 2)); return g; };
 
   /* fachadas portuguesas (branco, creme, ocre, rosa velho, azul-claro, cinzento) */
-  const WALLS = ["#ece8df", "#f1e6cf", "#e3cfa4", "#d9b99a", "#e7d3c8", "#cdd9e0", "#d8d6d0", "#c9c2b5", "#efe9dc", "#dfc8a0"];
+  const WALLS = ["#f3f3f0", "#ecebe7", "#f6f2ea", "#e2e3e1", "#d6d8d7", "#efeee9", "#4b4f55", "#f1f0ec", "#c9c3b8", "#e8e6e1"];
   const MATS = {}; let matTheme = "";
   const facadeMats = () => { if(matTheme === thName && MATS.walls) return MATS; matTheme = thName;
     (MATS.walls || []).forEach(m => { m.map && m.map.dispose(); m.emissiveMap && m.emissiveMap.dispose(); m.dispose(); });
     const night = thName === "night";
-    MATS.walls = WALLS.map(c => { const t = facade(c, night ? "#1d2836" : "#5d7388", "#f3f1ec"); t.wrapS = t.wrapT = T.RepeatWrapping; t.repeat.set(1 / 12, 1 / 6);
+    MATS.walls = WALLS.map(c => { const t = facade(c, night ? "#1d2836" : "#5d7388", "#f3f1ec"); t.wrapS = t.wrapT = T.RepeatWrapping; t.repeat.set(1 / 12, 1 / 6.4);
       const m = new T.MeshStandardMaterial({map:t, roughness:.9, color:night ? 0x6a7482 : 0xffffff});
-      if(night){ const e = emis(); e.wrapS = e.wrapT = T.RepeatWrapping; e.repeat.set(1 / 12, 1 / 6); m.emissive = new T.Color(0xffffff); m.emissiveMap = e; m.emissiveIntensity = .95; }
+      if(night){ const e = emis(); e.wrapS = e.wrapT = T.RepeatWrapping; e.repeat.set(1 / 12, 1 / 6.4); m.emissive = new T.Color(0xffffff); m.emissiveMap = e; m.emissiveIntensity = .95; }
       return m; });
     MATS.flat = new T.MeshStandardMaterial({map:concrete, color:night ? 0x5a6170 : 0xe8e4dc, roughness:.95});
-    MATS.tile = new T.MeshStandardMaterial({map:tileTex, color:night ? 0x6b4a3e : 0xffffff, roughness:.8, side:T.DoubleSide});
+    MATS.tile = new T.MeshStandardMaterial({color:night ? 0x2c3036 : 0x464a51, roughness:.7, side:T.DoubleSide});   /* laje saliente da cobertura */
     MATS.edge = new T.LineBasicMaterial({color:night ? 0x8090a8 : 0x7a7369, transparent:true, opacity:night ? .25 : .35});
     return MATS; };
 
@@ -236,27 +237,26 @@
       for(let i = start; i < start + count; i++){ A.p.push(P[i * 3], P[i * 3 + 1], P[i * 3 + 2]); A.n.push(N[i * 3], N[i * 3 + 1], N[i * 3 + 2]); A.u.push(U[i * 2], U[i * 2 + 1]); } };
     const flush = (A, mat) => { if(!A.p.length) return; const g = new T.BufferGeometry(); g.setAttribute("position", new T.Float32BufferAttribute(A.p, 3)); g.setAttribute("normal", new T.Float32BufferAttribute(A.n, 3)); g.setAttribute("uv", new T.Float32BufferAttribute(A.u, 2)); g.computeBoundingSphere();
       const m = new T.Mesh(g, mat); m.castShadow = true; m.receiveShadow = true; world.add(m); };
+    /* v764: todos os edifícios como moradias modernas retangulares de 2 pisos (rés-do-chão + 1.º andar), cobertura plana com laje saliente */
+    const minRect = pts => { let best = null; for(let i = 0; i < pts.length; i++){ const a = pts[i], c = pts[(i + 1) % pts.length], th = Math.atan2(c.y - a.y, c.x - a.x), cs = Math.cos(th), sn = Math.sin(th);
+        let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9; pts.forEach(p => { const u = p.x * cs + p.y * sn, v = -p.x * sn + p.y * cs; x0 = Math.min(x0, u); x1 = Math.max(x1, u); y0 = Math.min(y0, v); y1 = Math.max(y1, v); });
+        const A = (x1 - x0) * (y1 - y0); if(!best || A < best.A) best = {A, cs, sn, x0, x1, y0, y1}; }
+      const B = best, P = (u, v) => new T.Vector2(u * B.cs - v * B.sn, u * B.sn + v * B.cs); return {A:B.A, pts:[P(B.x0, B.y0), P(B.x1, B.y0), P(B.x1, B.y1), P(B.x0, B.y1)]}; };
+    const BH = 6.6;
     D.bld.forEach(b => { try{
       let pts = b.pts.map(p => new T.Vector2(X(p[1]), -Z(p[0]))); if(pts.length > 1 && pts[0].distanceTo(pts[pts.length - 1]) < .01) pts = pts.slice(0, -1); if(pts.length < 3) return;
-      const ar = Math.abs(area(pts)); if(ar < 12) return;
-      const r = rnd(b.id || ar), lv = b.lv || Math.max(1, Math.round((b.h - 1) / 3.1)), H = lv * 3.1 + .6;
-      const house = lv <= 3 && ar < 260 && !/apartments|commercial|industrial|office|retail/.test(b.kind || "");
-      const wi = Math.floor(r * F.walls.length);
-      const g = new T.ExtrudeGeometry(new T.Shape(pts), {depth:H, bevelEnabled:false}); g.rotateX(-Math.PI / 2);
+      let ar = Math.abs(area(pts)); if(ar < 12) return;
+      const mr = minRect(pts); if(ar / mr.A > .72){ pts = mr.pts; ar = mr.A; }
+      const r = rnd(b.id || ar), wi = Math.floor(r * F.walls.length);
+      const g = new T.ExtrudeGeometry(new T.Shape(pts), {depth:BH, bevelEnabled:false}); g.rotateX(-Math.PI / 2);
       const base = demReady && DEM.on ? Math.min(...pts.map(p => elevXZ(p.x, -p.y))) - .3 : 0; if(base) g.translate(0, base, 0);
       g.groups.forEach(gr => take(gr.materialIndex === 0 ? CAPS : WALLS[wi], g, gr.start, gr.count));
       const eg = new T.EdgesGeometry(g, 30); EDGE.push(...eg.attributes.position.array); eg.dispose(); g.dispose();
-      const cx = pts.reduce((a, p) => a + p.x, 0) / pts.length, cy = pts.reduce((a, p) => a + p.y, 0) / pts.length;
-      if(house || /gabled|hipped|pyramidal/.test(b.roof)){
-        /* telhado de quatro águas com beirado */
-        const rh = Math.min(3.2, Math.sqrt(ar) * .28), v = [], uv = [];
-        for(let i = 0; i < pts.length; i++){ const a = pts[i], c = pts[(i + 1) % pts.length], L = Math.hypot(c.x - a.x, c.y - a.y);
-          v.push(a.x + (a.x - cx) * .06, H + base, -(a.y + (a.y - cy) * .06), c.x + (c.x - cx) * .06, H + base, -(c.y + (c.y - cy) * .06), cx, H + rh + base, -cy); uv.push(0, 0, L, 0, L / 2, rh * 1.4); }
-        const rg = new T.BufferGeometry(); rg.setAttribute("position", new T.Float32BufferAttribute(v, 3)); rg.setAttribute("uv", new T.Float32BufferAttribute(uv, 2)); rg.computeVertexNormals();
-        take(ROOF, rg, 0, v.length / 3); rg.dispose();
-      } else if(ar > 60){
-        for(let i = 0; i < pts.length; i++){ const p = pts[i], q = pts[(i + 1) % pts.length]; EDGE.push(p.x, H + .7 + base, -p.y, q.x, H + .7 + base, -q.y); }
-      } }catch(e){} });
+      const cx = pts.reduce((a, p) => a + p.x, 0) / pts.length, cy = pts.reduce((a, p) => a + p.y, 0) / pts.length, k = 1 + .7 / Math.sqrt(ar);
+      const sl = new T.ExtrudeGeometry(new T.Shape(pts.map(p => new T.Vector2(cx + (p.x - cx) * k, cy + (p.y - cy) * k))), {depth:.28, bevelEnabled:false}); sl.rotateX(-Math.PI / 2); sl.translate(0, BH - .05 + base, 0);
+      take(ROOF, sl, 0, sl.attributes.position.count); sl.dispose();
+    }catch(e){} });
+
     flush(CAPS, F.flat); WALLS.forEach((A, i) => flush(A, F.walls[i])); flush(ROOF, F.tile);
     if(EDGE.length){ const eg = new T.BufferGeometry(); eg.setAttribute("position", new T.Float32BufferAttribute(EDGE, 3)); world.add(new T.LineSegments(eg, F.edge)); }
     /* árvores (instâncias: tronco + copa) */
@@ -270,6 +270,8 @@
       if(sg.k === "stop"){ const o = new T.Mesh(new T.CylinderGeometry(.45, .45, .05, 8), new T.MeshStandardMaterial({color:0xd32f2f, emissive:0x400000})); o.material.__own = 1; o.rotation.x = Math.PI / 2; o.position.set(x, 4.3 + ey, z); world.add(o); }
       else { const h = new T.Mesh(new T.BoxGeometry(.38, 1.1, .3), new T.MeshStandardMaterial({color:0x10151c})); h.material.__own = 1; h.position.set(x, 4.5 + ey, z); world.add(h);
         [0xff3b3b, 0xffc928, 0x3ddc5c].forEach((c, k) => { const l = new T.Mesh(new T.SphereGeometry(.11, 10, 8), new T.MeshBasicMaterial({color:c, transparent:true, opacity:.8})); l.material.__own = 1; l.position.set(x, 4.85 - k * .34 + ey, z + .16); world.add(l); }); } });
+    /* v764: tudo o que é do mapa está parado — calcula as posições uma vez em vez de em cada imagem */
+    world.traverse(o => { if(o !== world){ o.updateMatrix(); o.matrixAutoUpdate = false; } });
   };
 
   /* ---------- percurso (na faixa da direita) ---------- */
@@ -322,16 +324,17 @@
     suv:{L:4.85, W:2.0, belt:1.2, hood:1.12, roof:1.85, wsx:1.05, wb:1.48, wr:.4, gw:1.72},
     van:{L:5.2, W:2.0, belt:1.15, hood:1.05, roof:2.25, wsx:1.45, wb:1.75, wr:.38, gw:1.9}
   };
-  /* Model Y 2025 em 3D (models/juniper-lite.glb — modelo de BloxBloger, CC BY-NC 4.0, ver models/CREDITS.md): carregado à parte, só quando a forma é «Tesla» */
+  /* Model Y 2025 em 3D (models/juniper.glb — modelo de BloxBloger, CC BY-NC 4.0, ver models/CREDITS.md): carregado à parte, só quando a forma é «Tesla» */
   const GLB = {st:0, scene:null};
   const loadGLB = () => { if(GLB.st) return; GLB.st = 1;
     const add = (src, cb) => { if(src === "gltfloader.js" && window.GLTFLoader) return cb(); if(src === "meshopt_decoder.js" && window.MeshoptDecoder) return cb(); const sc = document.createElement("script"); sc.src = src + "?v=r149"; sc.onload = cb; sc.onerror = () => { GLB.st = 3; }; document.head.appendChild(sc); };
     add("meshopt_decoder.js", () => add("gltfloader.js", () => { try{
       const ld = new window.GLTFLoader(); ld.setMeshoptDecoder(window.MeshoptDecoder);
-      ld.load("models/juniper-lite.glb", g => { const sc = g.scene;
+      ld.load("models/juniper.glb", g => { const sc = g.scene;
         /* rodas normais (não as desportivas), sem spoiler e sem o habitáculo (não se vê pelos vidros escuros e poupa triângulos) */
         const drop = []; sc.traverse(o => { if(/^(wheel_sport|performance_spoiler|cabin|seat|steering)$/.test(o.name)) drop.push(o); }); drop.forEach(o => o.parent && o.parent.remove(o));
-        sc.traverse(o => { if(o.isMesh){ o.castShadow = true; o.receiveShadow = true; } });
+        /* v764: o modelo não entra no mapa de sombras (eram mais 300 mil triângulos desenhados de novo em cada imagem) — a sombra do carro é a mancha suave por baixo */
+        sc.traverse(o => { if(o.isMesh){ o.castShadow = false; o.receiveShadow = false; } });
         GLB.scene = sc; GLB.st = 2; carKey = ""; try{ LZ.log("vista 3D: Model Y 3D carregado", {}); }catch(e){} },
         undefined, () => { GLB.st = 3; try{ LZ.log("vista 3D: Model Y 3D falhou", {}); }catch(e){} });
     }catch(e){ GLB.st = 3; } })); };
