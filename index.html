@@ -3689,7 +3689,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v756";
+const APP_VERSION = "v757";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -27773,19 +27773,20 @@ body.fsdOn .navmapbox .leaflet-control-zoom{display:none}
   const ROADW = {motorway:12, trunk:11, primary:9, secondary:8, tertiary:7, unclassified:6, residential:6, living_street:5, service:4, motorway_link:6, trunk_link:6, primary_link:6, secondary_link:6, tertiary_link:6};
   const load = async (lat, lon) => {
     if(D.busy) return; D.busy = true;
-    const q = `[out:json][timeout:25];(way["highway"~"^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|service|motorway_link|trunk_link|primary_link|secondary_link|tertiary_link)$"](around:700,${lat.toFixed(5)},${lon.toFixed(5)});way["building"](around:320,${lat.toFixed(5)},${lon.toFixed(5)});node["highway"~"^(traffic_signals|stop)$"](around:600,${lat.toFixed(5)},${lon.toFixed(5)}););out geom tags;`;
+    const q = `[out:json][timeout:25];(way["highway"~"^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|service|motorway_link|trunk_link|primary_link|secondary_link|tertiary_link)$"](around:700,${lat.toFixed(5)},${lon.toFixed(5)});way["building"](around:320,${lat.toFixed(5)},${lon.toFixed(5)});node["highway"~"^(traffic_signals|stop)$"](around:600,${lat.toFixed(5)},${lon.toFixed(5)});node["natural"="tree"](around:260,${lat.toFixed(5)},${lon.toFixed(5)});way["leisure"~"^(park|garden|pitch)$"](around:400,${lat.toFixed(5)},${lon.toFixed(5)});way["landuse"~"^(grass|forest|meadow|recreation_ground)$"](around:400,${lat.toFixed(5)},${lon.toFixed(5)}););out geom tags;`;
     try{
       let j = null;
       for(const base of MIRRORS){ for(const u of [base + "?data=" + encodeURIComponent(q), (typeof HASPX === "function" && HASPX()) ? px(base + "?data=" + encodeURIComponent(q)) : null].filter(Boolean)){
         try{ const c = new AbortController(), tm = setTimeout(() => c.abort(), 25000); const r = await fetch(u, {signal:c.signal}); clearTimeout(tm); if(r.ok){ j = await r.json(); break; } }catch(e){} } if(j) break; }
       if(!j){ try{ LZ.log("vista 3D: mapa falhou", {}); }catch(e){} D.at = {lat, lon}; D.fail = (D.fail || 0) + 1; D.tf = Date.now(); return; }
-      const roads = [], bld = [], sig = [];
+      const roads = [], bld = [], sig = [], trees = [], green = [];
       (j.elements || []).forEach(e => { const t = e.tags || {};
-        if(e.type === "node"){ sig.push({lat:e.lat, lon:e.lon, k:t.highway}); return; }
+        if(e.type === "node"){ if(t.natural === "tree") trees.push([e.lat, e.lon]); else sig.push({lat:e.lat, lon:e.lon, k:t.highway}); return; }
         if(!e.geometry || e.geometry.length < 2) return; const pts = e.geometry.map(g => [g.lat, g.lon]);
-        if(t.building){ let h = parseFloat(t.height); if(!(h > 0)){ const lv = parseFloat(t["building:levels"]); h = lv > 0 ? lv * 3.1 + 1 : 7 + ((e.id % 5) * 1.3); } bld.push({pts, h:Math.min(120, h)}); }
-        else if(t.highway){ const ln = parseInt(t.lanes, 10); let w = ROADW[t.highway] || 6; if(ln > 0) w = Math.max(w, ln * 3.3 + (t.oneway === "yes" ? 0 : .5)); roads.push({pts, w, main:/motorway|trunk|primary/.test(t.highway)}); } });
-      D.roads = roads; D.bld = bld; D.sig = sig; D.at = {lat, lon}; D.t = Date.now();
+        if(t.leisure || t.landuse){ green.push(pts); return; }
+        if(t.building){ let h = parseFloat(t.height); if(!(h > 0)){ const lv = parseFloat(t["building:levels"]); h = lv > 0 ? lv * 3.1 + 1 : 7 + ((e.id % 5) * 1.3); } bld.push({pts, h:Math.min(120, h), lv:parseFloat(t["building:levels"]) || 0, kind:t.building, roof:t["roof:shape"] || "", col:t["building:colour"] || "", id:e.id}); }
+        else if(t.highway){ const ln = parseInt(t.lanes, 10); let w = ROADW[t.highway] || 6; if(ln > 0) w = Math.max(w, ln * 3.3 + (t.oneway === "yes" ? 0 : .5)); roads.push({pts, w, main:/motorway|trunk|primary/.test(t.highway), oneway:t.oneway === "yes", lanes:ln || 0}); } });
+      D.roads = roads; D.bld = bld; D.sig = sig; D.trees = trees; D.green = green; D.at = {lat, lon}; D.t = Date.now();
       try{ LZ.log("vista 3D: mapa", {ruas:roads.length, edificios:bld.length, sinais:sig.length}); }catch(e){}
     }finally{ D.busy = false; } };
   const far = (a, b) => { const dl = (a.lat - b.lat) * 111000, dn = (a.lon - b.lon) * 111000 * Math.cos(a.lat * Math.PI / 180); return Math.hypot(dl, dn); };
@@ -27899,6 +27900,31 @@ body:not(.nvFull) #fsdZoomUi{top:calc(50% - 33px)}
     const go = () => add("fsd3d.js?v=" + APP_VERSION, () => {});
     if(window.THREE) go(); else add("three.min.js?v=r149", go); };
   setInterval(() => { if(want()) load(); }, 1500);
+})();
+</script>
+<style>
+#nvMapMenu{position:absolute;z-index:1100;left:50%;bottom:90px;transform:translateX(-50%);display:grid;grid-template-columns:repeat(2,150px);gap:8px;padding:12px;border-radius:20px;background:rgba(12,17,26,.95);border:1px solid #ffffff22;box-shadow:0 14px 40px #000a}
+#nvMapMenu[hidden]{display:none}
+#nvMapMenu button{height:74px;border-radius:14px;border:1px solid #ffffff1c;background:#ffffff0c;color:#fff;font:600 14px system-ui;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;cursor:pointer}
+#nvMapMenu button i{font-style:normal;font-size:24px}
+#nvMapMenu button.on{border-color:#4fc3f7;background:#4fc3f726;color:#9be3ff}
+#nvMapMenu button:disabled{opacity:.4}
+#nvMapMenu .x{grid-column:1/-1;height:42px}
+body:not(.nvFull) #nvMapMenu{bottom:76px}
+</style>
+<script>/* v757: o botão do mapa abre um menu com as 4 vistas (em vez de ir passando uma a uma, que no ecrã total não se percebia) */
+(function(){
+  const b = document.getElementById("nvMapSrc"), box = document.querySelector(".navmapbox"); if(!b || !box) return;
+  const OPT = [["osm", "🗺", "OpenStreetMap", "🗺 Mapa: OpenStreetMap"], ["tt", "🗺", "TomTom", "🗺 Mapa: TomTom"], ["ttsat", "🛰", "Satélite", "🛰 Mapa: TomTom satélite"], ["fsd", "🚘", "Vista 3D", "🚘 Mapa: Vista 3D"]];
+  const m = document.createElement("div"); m.id = "nvMapMenu"; m.hidden = true; box.appendChild(m);
+  const paint = () => { const cur = cfg.nvMapSrc || "osm", key = !!(cfg.ttKey || "").trim();
+    m.innerHTML = OPT.map(o => '<button type="button" data-m="' + o[0] + '" class="' + (o[0] === cur ? "on" : "") + '"' + ((o[0] === "tt" || o[0] === "ttsat") && !key ? " disabled" : "") + "><i>" + o[1] + "</i>" + o[2] + "</button>").join("") + '<button type="button" class="x">Fechar</button>'; };
+  const old = b.onclick;
+  b.onclick = e => { e.preventDefault(); e.stopPropagation(); paint(); m.hidden = !m.hidden; const r = document.getElementById("nvRepMenu"); if(r) r.hidden = true; };
+  m.onclick = e => { const x = e.target.closest("button"); if(!x) return; m.hidden = true; const v = x.dataset.m; if(!v) return;
+    /* usa o próprio botão antigo até chegar à vista escolhida, para manter tudo o que ele faz */
+    for(let i = 0; i < 4 && (cfg.nvMapSrc || "osm") !== v; i++) old.call(b, new Event("click"));
+    const o = OPT.find(z => z[0] === v); try{ toast(o[1] + " " + o[2]); }catch(err){} };
 })();
 </script>
 </body>
