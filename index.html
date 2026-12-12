@@ -3689,7 +3689,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v747";
+const APP_VERSION = "v748";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -27371,9 +27371,32 @@ body.nvFull #trBanner{top:auto !important;bottom:92px}
       al.innerHTML = rows.map(r => `<div class="al ${r.cls}"><span class="ic">${esc(r.ic)}</span><span class="tx"><b>${esc(r.t)}</b>${r.s ? `<small>${esc(r.s)}</small>` : ""}</span><span class="dd">${fmt(r.d)}</span></div>`).join("") +
         (more > 0 ? `<div class="more">+${more} ${more === 1 ? "alerta" : "alertas"} no percurso</div>` : "");
     }catch(e){} };
+    window.__nfAlerts = alerts;
     let was = false;
     setInterval(() => { const on = full(); if(on){ compact(); alerts(); } else if(was) restore(); was = on; }, 700);
   }catch(e){ console.log("v747", e); }
+})();
+</script>
+<style>
+/* v748: próximos alertas (trânsito, acidentes, radares) também fora do ecrã total, sempre que a navegação está ativa */
+body.nvOn:not(.nvFull) #nfAlerts{display:flex;flex-direction:column;gap:6px;position:absolute;left:16px;top:var(--nfTop,120px);z-index:600;max-width:min(380px,70%)}
+body.nvOn:not(.nvFull) #nfAlerts .al{padding:6px 12px 6px 6px}
+body.nvOn:not(.nvFull) #nfAlerts .ic{width:36px;height:36px;font-size:20px}
+body.nvOn:not(.nvFull) #nfAlerts .tx b{font-size:15px}
+body.nvOn:not(.nvFull) #nfAlerts .dd{font-size:17px}
+/* avisos que aparecem ao aproximares: no ecrã total ficam em baixo, por cima da barra */
+body.nvFull #rdBanner{top:auto !important;bottom:92px !important;z-index:8700 !important}
+body.nvFull #trBanner{z-index:8700 !important}
+body.nvFull #trBanner:not([hidden]) ~ #rdBanner:not([hidden]){bottom:150px !important}
+</style>
+<script>/* v748: atualiza os cartões dos alertas também fora do ecrã total */
+(function(){
+  const box = document.querySelector(".navmapbox");
+  setInterval(() => { try{
+    if(!document.body.classList.contains("nvOn") || document.body.classList.contains("nvFull")) return;
+    const ban = document.getElementById("nvBanner"); if(box && ban) box.style.setProperty("--nfTop", (ban.hidden ? 16 : ban.offsetTop + ban.offsetHeight + 10) + "px");
+    if(window.__nfAlerts) window.__nfAlerts();
+  }catch(e){} }, 1000);
 })();
 </script>
 </body>
