@@ -22,7 +22,7 @@
 
   /* ---------- tema: dia / noite ---------- */
   const THEMES = {
-    night:{bg:0x0b1017, sky:[0x05080d, 0x18222f], ground:0x232a33, grid:[0x1d2836, 0x151e28], road:0x4a5260, walk:0x3a404a, line:0xd5dde8, hemi:[0x8fa8c8, 0x05070a, .45], sun:[0xbfd4ff, .55], exposure:1.0, green:0x2c4a33, trunk:0x2a2018, leaf:0x1b3a23},
+    night:{bg:0x0b1017, sky:[0x05080d, 0x18222f], ground:0x2c343e, grid:[0x2a3848, 0x1c2632], road:0x646c7a, walk:0x50565f, line:0xe4ebf4, hemi:[0xa9bcd6, 0x1c222b, 1.05], sun:[0xbfd4ff, .75], exposure:1.3, green:0x2c4a33, trunk:0x2a2018, leaf:0x1b3a23},
     day:{bg:0xd9e2ea, sky:[0x8fb6dc, 0xe7eef4], ground:0xd6d2c4, grid:[0x939c93, 0x99a299], road:0xb4b8bd, walk:0xf2f0ea, line:0xffffff, hemi:[0xdfeaf6, 0x8a8f84, .85], sun:[0xfff1dc, 1.9], exposure:1.05, green:0xd8ecc8, trunk:0x6b4f38, leaf:0x5f9a4b}
   };
   const sunIsUp = () => { const n = new Date(), h = n.getHours() + n.getMinutes() / 60, doy = (Date.UTC(n.getFullYear(), n.getMonth(), n.getDate()) - Date.UTC(n.getFullYear(), 0, 0)) / 864e5;
@@ -175,6 +175,9 @@
     groundMat.color.set(TH.ground); M.road.color.set(TH.road); M.walk.color.set(TH.walk); M.green.color.set(TH.green); M.dash.color.set(TH.line); M.edge.color.set(TH.line); M.trunk.color.set(TH.trunk); M.leaf.color.set(TH.leaf);
     hemi.color.set(TH.hemi[0]); hemi.groundColor.set(TH.hemi[1]); hemi.intensity = TH.hemi[2]; sun.color.set(TH.sun[0]); sun.intensity = TH.sun[1];
     R.toneMappingExposure = TH.exposure; headL.intensity = n === "night" ? 2.2 : 0;
+    /* v762: de noite a estrada, o passeio e o chão têm brilho próprio (como no FSD) — sem isto, num ecrã do carro, só se viam as linhas brancas */
+    const nt = n === "night", glow = (m, c, map) => { m.emissive.set(nt ? c : 0); m.emissiveMap = nt ? map : null; m.needsUpdate = true; };
+    try{ glow(M.road, 0x363c46, asphalt); glow(M.walk, 0x2a2e35, calcada); glow(groundMat, 0x161b22, terrain); glow(M.green, 0x14241a, grass); }catch(e){}
     duskMix();
     if(grid){ scene.remove(grid); grid.geometry.dispose(); } grid = new T.GridHelper(3000, 150, TH.grid[0], TH.grid[1]); grid.material.transparent = true; grid.material.opacity = n === "night" ? .25 : .08; grid.position.y = .01; scene.add(grid);
     ENV[n] = ENV[n] || makeEnv(n === "day"); carKey = ""; worldT = -1;
@@ -409,8 +412,9 @@
   /* ---------- câmara, zoom, rotação manual e tema ---------- */
   let zoom = Math.max(.4, Math.min(3, +cfg.fsdZoom || 1)), yawOff = 0, yawT = 0, headS = null, posS = null;
   const setZoom = z => { zoom = Math.max(.4, Math.min(3, z)); cfg.fsdZoom = +zoom.toFixed(2); try{ saveCfg(); }catch(e){} };
+  const stEl = document.createElement("div"); stEl.id = "fsdStat"; stEl.style.cssText = "position:absolute;left:50%;top:38%;transform:translateX(-50%);z-index:955;pointer-events:none;padding:8px 14px;border-radius:12px;background:rgba(10,14,20,.72);color:#cfe3ff;font:600 14px system-ui;max-width:80%;text-align:center;display:none"; let stTick = 0;
   const ui = document.createElement("div"); ui.id = "fsdZoomUi";
-  ui.innerHTML = '<button type="button" data-z="in" aria-label="Aproximar">+</button><button type="button" data-z="out" aria-label="Afastar">−</button><button type="button" data-z="top" aria-label="Vista de cima">⤒</button><button type="button" data-z="theme" aria-label="Dia ou noite">🌓</button><button type="button" data-z="relief" aria-label="Relevo">⛰</button>'; box.appendChild(ui);
+  ui.innerHTML = '<button type="button" data-z="in" aria-label="Aproximar">+</button><button type="button" data-z="out" aria-label="Afastar">−</button><button type="button" data-z="top" aria-label="Vista de cima">⤒</button><button type="button" data-z="theme" aria-label="Dia ou noite">🌓</button><button type="button" data-z="relief" aria-label="Relevo">⛰</button>'; box.appendChild(ui); box.appendChild(stEl);
   ui.onclick = e => { const b = e.target.closest("button"); if(!b) return; const z = b.dataset.z;
     if(z === "in") setZoom(zoom / 1.3); else if(z === "out") setZoom(zoom * 1.3); else if(z === "top") setZoom(zoom > 2 ? 1 : 2.8);
     else if(z === "relief"){ DEM.on = !DEM.on; cfg.fsdRelief = DEM.on; try{ saveCfg(); toast(DEM.on ? "⛰ Relevo ligado" : "Relevo desligado (chão plano)"); }catch(x){} O = null; }
@@ -444,6 +448,9 @@
     const on = active(); document.body.classList.toggle("fsd3d", on); window.__fsd3dOK = on; if(!on) return;
     if(t - last < 33) return; const dt = last ? t - last : 33; last = t; qTick(Math.min(200, dt), t);
     if(t - themeTick > 5000 || !TH){ themeTick = t; applyTheme(); duskMix(); }
+    if(t - stTick > 1000){ stTick = t; const D = window.__fsdData || {}, none = !(D.roads && D.roads.length) && !(D.bld && D.bld.length);
+      const msg = !none ? "" : D.st === "fail" ? "Sem ruas nem edifícios: o servidor do mapa não respondeu — a tentar de novo" : D.st === "load" ? "A carregar ruas e edifícios…" : D.st === "ok" ? "Sem ruas nem edifícios no mapa aqui" : "À espera da posição para carregar o mapa…";
+      if(stEl.textContent !== msg){ stEl.textContent = msg; stEl.style.display = msg ? "" : "none"; } }
     const W = box.clientWidth, H = document.body.classList.contains("nvFull") ? box.clientHeight : box.clientHeight - 66; if(W < 50 || H < 50) return;
     if(cv.width !== Math.round(W * R.getPixelRatio()) || cv.height !== Math.round(H * R.getPixelRatio())){ R.setSize(W, H, false); cv.style.width = W + "px"; cv.style.height = H + "px"; cam.aspect = W / H; cam.updateProjectionMatrix(); }
     const ll = nvCarMk.getLatLng(); if(!ll) return;
