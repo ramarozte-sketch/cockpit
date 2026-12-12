@@ -3689,7 +3689,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v755";
+const APP_VERSION = "v756";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -27758,7 +27758,7 @@ body.fsdOn .navmapbox .leaflet-control-zoom{display:none}
     gr = g.createLinearGradient(0, hz - 10, 0, hz + Hh * .18); gr.addColorStop(0, "rgba(13,18,25,1)"); gr.addColorStop(1, "rgba(13,18,25,0)"); g.fillStyle = gr; g.fillRect(0, hz - 10, W, Hh * .18 + 10);
   };
   let last = 0;
-  const loop = t => { requestAnimationFrame(loop); const act = on(); document.body.classList.toggle("fsdOn", act); if(!act) return; if(t - last < 33) return; last = t; try{ draw(); }catch(e){} };
+  const loop = t => { requestAnimationFrame(loop); const act = on(); document.body.classList.toggle("fsdOn", act); if(!act || window.__fsd3dOK) return; if(t - last < 33) return; last = t; try{ draw(); }catch(e){} };
   requestAnimationFrame(loop);
 })();
 </script>
@@ -27769,15 +27769,16 @@ body.fsdOn .navmapbox .leaflet-control-zoom{display:none}
 (function(){
   const MIRRORS = ["https://overpass-api.de/api/interpreter", "https://overpass.kumi.systems/api/interpreter", "https://overpass.private.coffee/api/interpreter"];
   const D = {roads:[], bld:[], sig:[], at:null, busy:false, t:0};
+  window.__fsdData = D;
   const ROADW = {motorway:12, trunk:11, primary:9, secondary:8, tertiary:7, unclassified:6, residential:6, living_street:5, service:4, motorway_link:6, trunk_link:6, primary_link:6, secondary_link:6, tertiary_link:6};
   const load = async (lat, lon) => {
     if(D.busy) return; D.busy = true;
-    const q = `[out:json][timeout:25];(way["highway"~"^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|service|motorway_link|trunk_link|primary_link|secondary_link|tertiary_link)$"](around:700,${lat.toFixed(5)},${lon.toFixed(5)});way["building"](around:380,${lat.toFixed(5)},${lon.toFixed(5)});node["highway"~"^(traffic_signals|stop)$"](around:600,${lat.toFixed(5)},${lon.toFixed(5)}););out geom tags;`;
+    const q = `[out:json][timeout:25];(way["highway"~"^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|service|motorway_link|trunk_link|primary_link|secondary_link|tertiary_link)$"](around:700,${lat.toFixed(5)},${lon.toFixed(5)});way["building"](around:320,${lat.toFixed(5)},${lon.toFixed(5)});node["highway"~"^(traffic_signals|stop)$"](around:600,${lat.toFixed(5)},${lon.toFixed(5)}););out geom tags;`;
     try{
       let j = null;
       for(const base of MIRRORS){ for(const u of [base + "?data=" + encodeURIComponent(q), (typeof HASPX === "function" && HASPX()) ? px(base + "?data=" + encodeURIComponent(q)) : null].filter(Boolean)){
         try{ const c = new AbortController(), tm = setTimeout(() => c.abort(), 25000); const r = await fetch(u, {signal:c.signal}); clearTimeout(tm); if(r.ok){ j = await r.json(); break; } }catch(e){} } if(j) break; }
-      if(!j) return;
+      if(!j){ try{ LZ.log("vista 3D: mapa falhou", {}); }catch(e){} D.at = {lat, lon}; D.fail = (D.fail || 0) + 1; D.tf = Date.now(); return; }
       const roads = [], bld = [], sig = [];
       (j.elements || []).forEach(e => { const t = e.tags || {};
         if(e.type === "node"){ sig.push({lat:e.lat, lon:e.lon, k:t.highway}); return; }
@@ -27789,7 +27790,7 @@ body.fsdOn .navmapbox .leaflet-control-zoom{display:none}
     }finally{ D.busy = false; } };
   const far = (a, b) => { const dl = (a.lat - b.lat) * 111000, dn = (a.lon - b.lon) * 111000 * Math.cos(a.lat * Math.PI / 180); return Math.hypot(dl, dn); };
   setInterval(() => { try{ if((cfg.nvMapSrc || "osm") !== "fsd" || typeof nv === "undefined" || !nv.r || !nvCarMk) return; const p = nvCarMk.getLatLng(); if(!p) return;
-    const c = {lat:p.lat, lon:p.lng}; if(!D.at || far(c, D.at) > 280) load(c.lat, c.lon); }catch(e){} }, 3000);
+    const c = {lat:p.lat, lon:p.lng}; if(!D.at || far(c, D.at) > 280 || (D.fail && !D.roads.length && Date.now() - (D.tf || 0) > 20000)) load(c.lat, c.lon); }catch(e){} }, 3000);
 
   const line = (g, pts) => { g.beginPath(); let st = false; for(const q of pts){ if(!q){ st = false; continue; } st ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1]); st = true; } };
   const ribbon = (L, half, proj, up) => { const le = [], ri = [];
@@ -27876,6 +27877,28 @@ body.fsdOn .navmapbox .leaflet-control-zoom{display:none}
     if(tl.every(Boolean)){ g.save(); g.shadowColor = "#ff1744"; g.shadowBlur = 12; g.strokeStyle = "#ff3d57"; g.lineWidth = 3.2; g.beginPath(); g.moveTo(tl[0][0], tl[0][1]); g.lineTo(tl[1][0], tl[1][1]); g.moveTo(tl[2][0], tl[2][1]); g.lineTo(tl[3][0], tl[3][1]); if(shp === "tesla"){ g.moveTo(tl[1][0], tl[1][1]); g.lineTo(tl[2][0], tl[2][1]); g.globalAlpha = .9; } g.stroke(); g.restore(); }
     return true; };
   window.__fsdLayers = {under, over, car};
+})();
+</script>
+<style>
+/* v756: vista 3D em WebGL */
+#fsd3d{position:absolute;left:0;top:0;z-index:451;display:none;touch-action:none}
+body.fsd3d #fsd3d{display:block}
+body.fsd3d #fsdView{display:none !important}
+#fsdZoomUi{display:none;position:absolute;right:14px;top:50%;transform:translateY(-50%);z-index:960;flex-direction:column;gap:6px;padding:5px;border-radius:999px;background:rgba(12,17,26,.86);border:1px solid #ffffff1c;box-shadow:0 10px 26px #0008}
+body.fsd3d #fsdZoomUi{display:flex}
+#fsdZoomUi button{width:46px;height:46px;border-radius:50%;border:none;background:transparent;color:#fff;font:600 26px/1 system-ui;cursor:pointer}
+#fsdZoomUi button:active{background:#ffffff1f}
+body:not(.nvFull) #fsdZoomUi{top:calc(50% - 33px)}
+</style>
+<script>/* v756: carrega o motor 3D (three.js, no próprio site) só quando a vista 3D é escolhida */
+(function(){
+  let asked = false;
+  const want = () => (cfg.nvMapSrc || "osm") === "fsd";
+  const load = () => { if(asked) return; asked = true;
+    const add = (src, cb) => { const sc = document.createElement("script"); sc.src = src; sc.onload = cb; sc.onerror = () => { try{ LZ.log("vista 3D: não carregou " + src, {}); }catch(e){} }; document.head.appendChild(sc); };
+    const go = () => add("fsd3d.js?v=" + APP_VERSION, () => {});
+    if(window.THREE) go(); else add("three.min.js?v=r149", go); };
+  setInterval(() => { if(want()) load(); }, 1500);
 })();
 </script>
 </body>
