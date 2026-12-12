@@ -3689,7 +3689,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v745";
+const APP_VERSION = "v746";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -27066,7 +27066,8 @@ body.layout-tesla .view.navview{height:calc(100vh - 160px)}
           keys.forEach(k => { const b = bounds(k); cache[k] = {t:Date.now(), c:els.filter(x => x.lat >= b.s && x.lat < b.n && x.lon >= b.w && x.lon < b.e)}; });
           save(); return true; } }catch(e){} } }
     return false; };
-  const cellsOf = pts => { const set = new Set(); pts.forEach(p => set.add(ck(p.lat, p.lon)));
+  const P = x => Array.isArray(x) ? {lat:+x[0], lon:+x[1]} : x;
+  const cellsOf = pts => { const set = new Set(); pts.map(P).forEach(p => set.add(ck(p.lat, p.lon)));
     // acrescenta vizinhas para o radar aparecer um pouco antes da curva
     [...set].forEach(k => { const [a, b] = k.split(",").map(Number); for(const da of [-1, 0, 1]) for(const db of [-1, 0, 1]) set.add((a + da) + "," + (b + db)); });
     return [...set]; };
@@ -27075,7 +27076,7 @@ body.layout-tesla .view.navview{height:calc(100vh - 160px)}
   window.__radarRoute = async function(){
     try{
       if(RDV2.busy || typeof nv === "undefined" || !nv.active || !nv.r || !nv.r.pts || !cfg.radarOn) return;
-      const pts = nv.r.pts, rk = pts.length + ":" + (pts[0] && pts[0].lat) + ":" + (pts[pts.length - 1] && pts[pts.length - 1].lat);
+      const pts = nv.r.pts.map(P), rk = pts.length + ":" + (pts[0] && pts[0].lat) + ":" + (pts[pts.length - 1] && pts[pts.length - 1].lat);
       if(rk === RDV2.lastRoute && Date.now() - (RDV2.t || 0) < 600000) return;
       RDV2.busy = true; RDV2.lastRoute = rk; RDV2.t = Date.now();
       const need = cellsOf(pts).filter(k => !fresh(k));
@@ -27228,6 +27229,80 @@ body.nvFull .nvmapbtns{z-index:1000}
     new MutationObserver(() => { if(!el.querySelector("svg") || el.textContent.trim()) fix(); }).observe(el, {childList:true, characterData:true, subtree:true});
     fix();
   }catch(e){}
+})();
+</script>
+<style>
+/* v746: navegação com o mapa virado para a frente, mais perto, e o carro desenhado */
+.navmapbox.nvRot #navMap{right:auto !important;bottom:auto !important;transition:transform .7s linear;transform-origin:50% 50%}
+.navmapbox.nvRot .leaflet-control-attribution{display:none}
+.nvTesla{width:34px;height:54px;transition:transform .7s linear;transform-origin:50% 50%;filter:drop-shadow(0 3px 5px #0009)}
+.nvTesla svg{width:100%;height:100%;display:block}
+#nvHeadBtn.on{border-color:#4fc3f7;color:#9be3ff}
+</style>
+<script>/* v746: durante a navegação o mapa roda para a rua que levas ficar à frente (para cima), aproxima (zoom 18)
+   e o ponto azul passa a ser um Tesla visto de cima. Botão «🧭 Em frente» / «⬆ Norte» para escolher. */
+(function(){
+  try{
+    const box = document.querySelector(".navmapbox"), mapEl = $("navMap"); if(!box || !mapEl) return;
+    const CAR = '<svg viewBox="0 0 34 54"><defs><linearGradient id="nvTg" x1="0" x2="1"><stop offset="0" stop-color="#cfd5dc"/><stop offset=".5" stop-color="#fff"/><stop offset="1" stop-color="#cfd5dc"/></linearGradient></defs>' +
+      '<rect x="4" y="2" width="26" height="50" rx="11" fill="url(#nvTg)" stroke="#2b3440" stroke-width="1.4"/>' +
+      '<path d="M8 15 Q17 10 26 15 L24.5 22 Q17 20 9.5 22Z" fill="#1d2733"/>' +
+      '<rect x="9.5" y="23" width="15" height="15" rx="3" fill="#2a3644"/>' +
+      '<path d="M9.5 40 Q17 42 24.5 40 L25.5 45 Q17 48 8.5 45Z" fill="#1d2733"/>' +
+      '<rect x="7" y="3.5" width="6" height="2.4" rx="1.2" fill="#fff6c8"/><rect x="21" y="3.5" width="6" height="2.4" rx="1.2" fill="#fff6c8"/>' +
+      '<rect x="7" y="48.4" width="20" height="2" rx="1" fill="#e53935"/>' +
+      '<rect x="1.5" y="17" width="3" height="5" rx="1.2" fill="#2b3440"/><rect x="29.5" y="17" width="3" height="5" rx="1.2" fill="#2b3440"/></svg>';
+    let curH = 0, shownH = 0, rotOn = false;
+    const LFX = () => window.L;
+    const setIcon = () => { try{ if(!nvCarMk || !LFX()) return;
+        nvCarMk.setIcon(LFX().divIcon({className:"", html:'<div class="nvTesla" id="nvTeslaIc" style="transform:rotate(' + shownH + 'deg)">' + CAR + '</div>', iconSize:[34,54], iconAnchor:[17,27]}));
+        nvCarMk.setZIndexOffset && nvCarMk.setZIndexOffset(1000); }catch(e){} };
+    const want = () => cfg.nvHeadUp !== false && typeof nv !== "undefined" && nv.active && nv.follow !== false;
+    const layout = () => { const W = box.clientWidth, H = box.clientHeight; if(!W || !H) return;
+      if(rotOn){ const D = Math.ceil(Math.hypot(W, H * 1.2)) + 24;
+        mapEl.style.setProperty("width", D + "px", "important"); mapEl.style.setProperty("height", D + "px", "important");
+        mapEl.style.setProperty("left", ((W - D) / 2) + "px", "important"); mapEl.style.setProperty("top", (H * .6 - D / 2) + "px", "important");
+        mapEl.style.transform = "rotate(" + (-shownH) + "deg)"; }
+      else { ["width", "height", "left", "top", "transform"].forEach(k => mapEl.style.removeProperty(k)); }
+      try{ nvMap && nvMap.invalidateSize({pan:false}); }catch(e){} };
+    const setRot = on => { if(on === rotOn) return; rotOn = on; box.classList.toggle("nvRot", on); layout();
+      try{ if(nv.pos && nvMap) nvMap.setView([nv.pos.lat, nv.pos.lon], on ? 18 : nvMap.getZoom(), {animate:false}); }catch(e){} };
+    const ic = () => { const el = document.getElementById("nvTeslaIc"); if(!el) setIcon(); return document.getElementById("nvTeslaIc"); };
+    const apply = () => { /* ângulo contínuo (sem saltar de 359° para 0°) */
+      let d = ((curH - shownH) % 360 + 540) % 360 - 180; shownH += d;
+      if(rotOn) mapEl.style.transform = "rotate(" + (-shownH) + "deg)";
+      const el = ic(); if(el) el.style.transform = "rotate(" + shownH + "deg)"; };
+    const brg = (a, b) => { const r = Math.PI / 180, y = Math.sin((b[1] - a[1]) * r) * Math.cos(b[0] * r), x = Math.cos(a[0] * r) * Math.sin(b[0] * r) - Math.sin(a[0] * r) * Math.cos(b[0] * r) * Math.cos((b[1] - a[1]) * r); return (Math.atan2(y, x) / r + 360) % 360; };
+    let last = null;
+    const heading = (lat, lon) => {
+      try{ if(nv.r && nv.r.pts && typeof nvProject === "function"){ const pr = nvProject(lat, lon);
+          if(pr && pr.d < 45){ const c = nv.r.cum, P = nv.r.pts, at = s => { let i = 0; while(i < c.length - 2 && c[i + 1] < s) i++; const t = c[i + 1] > c[i] ? (s - c[i]) / (c[i + 1] - c[i]) : 0; return [P[i][0] + (P[i + 1][0] - P[i][0]) * t, P[i][1] + (P[i + 1][1] - P[i][1]) * t]; };
+            const a = at(Math.max(0, pr.s - 8)), b = at(Math.min(nv.r.total, pr.s + 30)); if(a[0] !== b[0] || a[1] !== b[1]) return brg(a, b); } } }catch(e){}
+      if(last && hav([last.lat, last.lon], [lat, lon]) > 8) return brg([last.lat, last.lon], [lat, lon]);
+      return null; };
+    const _on = nvOnPos;
+    nvOnPos = function(lat, lon, src){
+      try{ if(want() && nvMap && nvMap.getZoom() < 17 && isFinite(lat)) nvMap.setView([lat, lon], 18, {animate:false}); }catch(e){}
+      _on.apply(this, arguments);
+      try{ if(!isFinite(lat) || !isFinite(lon)) return;
+        const h = heading(lat, lon); if(h != null) curH = h;
+        if(!last || hav([last.lat, last.lon], [lat, lon]) > 8) last = {lat, lon};
+        setRot(want()); apply();
+        if(rotOn && nvMap){ if(nvMap.getZoom() < 17) nvMap.setView([lat, lon], 18, {animate:false}); else nvMap.panTo([lat, lon], {animate:true, duration:.6}); }
+      }catch(e){} };
+    /* botão */
+    const bx = document.querySelector(".nvmapbtns");
+    if(bx){ const b = document.createElement("button"); b.className = "btn"; b.id = "nvHeadBtn";
+      const paint = () => { const on = cfg.nvHeadUp !== false; b.textContent = on ? "🧭 Em frente" : "⬆ Norte"; b.classList.toggle("on", on); };
+      b.onclick = () => { cfg.nvHeadUp = cfg.nvHeadUp === false; saveCfg(); paint(); if(cfg.nvHeadUp !== false && typeof nv !== "undefined") nv.follow = true; setRot(want()); apply(); };
+      paint(); const fb = $("nvFullBtn"); fb ? bx.insertBefore(b, fb) : bx.appendChild(b); }
+    /* arrastar o mapa à mão sai do modo «em frente» até carregares em ◎ */
+    const watch = () => { if(!nvMap || nvMap._v746) return; nvMap._v746 = 1; setIcon();
+      nvMap.on("dragstart", () => { try{ nv.follow = false; }catch(e){} setRot(false); apply(); }); };
+    const _rc = $("nvRecenter").onclick; $("nvRecenter").onclick = function(){ try{ _rc && _rc.apply(this, arguments); }catch(e){} try{ nv.follow = true; }catch(e){} setRot(want()); apply(); };
+    setInterval(() => { try{ watch(); if(nvMap && !ic()) setIcon(); setRot(want()); }catch(e){} }, 1500);
+    new ResizeObserver(() => layout()).observe(box);
+  }catch(e){ console.log("v746", e); }
 })();
 </script>
 </body>
