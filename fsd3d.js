@@ -114,10 +114,10 @@
     for(let i = 0; i < 26; i++){ const x = Math.random() * w, y = Math.random() * h, r = 20 + Math.random() * 60; const gr = g.createRadialGradient(x, y, 0, x, y, r); gr.addColorStop(0, `rgba(${Math.random() < .5 ? "0,0,0" : "255,255,255"},${.05 + Math.random() * .06})`); gr.addColorStop(1, "rgba(0,0,0,0)"); g.fillStyle = gr; g.fillRect(x - r, y - r, r * 2, r * 2); }
     g.fillStyle = "rgba(40,42,46,.35)"; for(let i = 0; i < 3; i++){ g.fillRect(Math.random() * w, Math.random() * h, 40 + Math.random() * 80, 30 + Math.random() * 50); }
     g.strokeStyle = "rgba(30,30,32,.55)"; g.lineWidth = 1.2; for(let i = 0; i < 7; i++){ let x = Math.random() * w, y = Math.random() * h; g.beginPath(); g.moveTo(x, y); for(let k = 0; k < 9; k++){ x += (Math.random() - .5) * 26; y += (Math.random() - .5) * 26; g.lineTo(x, y); } g.stroke(); } }), 1 / 9);
-  /* calçada portuguesa: pedras brancas irregulares com ondas pretas */
-  const calcada = rep(tex(512, 512, (g, w, h) => { g.fillStyle = "#aaa59c"; g.fillRect(0, 0, w, h);
-    for(let y = 0; y < h; y += 9) for(let x = (y / 9 % 2) * 4; x < w; x += 9){ const wave = Math.sin((x / w) * Math.PI * 4) * 60 + h / 2, onWave = Math.abs(((y - wave + h) % (h / 2)) - h / 4) < 22;
-      const c = onWave ? 70 + Math.random() * 25 : 222 + Math.random() * 25; g.fillStyle = `rgb(${c},${c - 2},${c - 6})`; g.beginPath(); g.moveTo(x + 1 + Math.random() * 2, y + 1); g.lineTo(x + 8, y + 1 + Math.random() * 2); g.lineTo(x + 7 + Math.random() * 2, y + 8); g.lineTo(x + 1, y + 7 + Math.random() * 2); g.closePath(); g.fill(); } }), 1 / 4);
+  /* calçada: pedras claras irregulares com juntas finas (v763: sem as ondas pretas, que à distância pareciam riscos estranhos) */
+  const calcada = rep(tex(512, 512, (g, w, h) => { g.fillStyle = "#8f8a82"; g.fillRect(0, 0, w, h);
+    for(let y = 0; y < h; y += 9) for(let x = (y / 9 % 2) * 4.5; x < w; x += 9){
+      const c = 196 + Math.random() * 34; g.fillStyle = `rgb(${c},${c - 3},${c - 8})`; g.beginPath(); g.moveTo(x + 1 + Math.random() * 1.5, y + 1); g.lineTo(x + 8, y + 1 + Math.random() * 1.5); g.lineTo(x + 7.5 + Math.random() * 1.5, y + 8); g.lineTo(x + 1, y + 7.5 + Math.random() * 1.5); g.closePath(); g.fill(); } }), 1 / 4);
   /* relva: tufos em vários verdes */
   const grass = rep(tex(256, 256, (g, w, h) => { noiseFill(g, w, h, [92, 128, 70], 34); for(let i = 0; i < 2600; i++){ const x = Math.random() * w, y = Math.random() * h; g.strokeStyle = `hsla(${90 + Math.random() * 30},${35 + Math.random() * 25}%,${25 + Math.random() * 25}%,.8)`; g.beginPath(); g.moveTo(x, y); g.lineTo(x + (Math.random() - .5) * 3, y - 2 - Math.random() * 4); g.stroke(); } }), 1 / 5);
   /* terreno à volta: terra e erva rala */
@@ -322,13 +322,13 @@
     suv:{L:4.85, W:2.0, belt:1.2, hood:1.12, roof:1.85, wsx:1.05, wb:1.48, wr:.4, gw:1.72},
     van:{L:5.2, W:2.0, belt:1.15, hood:1.05, roof:2.25, wsx:1.45, wb:1.75, wr:.38, gw:1.9}
   };
-  /* Model Y 2025 em 3D (models/juniper.glb — modelo de BloxBloger, CC BY-NC 4.0, ver models/CREDITS.md): carregado à parte, só quando a forma é «Tesla» */
+  /* Model Y 2025 em 3D (models/juniper-lite.glb — modelo de BloxBloger, CC BY-NC 4.0, ver models/CREDITS.md): carregado à parte, só quando a forma é «Tesla» */
   const GLB = {st:0, scene:null};
   const loadGLB = () => { if(GLB.st) return; GLB.st = 1;
     const add = (src, cb) => { if(src === "gltfloader.js" && window.GLTFLoader) return cb(); if(src === "meshopt_decoder.js" && window.MeshoptDecoder) return cb(); const sc = document.createElement("script"); sc.src = src + "?v=r149"; sc.onload = cb; sc.onerror = () => { GLB.st = 3; }; document.head.appendChild(sc); };
     add("meshopt_decoder.js", () => add("gltfloader.js", () => { try{
       const ld = new window.GLTFLoader(); ld.setMeshoptDecoder(window.MeshoptDecoder);
-      ld.load("models/juniper.glb", g => { const sc = g.scene;
+      ld.load("models/juniper-lite.glb", g => { const sc = g.scene;
         /* rodas normais (não as desportivas), sem spoiler e sem o habitáculo (não se vê pelos vidros escuros e poupa triângulos) */
         const drop = []; sc.traverse(o => { if(/^(wheel_sport|performance_spoiler|cabin|seat|steering)$/.test(o.name)) drop.push(o); }); drop.forEach(o => o.parent && o.parent.remove(o));
         sc.traverse(o => { if(o.isMesh){ o.castShadow = true; o.receiveShadow = true; } });

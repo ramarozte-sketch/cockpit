@@ -1,4 +1,4 @@
-# Model Y 2025 «Juniper» (models/juniper.glb)
+# Model Y 2025 «Juniper» (models/juniper-lite.glb)
 
 - Autor do modelo: BloxBloger — https://sketchfab.com/BloxBloger
 - Original: «2025 Tesla Model Y» — https://sketchfab.com/3d-models/2025-tesla-model-y-619601e7800d418da5922c4fa7833f74
@@ -13,3 +13,5 @@
 
 - GLTFLoader do three.js r149 (licença MIT) e descodificador meshoptimizer (licença MIT, Arseny Kapoulkine),
   convertidos para script clássico pelo Cockpit.
+
+Alteração: a malha foi simplificada (de cerca de 307 mil para 137 mil triângulos) e comprimida com meshopt, para a vista 3D ficar mais fluida no carro.

@@ -3689,7 +3689,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v762";
+const APP_VERSION = "v763";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -27775,12 +27775,21 @@ body.fsdOn .navmapbox .leaflet-control-zoom{display:none}
     const tx = (m, f) => db().then(d => new Promise((ok, no) => { const t = d.transaction("osm", m), st = t.objectStore("osm"), r = f(st); t.oncomplete = () => ok(r && r.result); t.onerror = () => no(t.error); }));
     return {get:k => tx("readonly", s => s.get(k)).catch(() => null), put:(k, v) => tx("readwrite", s => s.put(v, k)).catch(() => null),
       trim:() => db().then(d => new Promise(ok => { const t = d.transaction("osm", "readwrite"), st = t.objectStore("osm"), all = []; st.openCursor().onsuccess = e => { const c = e.target.result; if(c){ all.push([c.key, c.value && c.value.t || 0]); c.continue(); } else { all.sort((a, b) => a[1] - b[1]).slice(0, Math.max(0, all.length - 150)).forEach(x => st.delete(x[0])); } }; t.oncomplete = ok; })).catch(() => null)}; })();
+  const parse = j => {
+      const roads = [], bld = [], sig = [], trees = [], green = [], cross = [];
+      (j.elements || []).forEach(e => { const t = e.tags || {};
+        if(e.type === "node"){ if(t.natural === "tree") trees.push([e.lat, e.lon]); else if(t.highway === "crossing") cross.push([e.lat, e.lon]); else sig.push({lat:e.lat, lon:e.lon, k:t.highway}); return; }
+        if(!e.geometry || e.geometry.length < 2) return; const pts = e.geometry.map(g => [g.lat, g.lon]);
+        if(t.leisure || t.landuse){ green.push(pts); return; }
+        if(t.building){ let h = parseFloat(t.height); if(!(h > 0)){ const lv = parseFloat(t["building:levels"]); h = lv > 0 ? lv * 3.1 + 1 : 7 + ((e.id % 5) * 1.3); } bld.push({pts, h:Math.min(120, h), lv:parseFloat(t["building:levels"]) || 0, kind:t.building, roof:t["roof:shape"] || "", col:t["building:colour"] || "", id:e.id}); }
+        else if(t.highway){ const ln = parseInt(t.lanes, 10); let w = ROADW[t.highway] || 6; if(ln > 0) w = Math.max(w, ln * 3.3 + (t.oneway === "yes" ? 0 : .5)); roads.push({pts, w, main:/motorway|trunk|primary/.test(t.highway), oneway:t.oneway === "yes" || t.junction === "roundabout", lanes:ln || 0, round:t.junction === "roundabout"}); } });
+      return {roads, bld, sig, trees, green, cross}; };
   const GRID = .004;
   const load = async (lat0, lon0) => {
     if(D.busy) return; D.busy = true;
     const lat = Math.round(lat0 / GRID) * GRID, lon = Math.round(lon0 / GRID) * GRID, key = lat.toFixed(3) + "," + lon.toFixed(3);
     try{ const c = await IDB.get(key); if(c && c.d && Date.now() - c.t < 30 * 864e5){ Object.assign(D, c.d, {at:{lat:lat0, lon:lon0}, t:Date.now(), fromCache:1, st:"ok"}); try{ LZ.log("vista 3D: mapa da cache", {ruas:c.d.roads.length, edificios:c.d.bld.length}); }catch(e){}
-        if(Date.now() - c.t < 7 * 864e5){ D.busy = false; return; } } }catch(e){}
+        if(Date.now() - c.t < 7 * 864e5 && !c.pre){ D.busy = false; return; } } }catch(e){}
     const Q = f => `[out:json][timeout:${f < 1 ? 15 : 25}];(way["highway"~"^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|service|motorway_link|trunk_link|primary_link|secondary_link|tertiary_link)$"](around:${Math.round(700 * f)},${lat.toFixed(5)},${lon.toFixed(5)});way["building"](around:${Math.round(320 * f)},${lat.toFixed(5)},${lon.toFixed(5)});node["highway"~"^(traffic_signals|stop)$"](around:${Math.round(600 * f)},${lat.toFixed(5)},${lon.toFixed(5)});node["natural"="tree"](around:${Math.round(260 * f)},${lat.toFixed(5)},${lon.toFixed(5)});node["highway"="crossing"](around:${Math.round(450 * f)},${lat.toFixed(5)},${lon.toFixed(5)});way["leisure"~"^(park|garden|pitch)$"](around:${Math.round(400 * f)},${lat.toFixed(5)},${lon.toFixed(5)});way["landuse"~"^(grass|forest|meadow|recreation_ground)$"](around:${Math.round(400 * f)},${lat.toFixed(5)},${lon.toFixed(5)}););out geom tags;`;
     try{
       let j = null; const errs = []; D.st = "load";
@@ -27789,19 +27798,49 @@ body.fsdOn .navmapbox .leaflet-control-zoom{display:none}
       for(const base of MIRRORS){ for(const u of [base + "?data=" + encodeURIComponent(q), (typeof HASPX === "function" && HASPX()) ? px(base + "?data=" + encodeURIComponent(q)) : null].filter(Boolean)){
         try{ const c = new AbortController(), tm = setTimeout(() => c.abort(), 25000); const r = await fetch(u, {signal:c.signal}); clearTimeout(tm); if(r.ok){ j = await r.json(); break; } errs.push(base.split("/")[2] + ":" + r.status); }catch(e){ errs.push(base.split("/")[2] + ":" + (e && e.name === "AbortError" ? "tempo" : "rede")); } } if(j) break; } }
       if(!j){ D.st = "fail"; try{ LZ.log("vista 3D: mapa falhou", {erros:errs.join(" ")}); }catch(e){} if(!D.fromCache) D.at = {lat:lat0, lon:lon0}; D.fail = (D.fail || 0) + 1; D.tf = Date.now(); return; }
-      const roads = [], bld = [], sig = [], trees = [], green = [], cross = [];
-      (j.elements || []).forEach(e => { const t = e.tags || {};
-        if(e.type === "node"){ if(t.natural === "tree") trees.push([e.lat, e.lon]); else if(t.highway === "crossing") cross.push([e.lat, e.lon]); else sig.push({lat:e.lat, lon:e.lon, k:t.highway}); return; }
-        if(!e.geometry || e.geometry.length < 2) return; const pts = e.geometry.map(g => [g.lat, g.lon]);
-        if(t.leisure || t.landuse){ green.push(pts); return; }
-        if(t.building){ let h = parseFloat(t.height); if(!(h > 0)){ const lv = parseFloat(t["building:levels"]); h = lv > 0 ? lv * 3.1 + 1 : 7 + ((e.id % 5) * 1.3); } bld.push({pts, h:Math.min(120, h), lv:parseFloat(t["building:levels"]) || 0, kind:t.building, roof:t["roof:shape"] || "", col:t["building:colour"] || "", id:e.id}); }
-        else if(t.highway){ const ln = parseInt(t.lanes, 10); let w = ROADW[t.highway] || 6; if(ln > 0) w = Math.max(w, ln * 3.3 + (t.oneway === "yes" ? 0 : .5)); roads.push({pts, w, main:/motorway|trunk|primary/.test(t.highway), oneway:t.oneway === "yes" || t.junction === "roundabout", lanes:ln || 0, round:t.junction === "roundabout"}); } });
+      const {roads, bld, sig, trees, green, cross} = parse(j);
       D.roads = roads; D.bld = bld; D.sig = sig; D.trees = trees; D.green = green; D.cross = cross; D.at = {lat:lat0, lon:lon0}; D.t = Date.now(); D.fromCache = 0; D.st = "ok";
       IDB.put(key, {t:Date.now(), d:{roads, bld, sig, trees, green, cross}}).then(() => IDB.trim());
       try{ LZ.log("vista 3D: mapa", {ruas:roads.length, edificios:bld.length, sinais:sig.length}); }catch(e){}
     }finally{ D.busy = false; } };
+  /* v763: ao iniciar a navegação, descarrega de uma vez as ruas e os edifícios ao longo da rota (primeiros 12 km, em troços de 4 km)
+     e guarda-os por zona no próprio carro — se o servidor do mapa falhar a meio da viagem, a vista 3D continua completa */
+  const PF = {key:"", busy:false, tf:0};
+  const cellKey = (la, lo) => (Math.round(la / GRID) * GRID).toFixed(3) + "," + (Math.round(lo / GRID) * GRID).toFixed(3);
+  const prefetch = async () => {
+    const r = nv.r; if(!r || !r.pts || !r.cum || PF.busy) return; const rk = Math.round(r.total) + ":" + r.pts.length + ":" + r.pts[0].join();
+    if(PF.key === rk || (PF.tf && Date.now() - PF.tf < 60000 && PF.lastKey === rk)) return; PF.key = rk; PF.lastKey = rk; PF.busy = true;
+    const at = ss => { const c = r.cum, P = r.pts; ss = Math.max(0, Math.min(r.total, ss)); let lo = 0, hi = c.length - 1; while(hi - lo > 1){ const m = (lo + hi) >> 1; if(c[m] < ss) lo = m; else hi = m; } const t = c[hi] > c[lo] ? (ss - c[lo]) / (c[hi] - c[lo]) : 0; return [P[lo][0] + (P[hi][0] - P[lo][0]) * t, P[lo][1] + (P[hi][1] - P[lo][1]) * t]; };
+    let s0 = 0; try{ const p = nvCarMk && nvCarMk.getLatLng(); const pr = p && nvProject(p.lat, p.lng); if(pr) s0 = pr.s; }catch(e){}
+    const end = Math.min(r.total, s0 + 12000); let nC = 0, nR = 0, nB = 0, bad = 0, tot = 0;
+    try{
+      for(let a = s0; a < end; a += 4000){ const b = Math.min(end, a + 4000), pts = [], cells = new Map();
+        for(let ss = a; ss <= b + 1; ss += 150) pts.push(at(ss));
+        for(let ss = a; ss <= b + 1; ss += 60){ const p = at(ss); cells.set(cellKey(p[0], p[1]), 1); }
+        const need = []; for(const k of cells.keys()){ const v = await IDB.get(k); if(!(v && v.d && Date.now() - v.t < 7 * 864e5)) need.push(k); }
+        if(!need.length) continue; tot++;
+        const L = pts.map(p => p[0].toFixed(5) + "," + p[1].toFixed(5)).join(",");
+        const q = `[out:json][timeout:60];(way["highway"~"^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|service|motorway_link|trunk_link|primary_link|secondary_link|tertiary_link)$"](around:350,${L});way["building"](around:220,${L});node["highway"~"^(traffic_signals|stop)$"](around:300,${L});node["natural"="tree"](around:150,${L});node["highway"="crossing"](around:250,${L});way["leisure"~"^(park|garden|pitch)$"](around:250,${L});way["landuse"~"^(grass|forest|meadow|recreation_ground)$"](around:250,${L}););out geom tags;`;
+        let j = null; const errs = [];
+        for(const base of MIRRORS){ try{ const c = new AbortController(), tm = setTimeout(() => c.abort(), 70000);
+            const res = await fetch(base, {method:"POST", body:"data=" + encodeURIComponent(q), headers:{"Content-Type":"application/x-www-form-urlencoded"}, signal:c.signal}); clearTimeout(tm);
+            if(res.ok){ j = await res.json(); break; } errs.push(base.split("/")[2] + ":" + res.status); }catch(e){ errs.push(base.split("/")[2] + ":" + (e && e.name === "AbortError" ? "tempo" : "rede")); } }
+        if(!j){ bad++; try{ LZ.log("vista 3D: pré-carga falhou", {troco:Math.round(a / 1000) + " km", erros:errs.join(" ")}); }catch(e){} continue; }
+        const A = parse(j), now = Date.now();
+        for(const k of need){ const [la, lo] = k.split(",").map(Number), kl = Math.cos(la * Math.PI / 180);
+          const near = (p, m) => Math.abs(p[0] - la) * 111000 < m && Math.abs(p[1] - lo) * 111000 * kl < m;
+          const d = {roads:A.roads.filter(x => x.pts.some(p => near(p, 800))), bld:A.bld.filter(x => near(x.pts[0], 420)), sig:A.sig.filter(x => near([x.lat, x.lon], 650)),
+            trees:A.trees.filter(p => near(p, 320)), green:A.green.filter(x => x.some(p => near(p, 480))), cross:A.cross.filter(p => near(p, 500))};
+          const old = await IDB.get(k); if(old && old.d && !old.pre && now - old.t < 7 * 864e5) continue;
+          await IDB.put(k, {t:now, pre:1, d}); nC++; nR += d.roads.length; nB += d.bld.length; }
+      }
+      if(nC) IDB.trim();
+      if(tot && bad === tot){ PF.key = ""; PF.tf = Date.now(); }
+      if(nC){ try{ LZ.log("vista 3D: rota pré-carregada", {zonas:nC, ruas:nR, edificios:nB}); }catch(e){} if(!D.roads.length && !D.busy){ D.at = null; } }
+    }catch(e){ PF.key = ""; PF.tf = Date.now(); }finally{ PF.busy = false; } };
+  window.__fsdPrefetch = prefetch;
   const far = (a, b) => { const dl = (a.lat - b.lat) * 111000, dn = (a.lon - b.lon) * 111000 * Math.cos(a.lat * Math.PI / 180); return Math.hypot(dl, dn); };
-  setInterval(() => { try{ if((cfg.nvMapSrc || "osm") !== "fsd" || typeof nv === "undefined" || !nv.r || !nvCarMk) return; const p = nvCarMk.getLatLng(); if(!p) return;
+  setInterval(() => { try{ if((cfg.nvMapSrc || "osm") !== "fsd" || typeof nv === "undefined" || !nv.r || !nvCarMk) return; const p = nvCarMk.getLatLng(); if(!p) return; prefetch();
     const c = {lat:p.lat, lon:p.lng}; if(!D.at || far(c, D.at) > 280 || (D.fail && !D.roads.length && Date.now() - (D.tf || 0) > 20000)) load(c.lat, c.lon); }catch(e){} }, 3000);
 
   const line = (g, pts) => { g.beginPath(); let st = false; for(const q of pts){ if(!q){ st = false; continue; } st ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1]); st = true; } };
