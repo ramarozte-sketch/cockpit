@@ -3689,7 +3689,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v748";
+const APP_VERSION = "v749";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -26706,8 +26706,9 @@ body.layout-tesla .rail .nav[aria-current="page"] svg{color:var(--accent)}
     };
     const ARROW = {TURN_LEFT:"↰", TURN_RIGHT:"↱", BEAR_LEFT:"↖", BEAR_RIGHT:"↗", KEEP_LEFT:"↖", KEEP_RIGHT:"↗", SHARP_LEFT:"↲", SHARP_RIGHT:"↳", MAKE_UTURN:"↶", TRY_MAKE_UTURN:"↶", STRAIGHT:"↑", ARRIVE:"🏁", ARRIVE_LEFT:"🏁", ARRIVE_RIGHT:"🏁", WAYPOINT_REACHED:"📍", MOTORWAY_EXIT_LEFT:"↖", MOTORWAY_EXIT_RIGHT:"↗", TAKE_EXIT:"↗", ENTER_MOTORWAY:"↗", ENTER_FREEWAY:"↗", ENTER_HIGHWAY:"↗", TAKE_FERRY:"⛴"};
     async function query(from, to){
-      const u = `https://api.tomtom.com/routing/1/calculateRoute/${from.lat.toFixed(6)},${from.lon.toFixed(6)}:${to.lat.toFixed(6)},${to.lon.toFixed(6)}/json?` + new URLSearchParams({key:key(), traffic:"true", travelMode:"car", routeType:"fastest", maxAlternatives:"2", instructionsType:"text", language:"pt-PT", routeRepresentation:"polyline", computeTravelTimeFor:"all", sectionType:"traffic"});
-      const j = await ttFetch(u); try{ LZ.log("tomtom: rotas", {n:(j.routes || []).length}); }catch(e){}
+      const u = `https://api.tomtom.com/routing/1/calculateRoute/${from.lat.toFixed(6)},${from.lon.toFixed(6)}:${to.lat.toFixed(6)},${to.lon.toFixed(6)}/json?` + new URLSearchParams({key:key(), traffic:"true", travelMode:"car", routeType:"fastest", maxAlternatives:"2", instructionsType:"text", language:"pt-PT", routeRepresentation:"polyline", computeTravelTimeFor:"all", sectionType:"traffic"}) + (TT.noExtra ? "" : "&sectionType=speedLimit&sectionType=lanes");
+      let j; try{ j = await ttFetch(u); }catch(e){ if(e.code || TT.noExtra) throw e; TT.noExtra = true; try{ LZ.log("tomtom: sem faixas/limites", {}); }catch(x){} return query(from, to); }
+      try{ LZ.log("tomtom: rotas", {n:(j.routes || []).length}); }catch(e){}
       return (j.routes || []).map((r, i) => {
         const pts = (r.legs || []).flatMap(l => l.points || []).map(p => [p.latitude, p.longitude]);
         const ins = (r.guidance && r.guidance.instructions) || [];
@@ -26717,7 +26718,11 @@ body.layout-tesla .rail .nav[aria-current="page"] svg{color:var(--accent)}
             _tt:String(x.message || "").replace(/<[^>]+>/g, "").trim(), _arrow:/ROUNDABOUT/.test(mv) ? "⟳" : (ARROW[mv] || "↑")}; });
         const s = r.summary || {};
         const secs = (r.sections || []).filter(x => x.sectionType === "TRAFFIC").map(x => ({a:x.startPointIndex, b:x.endPointIndex, mag:x.magnitudeOfDelay || 0, delay:x.delayInSeconds || 0, cat:x.simpleCategory || ""}));
-        return {i, pts, steps, t:s.travelTimeInSeconds || 0, t0:s.noTrafficTravelTimeInSeconds || s.travelTimeInSeconds || 0, delay:s.trafficDelayInSeconds || 0, len:s.lengthInMeters || 0, secs};
+        const all = r.sections || [];
+        const spd = all.filter(x => x.sectionType === "SPEED_LIMIT" && x.maxSpeedLimitInKmh).map(x => ({a:x.startPointIndex, b:x.endPointIndex, kmh:x.maxSpeedLimitInKmh}));
+        const lanes = all.filter(x => x.sectionType === "LANES" && Array.isArray(x.lanes)).map(x => ({a:x.startPointIndex, b:x.endPointIndex, lanes:x.lanes}));
+        if(i === 0) try{ LZ.log("tomtom: extras", {limites:spd.length, faixas:lanes.length, ex:lanes[0] ? JSON.stringify(lanes[0].lanes).slice(0, 160) : ""}); }catch(e){}
+        return {i, pts, steps, spd, lanes, t:s.travelTimeInSeconds || 0, t0:s.noTrafficTravelTimeInSeconds || s.travelTimeInSeconds || 0, delay:s.trafficDelayInSeconds || 0, len:s.lengthInMeters || 0, secs};
       }).filter(r => r.pts.length > 1);
     }
     /* o Cockpit passa a usar o TomTom para calcular (o resto da navegação fica igual) */
@@ -27373,7 +27378,7 @@ body.nvFull #trBanner{top:auto !important;bottom:92px}
     }catch(e){} };
     window.__nfAlerts = alerts;
     let was = false;
-    setInterval(() => { const on = full(); if(on){ compact(); alerts(); } else if(was) restore(); was = on; }, 700);
+    setInterval(() => { const on = full() || document.body.classList.contains("nvOn"); if(on){ compact(); if(full()) alerts(); } else if(was) restore(); was = on; }, 700);
   }catch(e){ console.log("v747", e); }
 })();
 </script>
@@ -27399,5 +27404,119 @@ body.nvFull #trBanner:not([hidden]) ~ #rdBanner:not([hidden]){bottom:150px !impo
   }catch(e){} }, 1000);
 })();
 </script>
+<style>
+/* v749: limite de velocidade e velocidade atual (estilo Waze), faixas, relatar alertas */
+#spdW{display:none;position:absolute;left:16px;bottom:16px;z-index:900;align-items:center;gap:8px}
+body.nvOn #spdW{display:flex}
+#spdW .lim{width:64px;height:64px;border-radius:50%;background:#fff;border:6px solid #e53935;color:#111;display:flex;align-items:center;justify-content:center;font:800 26px/1 var(--f-digital,system-ui);box-shadow:0 6px 18px #0007}
+#spdW .lim.none{display:none}
+#spdW .cur{min-width:64px;height:64px;padding:0 10px;border-radius:18px;background:rgba(12,17,26,.88);color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;box-shadow:0 6px 18px #0007;border:1px solid #ffffff1a}
+#spdW .cur b{font:700 26px/1 var(--f-digital,system-ui)}
+#spdW .cur small{font-size:11px;opacity:.7}
+#spdW.over .cur{background:#c62828;border-color:#ff8a80}
+#spdW.over .lim{animation:spdPulse 1s infinite}
+@keyframes spdPulse{50%{transform:scale(1.1)}}
+body.nvFull #spdW{bottom:18px;left:18px}
+body.nvOn:not(.nvFull) .nvmapbtns{left:auto}
+.navmapbox:has(#spdW) .wzChip{display:none}
+/* faixas */
+#nvLanes{display:none;gap:4px;margin-top:8px;padding:6px 8px;border-radius:12px;background:#0006;width:max-content}
+#nvLanes.on{display:flex}
+#nvLanes span{width:30px;height:34px;display:flex;align-items:center;justify-content:center;border-radius:7px;opacity:.38}
+#nvLanes span.go{opacity:1;background:#ffffff26}
+#nvLanes svg{width:26px;height:26px}
+#nvLanes span + span{border-left:2px dashed #ffffff40;border-radius:0}
+/* relatar */
+#nvRepMenu{position:absolute;z-index:1100;left:50%;bottom:90px;transform:translateX(-50%);display:grid;grid-template-columns:repeat(3,110px);gap:8px;padding:12px;border-radius:20px;background:rgba(12,17,26,.94);border:1px solid #ffffff22;box-shadow:0 14px 40px #000a}
+#nvRepMenu[hidden]{display:none}
+#nvRepMenu button{height:92px;border-radius:16px;border:1px solid #ffffff1c;background:#ffffff10;color:#fff;font:600 14px system-ui;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;cursor:pointer}
+#nvRepMenu button i{font-style:normal;font-size:32px}
+#nvRepMenu .x{grid-column:1/-1;height:44px;flex-direction:row}
+</style>
+<script>/* v749: o que faltava para se comportar como o Waze:
+   · limite de velocidade da rua (TomTom; se não houver, OpenStreetMap) e velocidade atual, com aviso quando passas o limite;
+   · faixas a usar antes da manobra (TomTom);
+   · relatar alertas com um toque (acidente, polícia, perigo, obras, trânsito, radar móvel) — ficam neste Cockpit e avisam-te quando voltas a passar. */
+(function(){
+  const box = document.querySelector(".navmapbox"); if(!box) return;
+  const w = document.createElement("div"); w.id = "spdW"; w.innerHTML = '<div class="lim none" id="spdLim"></div><div class="cur"><b id="spdCur">0</b><small>km/h</small></div>'; box.appendChild(w);
+  const pos = () => { try{ return typeof rdPos === "function" ? rdPos() : null; }catch(e){ return null; } };
+  const kmh = p => { let v = p && isFinite(p.kmh) ? p.kmh : null; try{ if(v == null && typeof lastSpeed !== "undefined") v = lastSpeed; }catch(e){} return v == null ? null : Math.max(0, Math.round(v)); };
+  /* limite: troço do percurso do TomTom; senão, a rua mais próxima no OpenStreetMap (com cache) */
+  const osm = {}, OSM_KEY = "osmLim749"; try{ Object.assign(osm, JSON.parse(localStorage.getItem(OSM_KEY) || "{}")); }catch(e){}
+  let osmBusy = false, osmLast = 0;
+  const osmLimit = async p => { const k = (Math.round(p.lat / .0015) * .0015).toFixed(4) + "," + (Math.round(p.lon / .0015) * .0015).toFixed(4);
+    if(osm[k] && Date.now() - osm[k].t < 14 * 864e5) return osm[k].v;
+    if(osmBusy || Date.now() - osmLast < 15000) return null; osmBusy = true; osmLast = Date.now();
+    try{ const q = `[out:json][timeout:10];way(around:25,${p.lat.toFixed(5)},${p.lon.toFixed(5)})["highway"]["maxspeed"];out tags 3;`;
+      const j = await (typeof rdOverpass === "function" ? rdOverpass(q) : null);
+      const v = j && j.elements && j.elements.map(e => parseInt(e.tags.maxspeed, 10)).find(n => n > 0) || 0;
+      osm[k] = {t:Date.now(), v}; const ks = Object.keys(osm); if(ks.length > 1500) ks.slice(0, 300).forEach(x => delete osm[x]);
+      try{ localStorage.setItem(OSM_KEY, JSON.stringify(osm)); }catch(e){} return v; }catch(e){ return null; } finally{ osmBusy = false; } };
+  const ttRoute = () => { const T = window.__TT; return T && T.routes && T.routes[T.sel || 0] || null; };
+  const idxOn = p => { try{ if(typeof nv === "undefined" || !nv.r || !nv.r.pts) return null; const pr = nvProject(p.lat, p.lon); return pr && pr.d < 40 ? pr : null; }catch(e){ return null; } };
+  let lim = null, overSince = 0, lastChime = 0;
+  const chime = () => { try{ const AC = window.AudioContext || window.webkitAudioContext; const c = chime.c || (chime.c = new AC()); const t = c.currentTime;
+      [0, .18].forEach(d => { const o = c.createOscillator(), g = c.createGain(); o.type = "sine"; o.frequency.value = 1320; g.gain.setValueAtTime(0, t + d); g.gain.linearRampToValueAtTime(.25, t + d + .02); g.gain.linearRampToValueAtTime(0, t + d + .14); o.connect(g).connect(c.destination); o.start(t + d); o.stop(t + d + .16); }); }catch(e){} };
+  const tick = async () => { try{
+    if(!document.body.classList.contains("nvOn")) return; const p = pos(); if(!p) return;
+    const v = kmh(p); $("spdCur").textContent = v == null ? "--" : v;
+    let L = null; const pr = idxOn(p), R = ttRoute();
+    if(pr && R && R.spd && R.spd.length && R.pts.length === nv.r.pts.length){ const i = pr.i != null ? pr.i : 0; const sec = R.spd.find(x => i >= x.a && i < x.b); if(sec) L = sec.kmh; }
+    if(L == null){ const o = await osmLimit(p); if(o) L = o; else if(o === 0) L = null; else L = lim; }
+    lim = L; const el = $("spdLim"); el.classList.toggle("none", !L); if(L) el.textContent = L;
+    const over = L && v != null && v > L + Math.max(3, L * .06);
+    if(over){ if(!overSince) overSince = Date.now(); } else overSince = 0;
+    const show = over && Date.now() - overSince > 2500; w.classList.toggle("over", !!show);
+    if(show && Date.now() - lastChime > 45000){ lastChime = Date.now(); chime(); try{ LZ.log("velocidade: acima do limite", {kmh:v, limite:L}); }catch(e){} }
+  }catch(e){} };
+  setInterval(tick, 1000);
+
+  /* faixas: mostradas no cartão da manobra quando faltam menos de 800 m */
+  const ban = $("nvBanner"), txt = $("nvNextText");
+  const lanesEl = document.createElement("div"); lanesEl.id = "nvLanes"; if(txt) txt.after(lanesEl);
+  const ROT = {STRAIGHT:0, SLIGHT_RIGHT:40, RIGHT:90, SHARP_RIGHT:135, SLIGHT_LEFT:-40, LEFT:-90, SHARP_LEFT:-135, U_TURN:-180, UTURN:-180};
+  const arr = d => '<svg viewBox="0 0 24 24"><path fill="currentColor" transform="rotate(' + (ROT[d] || 0) + ' 12 14)" d="M12 3l6 7h-4v11h-4V10H6z"/></svg>';
+  const lanesTick = () => { try{
+    lanesEl.classList.remove("on"); if(!document.body.classList.contains("nvOn") || !ban || ban.hidden) return;
+    const R = ttRoute(), p = pos(); if(!R || !R.lanes || !R.lanes.length || !p || R.pts.length !== nv.r.pts.length) return;
+    const pr = idxOn(p); if(!pr) return; const here = nv.r.cum[pr.i] || 0;
+    const nxt = R.lanes.find(x => (nv.r.cum[x.a] || 0) > here - 20 && (nv.r.cum[x.a] || 0) - here < 800); if(!nxt) return;
+    lanesEl.innerHTML = nxt.lanes.map(l => { const ds = l.directions || [], f = l.follow; const d = f || ds[0] || "STRAIGHT"; return '<span class="' + (f ? "go" : "") + '">' + arr(d) + "</span>"; }).join("");
+    lanesEl.classList.add("on");
+  }catch(e){} };
+  setInterval(lanesTick, 1000);
+
+  /* relatar alertas */
+  const KINDS = [["acidente", "💥", "Acidente", 3], ["policia", "👮", "Polícia", 2], ["perigo", "⚠️", "Perigo na via", 6], ["obras", "🚧", "Obras", 24 * 14], ["transito", "🚗", "Trânsito", 1], ["radar", "📷", "Radar móvel", 2]];
+  const mine = () => (LS.get("myRep749", []) || []).filter(r => Date.now() - r.t < r.h * 36e5);
+  const save = a => LS.set("myRep749", a.slice(-200));
+  const toAlerts = () => mine().map(r => { const k = KINDS.find(x => x[0] === r.k) || KINDS[2]; return {id:"mr" + r.t, lat:r.lat, lon:r.lon, ico:k[1], txt:k[2], street:"Relatado por ti · " + new Date(r.t).toLocaleTimeString("pt-PT", {hour:"2-digit", minute:"2-digit"}), bad:r.k === "acidente" || r.k === "policia" || r.k === "radar", jam:0, delay:0, mine:1}; });
+  const merge = () => { try{ const TR = window.__TR; if(!TR) return; const A = toAlerts(); TR.rA = (TR.rA || []).filter(a => !a.mine).concat(A);
+      const ids = new Set(A.map(a => a.id)); const before = TR.alerts.length; TR.alerts = TR.alerts.filter(a => !a.mine || ids.has(a.id)); const have = new Set(TR.alerts.map(a => a.id));
+      A.forEach(a => { if(!have.has(a.id)) TR.alerts.push(a); }); if(TR.alerts.length !== before || A.some(a => !have.has(a.id))) try{ window.__trDraw && window.__trDraw(); }catch(e){} }catch(e){} };
+  setInterval(merge, 10000); setTimeout(merge, 3000);
+  const menu = document.createElement("div"); menu.id = "nvRepMenu"; menu.hidden = true;
+  menu.innerHTML = KINDS.map(k => '<button type="button" data-k="' + k[0] + '"><i>' + k[1] + "</i>" + k[2] + "</button>").join("") + '<button type="button" class="x">Cancelar</button>';
+  box.appendChild(menu);
+  menu.onclick = e => { const b = e.target.closest("button"); if(!b) return; menu.hidden = true; if(!b.dataset.k) return;
+    const p = pos() || (typeof nv !== "undefined" && nv.pos); if(!p){ toast("Não sei onde estás para registar o alerta.", true); return; }
+    const k = KINDS.find(x => x[0] === b.dataset.k); const a = LS.get("myRep749", []) || []; a.push({k:k[0], lat:p.lat, lon:p.lon, t:Date.now(), h:k[3]}); save(a); merge();
+    toast(k[1] + " " + k[2] + " registado aqui. Vais ser avisado quando voltares a passar."); try{ LZ.log("relato", {tipo:k[0]}); }catch(e){} };
+  const bx = document.querySelector(".nvmapbtns");
+  if(bx){ const b = document.createElement("button"); b.className = "btn"; b.id = "nvReport"; b.textContent = "⚠️ Relatar"; b.onclick = () => { menu.hidden = !menu.hidden; };
+    const ref = $("nvHeadBtn") || $("nvFullBtn"); ref ? bx.insertBefore(b, ref) : bx.appendChild(b); }
+})();
+</script>
+<style>
+/* v749: com a navegação ativa, a barra de botões fica compacta (só ícones) também fora do ecrã total */
+body.nvOn:not(.nvFull) .nvmapbtns{right:12px !important;bottom:12px !important;gap:2px !important;padding:5px;border-radius:999px;background:rgba(12,17,26,.88);border:1px solid #ffffff1a;box-shadow:0 10px 28px #0008}
+body.nvOn:not(.nvFull) .nvmapbtns .btn{min-width:48px !important;height:46px !important;min-height:46px !important;padding:0 10px !important;border-radius:999px !important;border:none !important;background:transparent !important;font-size:20px !important;justify-content:center;color:#fff}
+body.nvOn:not(.nvFull) .nvmapbtns .btn span{display:none !important}
+body.nvOn:not(.nvFull) .nvmapbtns .btn i.ic{margin:0 !important}
+body.nvOn:not(.nvFull) .nvmapbtns .btn.nfOn{background:#ffffff1c !important}
+body.nvOn:not(.nvFull) .nvmapbtns .btn.nfOff{opacity:.45}
+body.nvOn:not(.nvFull) #nvRepMenu{bottom:76px}
+</style>
 </body>
 </html>
