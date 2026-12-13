@@ -935,6 +935,7 @@ body.layout-atv .rail{display:none}
     <span class="chip" id="chipCar"><i class="dot"></i><span>Carro</span></span>
     <span class="chip" id="chipSolar" hidden title="SolarCharge na box de casa (toca para ver o detalhe)"><i class="dot"></i><span>Solar</span></span>
     <span class="chip" id="chipDrive" hidden><i class="dot"></i><span>Parado</span></span>
+    <span class="chip" id="chipMode" data-testid="chip-mode" title=""><i class="dot"></i><span>Modo</span></span>
     <span class="chip" id="chipNet"><i class="dot"></i><span>Rede</span></span>
     <button class="lockbtn" id="atvHome" aria-label="Início">🏠 Início</button>
     <button class="lockbtn" id="lockNow" hidden>Bloquear</button>
@@ -24870,7 +24871,7 @@ dialog[open],.epgdlg:not([hidden]),.trkdlg:not([hidden]){animation:ckIn .18s eas
     const TR = window.__TR = {alerts:[], jams:[], at:null, t:0, warned:{}, busy:false};
     const trOn = () => cfg.trafficOn !== false;
     const ban = document.createElement("div"); ban.id = "trBanner"; ban.hidden = true; document.body.appendChild(ban);
-    const TYP = {ACCIDENT:["💥", "Acidente"], HAZARD:["⚠️", "Perigo na estrada"], ROAD_CLOSED:["⛔", "Estrada cortada"], JAM:["🚗", "Trânsito parado"], CONSTRUCTION:["🚧", "Obras"]};
+    const TYP = {POLICE:["👮", "Polícia reportada"], ACCIDENT:["💥", "Acidente"], HAZARD:["⚠️", "Perigo na estrada"], ROAD_CLOSED:["⛔", "Estrada cortada"], JAM:["🚗", "Trânsito parado"], CONSTRUCTION:["🚧", "Obras"]};
     const SUB = {HAZARD_ON_ROAD_CONSTRUCTION:["🚧", "Obras"], HAZARD_ON_ROAD_OBJECT:["⚠️", "Objeto na estrada"], HAZARD_ON_ROAD_CAR_STOPPED:["⚠️", "Carro parado na via"], HAZARD_ON_SHOULDER_CAR_STOPPED:["⚠️", "Carro parado na berma"], HAZARD_WEATHER_FOG:["🌫️", "Nevoeiro"], HAZARD_WEATHER_FLOOD:["🌊", "Inundação"], HAZARD_ON_ROAD_POT_HOLE:["⚠️", "Buraco na estrada"], JAM_STAND_STILL_TRAFFIC:["🚗", "Trânsito parado"], JAM_HEAVY_TRAFFIC:["🚗", "Trânsito intenso"]};
     const load = window.__trLoad = async (p, force, span) => {
       if(TR.busy) return; if(!force && TR.at && rdDist(TR.at, p) < 4000 && Date.now() - TR.t < 120000) return; TR.busy = true;
@@ -24879,7 +24880,7 @@ dialog[open],.epgdlg:not([hidden]),.trkdlg:not([hidden]){animation:ckIn .18s eas
         if(window.__ttInc && (cfg.ttKey || "").trim()) r = await window.__ttInc({s:p.lat - d, n:p.lat + d, w:p.lon - d * 1.3, e:p.lon + d * 1.3});
         if(!r){ const u = `https://www.waze.com/live-map/api/georss?top=${(p.lat + d).toFixed(4)}&bottom=${(p.lat - d).toFixed(4)}&left=${(p.lon - d * 1.3).toFixed(4)}&right=${(p.lon + d * 1.3).toFixed(4)}&env=row&types=alerts,traffic`;
           const j = await getJ(u, {direct:false, ref:"https://www.waze.com/live-map/"});
-          if(j){ const A = (j.alerts || []).filter(a => a.location && TYP[a.type] && a.type !== "POLICE").map(a => { const s = SUB[a.subtype] || TYP[a.type]; return {id:a.uuid || a.id, lat:a.location.y, lon:a.location.x, ico:s[0], txt:s[1], street:a.street || "", bad:a.type === "ACCIDENT" || a.type === "ROAD_CLOSED"}; });
+          if(j){ const A = (j.alerts || []).filter(a => a.location && TYP[a.type] && (a.type !== "POLICE" || cfg.trPolice !== false)).map(a => { const s = SUB[a.subtype] || TYP[a.type]; return {id:a.uuid || a.id, lat:a.location.y, lon:a.location.x, ico:s[0], txt:s[1], street:a.street || "", bad:a.type === "ACCIDENT" || a.type === "ROAD_CLOSED"}; });
             (j.jams || []).filter(x => x.level >= 3 && x.line && x.line.length).forEach(x => { const s = x.line[0]; A.push({id:"j" + (x.uuid || x.id), lat:s.y, lon:s.x, ico:"🚗", txt:x.level >= 4 ? "Trânsito parado" : "Trânsito lento", street:(x.street || "") + (x.delay > 60 ? " · +" + Math.round(x.delay / 60) + " min" : ""), bad:false, jam:1}); });
             r = {A, J:(j.jams || []).filter(x => x.line && x.line.length > 1).map(x => ({id:x.uuid || x.id, level:x.level || 0, pts:x.line.map(q => [q.y, q.x]), street:x.street || "", delay:x.delay || 0, speed:x.speedKMH || 0})), src:"Waze"}; } }
         if(r){ TR.at = {lat:p.lat, lon:p.lon}; TR.t = Date.now(); TR.src = r.src;
@@ -24892,19 +24893,22 @@ dialog[open],.epgdlg:not([hidden]),.trkdlg:not([hidden]){animation:ckIn .18s eas
       if(p0.kmh > 15) load(p0);
       const p = rdProject(p0), v = Math.max(1, (p.kmh || 0) / 3.6); let best = null;
       const RF = window.__trRoute && window.__trRoute(p);   /* v713: com percurso (Cockpit ou Tesla), só o que está no percurso, pela distância ao longo dele */
+      const LD = a => { try{ return window.__wzLead ? window.__wzLead(a) : 40; }catch(e){ return 40; } }, cands = [];
       for(const a of TR.alerts){ let d;
         if(RF){ d = RF(a); if(d == null) continue; if(d > Math.max(5000, v * 180)) continue; }
-        else { d = rdDist(p, a); if(d > Math.max(2500, v * 90)) continue;
+        else { d = rdDist(p, a); if(d > Math.max(2500, v * Math.max(90, LD(a) + 10))) continue;
           if(p.hd != null){ let g = Math.abs(rdBearing(p, a) - p.hd); g = Math.min(g, 360 - g); if(g > (d < 200 ? 75 : 40)) continue; } }
-        if(!best || d < best.d) best = {a, d}; }
+        cands.push({a, d}); if(!best || d < best.d) best = {a, d}; }
       if(best && p.kmh > 10){ const a = best.a, dt = best.d < 1000 ? Math.round(best.d / 10) * 10 + " m" : (best.d / 1000).toFixed(1) + " km";
         ban.className = a.bad ? "bad" : ""; ban.innerHTML = `${a.ico} ${a.txt} a ${dt}${a.street ? ` <small>${String(a.street).replace(/</g, "&lt;").slice(0, 50)}</small>` : ""}`; ban.hidden = false;
-        if(!TR.warned[a.id] && best.d / v <= 40){ TR.warned[a.id] = 1; beep(a.bad ? 3 : 1); say(a.txt + " a " + (best.d < 1000 ? Math.round(best.d / 50) * 50 + " metros" : (best.d / 1000).toFixed(1).replace(".", ",") + " quilómetros")); } }
+        const w = cands.sort((x, y) => x.d - y.d).find(x => !TR.warned[x.a.id] && x.d / v <= LD(x.a));
+        if(w){ const a = w.a; TR.warned[a.id] = 1; if(cfg.trVoice !== false){ if(window.__wzTone) window.__wzTone(a); else beep(a.bad ? 3 : 1); say(a.txt + " a " + (w.d < 1000 ? Math.round(w.d / 50) * 50 + " metros" : (w.d / 1000).toFixed(1).replace(".", ",") + " quilómetros")); } } }
       else ban.hidden = true; };
     setInterval(tick, 1000);
     /* interruptor junto dos radares */
     const ctl = () => { const t = document.getElementById("setToll"); if(!t || document.getElementById("setTraffic")) return; const l = document.createElement("label"); l.className = "row small"; l.innerHTML = '<input type="checkbox" id="setTraffic"> Trânsito e incidentes à frente (acidentes, obras, estradas cortadas, filas) — dados do TomTom';
-      t.closest("label").after(l); const cb = l.querySelector("input"); cb.checked = cfg.trafficOn !== false; cb.onchange = () => { cfg.trafficOn = cb.checked; saveCfg(); }; };
+      t.closest("label").after(l); const cb = l.querySelector("input"); cb.checked = cfg.trafficOn !== false; cb.onchange = () => { cfg.trafficOn = cb.checked; saveCfg(); };
+      [["trVoice", "Avisar por voz os alertas Waze à frente no percurso"]].forEach(([k, t]) => { const x = document.createElement("label"); x.className = "row small"; x.innerHTML = `<input type="checkbox" id="set_${k}" data-testid="set-${k}"> ${t}`; l.after(x); const c = x.querySelector("input"); c.checked = cfg[k] !== false; c.onchange = () => { cfg[k] = c.checked; saveCfg(); if(k === "trPolice"){ TR.at = null; } }; }); };
     setInterval(ctl, 2000);
   }catch(e){ console.log("trânsito", e); }
 
@@ -25103,7 +25107,8 @@ dialog[open],.epgdlg:not([hidden]),.trkdlg:not([hidden]){animation:ckIn .18s eas
       const sig = TR().alerts.map(a => a.id).join() + "|" + TR().jams.map(j => j.id + ":" + j.level).join(); if(layer && nvMap.hasLayer(layer) && sig === layer._sig) return;   /* v765: nada mudou — não redesenha */
       if(!layer) layer = L.layerGroup().addTo(nvMap); layer.clearLayers(); layer._sig = sig;
       TR().jams.forEach(j => L.polyline(j.pts, {color:j.level >= 4 ? "#e53935" : j.level >= 3 ? "#ff7043" : "#ffb300", weight:6, opacity:.85}).bindTooltip((j.street || "Fila") + (j.delay > 60 ? " · +" + Math.round(j.delay / 60) + " min" : "") + (j.speed ? " · " + Math.round(j.speed) + " km/h" : "")).addTo(layer));
-      TR().alerts.filter(a => !a.jam).forEach(a => L.marker([a.lat, a.lon], {icon:L.divIcon({className:"", html:'<div class="wzI">' + a.ico + "</div>", iconSize:[24, 24], iconAnchor:[12, 12]}), zIndexOffset:500}).bindTooltip(a.txt + (a.street ? " · " + a.street : "")).addTo(layer));
+      TR().alerts.filter(a => !a.jam).forEach(a => L.marker([a.lat, a.lon], {icon:L.divIcon({className:"", html:'<div class="wzI">' + a.ico + '<small class="wzD" data-la="' + a.lat + '" data-lo="' + a.lon + '"></small></div>', iconSize:[24, 24], iconAnchor:[12, 12]}), zIndexOffset:500}).bindTooltip(a.txt + (a.street ? " · " + a.street : "")).on("click", () => { try{ window.__wzAsk && window.__wzAsk(a); }catch(e){} }).addTo(layer));
+      try{ window.__wzDist && window.__wzDist(); }catch(e){}
       if(!chip){ chip = document.createElement("div"); chip.className = "wzChip"; const box = document.querySelector(".navmapbox"); if(box) box.appendChild(chip); }
       if(chip) chip.textContent = (TR().src || "Waze") + ": " + TR().alerts.filter(a => !a.jam).length + " alertas · " + TR().jams.length + " filas";
       renderList(); };
@@ -26996,9 +27001,9 @@ body.layout-tesla .view.navview{height:calc(100vh - 160px)}
 <script>/* v741: Mapa — escolher o mapa de fundo: OpenStreetMap, TomTom ou TomTom satélite (precisa da chave do TomTom) */
 (function(){
   try{
-    const SRC = [["osm", "🗺 Mapa: OpenStreetMap"], ["tt", "🗺 Mapa: TomTom"], ["ttsat", "🛰 Mapa: TomTom satélite"], ["fsd", "🚘 Mapa: Vista 3D"]];
+    const SRC = [["osm", "🗺 Mapa: OpenStreetMap"], ["tt", "🗺 Mapa: TomTom"], ["ttsat", "🛰 Mapa: TomTom satélite"], ["fsd", "🚘 Mapa: Vista 3D"], ["waze", "🚦 Mapa: Waze"]];
     const key = () => (cfg.ttKey || "").trim();
-    const want = () => { const v = cfg.nvMapSrc || "osm"; if(v === "fsd") return "osm"; return v !== "osm" && !key() ? "osm" : v; };
+    const want = () => { const v = cfg.nvMapSrc || "osm"; if(v === "fsd" || v === "waze") return "osm"; return v !== "osm" && !key() ? "osm" : v; };
     const apply = () => { try{
       if(!nvMap || !window.L) return; const L = window.L, w = want(), dark = nvDark(), tag = w + (dark ? ":n" : ":d");
       if(w === "osm"){ if(nvTiles && nvTiles._src){ nvMap.removeLayer(nvTiles); nvTiles = null; _ens(); } return; }
@@ -27018,7 +27023,7 @@ body.layout-tesla .view.navview{height:calc(100vh - 160px)}
     if(box && !$("nvMapSrc")){ const b = document.createElement("button"); b.className = "btn"; b.id = "nvMapSrc"; box.appendChild(b);
       const paint = () => { const w = cfg.nvMapSrc || "osm"; b.textContent = (SRC.find(x => x[0] === w) || SRC[0])[1]; b.classList.toggle("on", w !== "osm"); };
       b.onclick = () => { const i = SRC.findIndex(x => x[0] === (cfg.nvMapSrc || "osm")); const nx = SRC[(i + 1) % SRC.length][0];
-        if(nx !== "osm" && nx !== "fsd" && !key()){ toast("Para o mapa do TomTom, põe a chave em Definições › Trânsito (TomTom).", true); cfg.nvMapSrc = "osm"; saveCfg(); paint(); return; }
+        if(nx !== "osm" && nx !== "fsd" && nx !== "waze" && !key()){ toast("Para o mapa do TomTom, põe a chave em Definições › Trânsito (TomTom).", true); cfg.nvMapSrc = "osm"; saveCfg(); paint(); return; }
         cfg.nvMapSrc = nx; saveCfg(); paint(); apply(); try{ LZ.log("mapa: fundo", {src:nx}); }catch(e){} };
       paint(); window.__nvMapSet = v => { cfg.nvMapSrc = v; saveCfg(); paint(); apply(); try{ LZ.log("mapa: fundo", {src:v}); }catch(e){} }; }
     setInterval(() => { try{ if(nvMap && (cfg.nvMapSrc || "osm") !== "osm") apply(); }catch(e){} }, 5000);
@@ -27228,7 +27233,8 @@ body.nvFull .nvmapbtns{z-index:1000}
     setInterval(() => { try{
       const act = typeof nv !== "undefined" && !!nv.active, view = typeof currentView === "undefined" || currentView === "nav";
       document.body.classList.toggle("nvOn", act);
-      if(document.body.classList.contains("nvFull") && (!act || !view)) set(false);
+      const wz = (cfg.nvMapSrc || "osm") === "waze"; document.body.classList.toggle("nvWzFull", wz);
+      if(document.body.classList.contains("nvFull") && ((!act && !wz) || !view)) set(false);
       if(document.body.classList.contains("nvFull")){ $("nfEta").textContent = T("nvEta"); $("nfDist").textContent = T("nvDist"); $("nfTime").textContent = T("nvTime"); }
     }catch(e){} }, 1000);
   }catch(e){ console.log("v745 ecrã total", e); }
@@ -27554,7 +27560,7 @@ body.nvOn:not(.nvFull) #nvRepMenu{bottom:76px}
         const k = KIND[a.k] || KIND.perigo; const at = place(a, p); if(!at) return;
         W.list.push({id:key, lat:at.lat, lon:at.lon, ico:k[0], txt:k[1] + " (Waze)", street:"Avisado no Waze" + (a.d > 0 ? " a " + (a.d >= 1000 ? (a.d / 1000).toLocaleString("pt-PT", {maximumFractionDigits:1}) + " km" : a.d + " m") : ""), bad:!!k[2], jam:0, delay:0, wz:1, t:a.t});
         if(!spoken.has(key)){ spoken.add(key); const fala = "Waze: " + k[1].toLowerCase() + (a.d > 0 ? " a " + (a.d >= 1000 ? (Math.round(a.d / 100) / 10).toLocaleString("pt-PT") + " quilómetros" : Math.round(a.d / 50) * 50 + " metros") : " perto");
-          try{ (typeof speak === "function" ? speak : ckTTS)(fala); }catch(e){} try{ toast(k[0] + " " + fala); }catch(e){}
+          try{ if(!window.__wzVoiceOk || window.__wzVoiceOk({ico:k[0], txt:k[1]})){ try{ window.__wzTone && window.__wzTone({ico:k[0], txt:k[1]}); }catch(e){} setTimeout(() => (typeof speak === "function" ? speak : ckTTS)(fala), 900); } }catch(e){} try{ toast(k[0] + " " + fala); }catch(e){}
           try{ LZ.log("waze telemóvel: alerta", {tipo:a.k, d:a.d}); }catch(e){} } });
       W.list = W.list.filter(x => Date.now() - x.t < 12 * 60000);
       const TR = window.__TR; if(TR){ TR.rA = (TR.rA || []).filter(a => !a.wz).concat(W.list);
@@ -27577,6 +27583,7 @@ body.nvOn:not(.nvFull) #nvRepMenu{bottom:76px}
     const _sp = speak; speak = function(t){ if(nav()){ const m = M(); if(m === "off") return; if(m === "alerts" && !isAlert(t)) return; } return _sp.apply(this, arguments); };
     const _tts = ckTTS; ckTTS = function(t){ if(nav() && M() === "off" && isAlert(t)) return; return _tts.apply(this, arguments); };
     const _bp = rdBeep; rdBeep = function(){ if(nav() && M() === "off") return; return _bp.apply(this, arguments); };
+    window.__navMute = () => { try{ return nav() && M() === "off"; }catch(e){ return false; } };
     window.__nvMuted = () => nav() && M() === "off";
     const bx = document.querySelector(".nvmapbtns"); if(!bx) return;
     const b = document.createElement("button"); b.className = "btn"; b.id = "nvSound";
@@ -27996,7 +28003,7 @@ body:not(.nvFull) #nvMapMenu{bottom:76px}
 <script>/* v757: o botão do mapa abre um menu com as 4 vistas (em vez de ir passando uma a uma, que no ecrã total não se percebia) */
 (function(){
   const b = document.getElementById("nvMapSrc"), box = document.querySelector(".navmapbox"); if(!b || !box) return;
-  const OPT = [["osm", "🗺", "OpenStreetMap", "🗺 Mapa: OpenStreetMap"], ["tt", "🗺", "TomTom", "🗺 Mapa: TomTom"], ["ttsat", "🛰", "Satélite", "🛰 Mapa: TomTom satélite"], ["fsd", "🚘", "Vista 3D", "🚘 Mapa: Vista 3D"]];
+  const OPT = [["osm", "🗺", "OpenStreetMap", "🗺 Mapa: OpenStreetMap"], ["tt", "🗺", "TomTom", "🗺 Mapa: TomTom"], ["ttsat", "🛰", "Satélite", "🛰 Mapa: TomTom satélite"], ["fsd", "🚘", "Vista 3D", "🚘 Mapa: Vista 3D"], ["waze", "🚦", "Waze (alertas)", "🚦 Mapa: Waze"]];
   const m = document.createElement("div"); m.id = "nvMapMenu"; m.hidden = true; box.appendChild(m);
   const paint = () => { const cur = cfg.nvMapSrc || "osm", key = !!(cfg.ttKey || "").trim();
     m.innerHTML = OPT.map(o => '<button type="button" data-m="' + o[0] + '" class="' + (o[0] === cur ? "on" : "") + '"' + ((o[0] === "tt" || o[0] === "ttsat") && !key ? " disabled" : "") + "><i>" + o[1] + "</i>" + o[2] + "</button>").join("") + '<button type="button" class="x">Fechar</button>'; };
@@ -28005,7 +28012,7 @@ body:not(.nvFull) #nvMapMenu{bottom:76px}
   m.onclick = e => { const x = e.target.closest("button"); if(!x) return; m.hidden = true; const v = x.dataset.m; if(!v) return;
     /* usa o próprio botão antigo até chegar à vista escolhida, para manter tudo o que ele faz */
     /* v764: escolhe diretamente a vista (antes ia passando pelas outras e, sem chave TomTom, ficava presa no OpenStreetMap) */
-    if(window.__nvMapSet) window.__nvMapSet(v); else for(let i = 0; i < 4 && (cfg.nvMapSrc || "osm") !== v; i++) old.call(b, new Event("click"));
+    if(window.__nvMapSet) window.__nvMapSet(v); else for(let i = 0; i < 5 && (cfg.nvMapSrc || "osm") !== v; i++) old.call(b, new Event("click"));
     const o = OPT.find(z => z[0] === v); try{ toast(o[1] + " " + o[2]); }catch(err){} };
 })();
 </script>
@@ -28048,6 +28055,174 @@ body:not(.nvFull) #nvMapMenu{bottom:76px}
       renderTrip = async function(){ await _rt.apply(this, arguments); try{ const m = tripModel(); if(m.effTrip){ const n = $("nvTripNote"); if(n && !/nesta viagem/.test(n.textContent)) n.textContent = n.textContent.replace(/^Com \d+ Wh\/km/, "Com " + m.eff + " Wh/km (nesta viagem estás a gastar " + m.effTrip + " Wh/km)"); } }catch(e){} };
     }
   }catch(e){ console.log("v759 bateria", e); }
+})();
+</script>
+<style>
+#nvWazeFr{position:absolute;inset:0;width:100%;height:100%;border:0;z-index:450;background:#0b0f16;display:none}
+.navmapbox.nvWazeOn #nvWazeFr{display:block}
+body:not(.nvFull) .navmapbox #nvWazeFr{height:calc(100% - 66px)}
+.navmapbox.nvWazeOn .nvbanner{z-index:460}
+.navmapbox.nvWazeOn .leaflet-control-container{display:none}
+body.nvWzFull #nvFullBtn{display:inline-flex !important;align-items:center}
+body.nvFull:not(.nvOn) #nvFullInfo{display:none}
+</style>
+<script>/* v767: Mapa Waze embutido (embed.waze.com) — mostra trânsito e os alertas da comunidade; segue o carro */
+(function(){
+  const box = document.querySelector(".navmapbox"); if(!box) return;
+  const fr = document.createElement("iframe"); fr.id = "nvWazeFr"; fr.title = "Waze"; fr.setAttribute("data-testid", "nav-waze-map");
+  fr.setAttribute("allow", "geolocation"); fr.referrerPolicy = "no-referrer-when-downgrade"; box.appendChild(fr);
+  let at = null;
+  const pos = () => { let p = null;
+    try{ if(typeof nv !== "undefined" && nv.pos && isFinite(nv.pos.lat)) p = nv.pos; }catch(e){}
+    try{ if(!p && typeof rdPos === "function"){ const r = rdPos(); if(r && isFinite(r.lat)) p = r; } }catch(e){}
+    try{ if(!p) p = carPos(); }catch(e){}
+    return p || {lat:39.4, lon:-8.2, z:7}; };
+  const dist = (a, b) => { const R = 6371000, r = x => x * Math.PI / 180, dl = r(b.lat - a.lat), dn = r(b.lon - a.lon);
+    const s = Math.sin(dl / 2) ** 2 + Math.cos(r(a.lat)) * Math.cos(r(b.lat)) * Math.sin(dn / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(s)); };
+  const load = force => { const p = pos(); if(!force && at && dist(at, p) < 1500) return; at = {lat:p.lat, lon:p.lon};
+    const z = p.z && p.z < 10 ? p.z : 15;
+    fr.src = `https://embed.waze.com/pt-PT/iframe?zoom=${z}&lat=${(+p.lat).toFixed(5)}&lon=${(+p.lon).toFixed(5)}&pin=1`; };
+  const on = () => (cfg.nvMapSrc || "osm") === "waze";
+  const sync = () => { const w = on(); box.classList.toggle("nvWazeOn", w); if(w) load(!fr.src); };
+  const prev = window.__nvMapSet;
+  window.__nvMapSet = v => { if(prev) prev(v); else { cfg.nvMapSrc = v; saveCfg(); } sync(); if(v === "waze"){ load(true);
+    try{ const T = window.__TR; if(cfg.trVoice !== false && !(T && T.src) && !cfg.ttKey) toast("Mapa Waze ligado. Os avisos por voz precisam do Box ou da chave TomTom (o Waze não deixa ler os alertas pelo proxy).", true); }catch(e){} } };
+  const rc = document.getElementById("nvRecenter"); if(rc) rc.addEventListener("click", () => { if(on()) load(true); });
+  setInterval(() => { try{ if(on() && !document.hidden) load(false); }catch(e){} }, 20000);
+  sync();
+})();
+</script>
+<style>
+.wzI{position:relative;text-align:center}
+.wzD{position:absolute;left:50%;top:100%;transform:translateX(-50%);margin-top:2px;padding:1px 6px;border-radius:8px;background:rgba(12,17,26,.88);color:#fff;font:700 11px/1.3 var(--f-display);white-space:nowrap;filter:none}
+.wzD:empty{display:none}
+#wzAsk{position:absolute;left:50%;top:18px;transform:translateX(-50%);z-index:1200;display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:20px;background:rgba(12,17,26,.95);border:1px solid #ffffff22;box-shadow:0 14px 34px #0009;color:#fff;max-width:min(680px,94%)}
+#wzAsk[hidden]{display:none}
+#wzAsk .ic{font-size:34px;line-height:1}
+#wzAsk .tx{min-width:0;display:flex;flex-direction:column}
+#wzAsk .tx b{font:700 17px var(--f-display)} #wzAsk .tx span{font-size:13px;opacity:.75;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#wzAsk button{min-height:56px;padding:0 14px;border-radius:14px;border:1px solid #ffffff22;font:700 15px var(--f-display);white-space:nowrap;cursor:pointer;color:#fff}
+#wzAsk .yes{background:#1f7a4d} #wzAsk .no{background:#8a2b2b} #wzAsk .x{background:#ffffff14;min-width:56px}
+</style>
+<script>/* v769: alertas no mapa com distância ao carro + confirmar «ainda lá está» / «já não está» com um toque (fica guardado neste Cockpit) */
+(function(){
+  const box = document.querySelector(".navmapbox"); if(!box) return;
+  const card = document.createElement("div"); card.id = "wzAsk"; card.hidden = true; card.setAttribute("data-testid", "waze-alert-confirm"); box.appendChild(card);
+  const H = 36e5, now = () => Date.now();
+  const get = k => { const o = LS.get(k, {}) || {}; for(const i in o) if(now() - o[i] > 3 * H) delete o[i]; return o; };
+  const gone = () => get("wzGone769"), okd = () => get("wzOk769");
+  const pos = () => { try{ const p = rdPos(); if(p && isFinite(p.lat)) return p; }catch(e){} try{ if(typeof nv !== "undefined" && nv.pos) return nv.pos; }catch(e){} return null; };
+  const fmt = d => d < 1000 ? Math.round(d / 10) * 10 + " m" : (d / 1000).toFixed(1).replace(".", ",") + " km";
+  window.__wzDist = () => { const p = pos(); document.querySelectorAll(".wzD").forEach(el => { el.textContent = p ? fmt(rdDist(p, {lat:+el.dataset.la, lon:+el.dataset.lo})) : ""; }); };
+  setInterval(() => { try{ window.__wzDist(); }catch(e){} }, 2000);
+  const prune = () => { const TR = window.__TR; if(!TR) return; const g = gone(); const n = TR.alerts.length;
+    TR.alerts = TR.alerts.filter(a => !g[a.id] && (!window.__wzShowOk || window.__wzShowOk(a))); Object.keys(g).forEach(id => { TR.warned[id] = 1; });
+    if(window.__wzVoiceOk) TR.alerts.forEach(a => { if(!window.__wzVoiceOk(a)) TR.warned[a.id] = 1; });
+    if(TR.alerts.length !== n) try{ window.__trDraw && window.__trDraw(); }catch(e){} };
+  setInterval(prune, 1000);
+  let tm = 0, cur = null; const asked = {};
+  const hide = () => { card.hidden = true; cur = null; clearTimeout(tm); };
+  window.__wzAsk = (a, auto) => {
+    cur = a; asked[a.id] = 1; const p = pos(), d = p ? fmt(rdDist(p, a)) : "", ok = okd()[a.id];
+    const esc = s => String(s || "").replace(/</g, "&lt;").slice(0, 60);
+    card.innerHTML = `<span class="ic">${a.ico}</span><div class="tx"><b>${esc(a.txt)}${d ? " · " + d : ""}</b><span>${ok ? "Confirmado por ti às " + new Date(ok).toLocaleTimeString("pt-PT", {hour:"2-digit", minute:"2-digit"}) : esc(a.street) || "Ainda lá está?"}</span></div>`
+      + '<button class="yes" data-a="y" data-testid="waze-alert-still-there">👍 Ainda lá está</button><button class="no" data-a="n" data-testid="waze-alert-gone">👎 Já não está</button><button class="x" data-a="x" aria-label="Fechar">✕</button>';
+    card.hidden = false; clearTimeout(tm); tm = setTimeout(hide, auto ? 12000 : 20000); };
+  card.addEventListener("click", e => { const b = e.target.closest("button"); if(!b || !cur) return; const a = cur, k = b.dataset.a;
+    if(k === "y"){ const o = okd(); o[a.id] = now(); LS.set("wzOk769", o);
+      if(a.mine){ try{ const L2 = LS.get("myRep749", []) || []; const r = L2.find(r => "mr" + r.t === a.id); if(r){ r.t2 = now(); r.h = (r.h || 2) + 1; LS.set("myRep749", L2); } }catch(err){} }
+      toast("👍 Obrigado — alerta confirmado"); }
+    if(k === "n"){ const g = gone(); g[a.id] = now(); LS.set("wzGone769", g);
+      if(a.mine){ try{ LS.set("myRep749", (LS.get("myRep749", []) || []).filter(r => "mr" + r.t !== a.id)); }catch(err){} }
+      prune(); toast("👎 Alerta retirado do mapa e dos avisos"); }
+    try{ LZ.log("alerta: confirmação", {r:k, tipo:a.txt}); }catch(err){} hide(); });
+  /* ao passar perto de um alerta (como no Waze), pergunta sozinho */
+  setInterval(() => { try{ const TR = window.__TR, p = pos(); if(!TR || !p || !(p.kmh > 10) || !card.hidden) return;
+    let best = null; for(const a of TR.alerts){ if(a.jam || asked[a.id]) continue; const d = rdDist(p, a); if(d < 150 && (!best || d < best.d)) best = {a, d}; }
+    if(best) window.__wzAsk(best.a, true); }catch(e){} }, 2000);
+})();
+</script>
+<style>
+#wzFlt{position:absolute;right:12px;top:56px;z-index:1150;width:min(500px,94%);max-height:calc(100% - 70px);overflow:auto;padding:14px;border-radius:18px;background:rgba(12,17,26,.96);border:1px solid #ffffff22;box-shadow:0 14px 34px #0009;color:#fff}
+#wzFlt[hidden]{display:none}
+.wzft{display:grid;grid-template-columns:1fr 84px 84px 84px;gap:6px;align-items:center}
+.wzft .hd{font-size:12px;opacity:.7;text-align:center}
+.wzft .nm{font-weight:600;font-size:15px}
+.wzft button{min-height:48px;border-radius:12px;border:1px solid #ffffff22;background:#ffffff10;color:#fff;font:700 14px var(--f-display);cursor:pointer}
+.wzft button.on{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.navmapbox .wzChip{cursor:pointer;pointer-events:auto}
+#v-settings .wzft{background:var(--panel-2);padding:10px;border-radius:12px;color:var(--fg)}
+#v-settings .wzft button{color:var(--fg);background:var(--panel)}
+</style>
+<script>/* v770: filtro de alertas — escolher que tipos aparecem no mapa e quais são avisados por voz */
+(function(){
+  const CAT = [["policia", "👮 Polícia"], ["acidente", "💥 Acidentes"], ["obras", "🚧 Obras"], ["perigo", "⚠️ Perigos"], ["cortada", "⛔ Estradas cortadas"], ["transito", "🚗 Trânsito / filas"], ["radar", "📷 Radares móveis"]];
+  const cat = a => { const s = (a.ico || "") + " " + (a.txt || "");
+    if(/👮|políc|polic/i.test(s)) return "policia"; if(/💥|acident/i.test(s)) return "acidente"; if(/🚧|obra/i.test(s)) return "obras";
+    if(/⛔|cortad|fechad/i.test(s)) return "cortada"; if(/🚗|trânsito|transito|fila/i.test(s)) return "transito"; if(/📷|radar/i.test(s)) return "radar"; return "perigo"; };
+  const F = () => { if(!cfg.wzF) cfg.wzF = {}; CAT.forEach(([k]) => { if(!cfg.wzF[k]) cfg.wzF[k] = {s:1, v:1}; if(!cfg.wzF[k].t) cfg.wzF[k].t = k === "policia" ? 60 : 40; }); return cfg.wzF; };
+  const LEADS = [10, 20, 30, 40, 60, 90, 120];
+  window.__wzLead = a => F()[cat(a)].t || 40;
+  window.__wzCat = cat;
+  window.__wzShowOk = a => !!F()[cat(a)].s;
+  window.__wzVoiceOk = a => !!(F()[cat(a)].s && F()[cat(a)].v);
+  const html = () => '<div class="wzft"><span></span><span class="hd">Mostrar</span><span class="hd">Avisar</span><span class="hd">Antes</span>' + CAT.map(([k, t]) => { const f = F()[k];
+    return `<button type="button" class="nm wzTry" data-try="${k}" title="Ouvir o som" data-testid="wzf-${k}-try">${t} 🔊</button><button type="button" data-k="${k}" data-f="s" class="${f.s ? "on" : ""}" data-testid="wzf-${k}-show">${f.s ? "Sim" : "Não"}</button><button type="button" data-k="${k}" data-f="v" class="${f.s && f.v ? "on" : ""}" ${f.s ? "" : "disabled"} data-testid="wzf-${k}-voice">${f.s && f.v ? "Sim" : "Não"}</button><button type="button" data-k="${k}" data-f="t" ${f.s && f.v ? "" : "disabled"} data-testid="wzf-${k}-lead">${f.t} s</button>`; }).join("") + '</div><p class="small" style="opacity:.7;margin:8px 0 0">«Antes» = quantos segundos antes de chegar ao alerta é feito o aviso (toque para mudar).</p>';
+  const paintAll = () => document.querySelectorAll("[data-wzf]").forEach(el => { el.innerHTML = (el.id === "wzFlt" ? '<div class="row" style="margin-bottom:8px"><b style="font:700 16px var(--f-display)">Alertas a mostrar e avisar</b><span class="spacer"></span><button type="button" class="btn" data-x style="min-height:40px">Fechar</button></div>' : "") + html(); });
+  const onClick = e => { const tr = e.target.closest("button[data-try]"); if(tr){ window.__wzTone && window.__wzTone({cat:tr.dataset.try}, true); return; }
+    const b = e.target.closest("button[data-k]"); if(b){ const f = F()[b.dataset.k];
+      if(b.dataset.f === "t"){ const i = LEADS.indexOf(f.t); f.t = LEADS[(i + 1) % LEADS.length]; saveCfg(); paintAll(); return; }
+      f[b.dataset.f] = f[b.dataset.f] ? 0 : 1; saveCfg();
+      const TR = window.__TR; if(TR && b.dataset.f === "s" && f.s){ TR.at = null; TR.t = 0; } /* voltou a mostrar: pede outra vez à fonte */
+      paintAll(); try{ window.__trDraw && window.__trDraw(); }catch(err){} try{ LZ.log("alertas: filtro", {k:b.dataset.k, f:b.dataset.f, on:f[b.dataset.f]}); }catch(err){} return; }
+    if(e.target.closest("[data-x]")) document.getElementById("wzFlt").hidden = true; };
+  const box = document.querySelector(".navmapbox");
+  if(box){ const pn = document.createElement("div"); pn.id = "wzFlt"; pn.hidden = true; pn.setAttribute("data-wzf", ""); pn.setAttribute("data-testid", "waze-alert-filter"); box.appendChild(pn); pn.addEventListener("click", onClick);
+    box.addEventListener("click", e => { if(!e.target.closest(".wzChip")) return; paintAll(); pn.hidden = !pn.hidden; });
+    const ms = document.getElementById("nvMapSrc");
+    if(ms) ms.addEventListener("click", () => setTimeout(() => { const m = document.getElementById("nvMapMenu"); if(!m || m.querySelector("[data-wzflt]")) return;
+      const b = document.createElement("button"); b.type = "button"; b.dataset.wzflt = "1"; b.setAttribute("data-testid", "waze-filter-open"); b.innerHTML = "<i>🔔</i>Filtrar alertas";
+      m.insertBefore(b, m.querySelector(".x")); b.onclick = e => { e.stopPropagation(); m.hidden = true; paintAll(); pn.hidden = false; }; }, 0)); }
+  const ctl = () => { const t = document.getElementById("set_trVoice"); if(!t || document.getElementById("wzFltSet")) return;
+    const d = document.createElement("div"); d.id = "wzFltSet"; d.setAttribute("data-wzf", ""); d.style.margin = "6px 0 10px"; t.closest("label").after(d); d.addEventListener("click", onClick); paintAll(); };
+  setInterval(ctl, 2000);
+  F(); cfg.trPolice = true;
+})();
+</script>
+<style>
+.wzft button.wzTry{background:none;border:0;text-align:left;padding:0 4px;min-height:48px;font:600 15px var(--f-body,inherit);color:inherit}
+#chipMode{cursor:default}
+</style>
+<script>/* v772: som próprio por tipo de alerta + indicador de modo (Direto/Proxy e descodificador) no topo */
+(function(){
+  let C = null;
+  const ctx = () => { C = C || new (window.AudioContext || window.webkitAudioContext)(); if(C.state === "suspended") C.resume(); return C; };
+  const tone = (t0, f, d, type, vol, f2) => { const c = ctx(), o = c.createOscillator(), g = c.createGain(); o.type = type || "sine";
+    o.frequency.setValueAtTime(f, t0); if(f2) o.frequency.linearRampToValueAtTime(f2, t0 + d);
+    g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(vol || .35, t0 + .02); g.gain.setValueAtTime(vol || .35, t0 + d - .04); g.gain.linearRampToValueAtTime(0, t0 + d);
+    o.connect(g); g.connect(c.destination); o.start(t0); o.stop(t0 + d + .02); };
+  const SND = {
+    policia:  t => { for(let i = 0; i < 4; i++) tone(t + i * .22, i % 2 ? 660 : 990, .2, "square", .18); },          // sirene alternada
+    acidente: t => { for(let i = 0; i < 3; i++) tone(t + i * .16, 220, .12, "sawtooth", .25); },                  // 3 zumbidos graves
+    obras:    t => { tone(t, 523, .3, "triangle", .4); tone(t + .32, 392, .45, "triangle", .4); },                 // ding-dong
+    perigo:   t => { tone(t, 440, .55, "sine", .35, 1100); },                                                     // tom a subir
+    cortada:  t => { tone(t, 180, .8, "square", .2); },                                                           // tom longo grave
+    transito: t => { tone(t, 700, .1, "sine", .3); tone(t + .16, 700, .1, "sine", .3); },                          // dois toques suaves
+    radar:    t => { for(let i = 0; i < 5; i++) tone(t + i * .09, 1600, .05, "square", .15); }                     // pips rápidos
+  };
+  window.__wzTone = (a, force) => { try{ if(!force && window.__navMute && window.__navMute()) return;
+    const k = a.cat || (window.__wzCat ? window.__wzCat(a) : "perigo"); (SND[k] || SND.perigo)(ctx().currentTime + .03); }catch(e){} };
+  /* indicador de modo */
+  const paint = () => { try{
+    const el = document.getElementById("chipMode"); if(!el) return;
+    const http = typeof PAGE_HTTP !== "undefined" && PAGE_HTTP, native = typeof WC_NATIVE !== "undefined" && WC_NATIVE, ok = typeof WC_OK !== "undefined" && WC_OK;
+    const dec = native ? "nativo" : ok ? "software" : "sem descodificador";
+    el.className = "chip " + (native || ok ? "ok" : "warn");
+    el.querySelector("span").textContent = (http ? "Direto (http)" : "Proxy (https)") + " · " + dec;
+    el.title = (http ? "Página em http: o carro liga-se diretamente aos servidores IPTV; o proxy fica de reserva." : "Página em https: os vídeos passam pelo proxy.")
+      + " Imagem em andamento: " + (native ? "WebCodecs do browser (rápido)." : ok ? "descodificador por software (WASM, h264soft.js)." : "indisponível neste browser.");
+  }catch(e){} };
+  paint(); setTimeout(paint, 3000);
 })();
 </script>
 </body>
