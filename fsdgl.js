@@ -60,8 +60,8 @@
       {id:"dash", type:"line", source:"omt", "source-layer":"transportation", minzoom:15, filter:["in", ["get", "class"], ["literal", ["minor", "tertiary", "secondary"]]],
         paint:{"line-color":pick("dash", th), "line-width":W(.16), "line-opacity":.8, "line-dasharray":[8, 10]}},
       {id:"islK", type:"line", source:"isl", paint:{"line-color":pick("kerb", th), "line-width":W(.8)}},
-      {id:"routeGlow", type:"line", source:"route", layout:{"line-cap":"round", "line-join":"round"}, paint:{"line-color":pick("routeGlow", th), "line-width":W(4.8), "line-blur":W(2.4), "line-opacity":.45, "line-offset":W(1.75)}},
-      {id:"route", type:"line", source:"route", layout:{"line-cap":"round", "line-join":"round"}, paint:{"line-color":pick("route", th), "line-width":W(2.6), "line-opacity":.92, "line-offset":W(1.75)}},
+      {id:"routeGlow", type:"line", source:"route", layout:{"line-cap":"round", "line-join":"round"}, paint:{"line-color":pick("routeGlow", th), "line-width":W(4.8), "line-blur":W(2.4), "line-opacity":.45}},
+      {id:"route", type:"line", source:"route", layout:{"line-cap":"round", "line-join":"round"}, paint:{"line-color":pick("route", th), "line-width":W(2.6), "line-opacity":.92}},
       /* v764: edifícios como moradias modernas de 2 pisos (rés-do-chão + 1.º andar) */
       /* v774: altura real quando o OpenStreetMap a tem (mínimo 2 pisos), fachadas com janelas (3 cores), cobertura à parte */
       {id:"bld", type:"fill-extrusion", source:"omt", "source-layer":"building", minzoom:14,
@@ -94,9 +94,10 @@
   let map = null, th = themeName(), ready = false, t0 = performance.now();
   try{
     map = new ML.Map({container:el, style:styleFor(th), center:[-9.14, 38.72], zoom:cfg.fsdGlZoom || 20.3, pitch:64, maxPitch:72, maxZoom:22, bearing:0,
-      attributionControl:{compact:true}, fadeDuration:0, pixelRatio:Math.min(window.devicePixelRatio || 1, (navigator.hardwareConcurrency || 4) <= 4 ? 1 : 1.5),
+      attributionControl:{compact:true}, fadeDuration:0, pixelRatio:1,   /* v776: 1 píxel por píxel do ecrã — no portátil de teste o mapa desenhava 2,25 vezes mais píxeis e ficava a 10 imagens por segundo */
       dragRotate:false, keyboard:false, touchPitch:false, maxTileCacheSize:200, refreshExpiredTiles:false});
   }catch(e){ fail(e && e.message || e); return; }
+  window.__fsdMap = map;
   let errs = 0;
   map.on("styleimagemissing", e => { try{ if(!map.hasImage(e.id)){ const I = IMG(th); if(I[e.id]) map.addImage(e.id, I[e.id], {pixelRatio:PR(e.id)}); } }catch(x){} });
   map.on("error", e => { errs++; if(errs <= 3) log("vista 3D (mapa vetorial): erro", {erro:String(e && e.error && e.error.message || e).slice(0, 160)}); });
@@ -116,9 +117,15 @@
   let routeR = null;
   const setRoute = force => { if(!ready || (!force && nv.r === routeR)) return; routeR = nv.r;
     const src = map.getSource("route"); if(!src) return;
-    src.setData(nv.r && nv.r.pts ? {type:"Feature", geometry:{type:"LineString", coordinates:nv.r.pts.map(p => [p[1], p[0]])}} : {type:"FeatureCollection", features:[]}); };
+    /* v776: o percurso é deslocado 1,75 m para a direita na própria geometria (o line-offset do mapa não coincidia com o carro, que ficava ao lado da linha) */
+    const P = nv.r && nv.r.pts || [], out = [];
+    for(let i = 0; i < P.length; i++){ const a = P[Math.max(0, i - 1)], c = P[Math.min(P.length - 1, i + 1)], k = Math.cos(P[i][0] * Math.PI / 180);
+      let dx = (c[1] - a[1]) * k, dy = c[0] - a[0]; const n = Math.hypot(dx, dy) || 1; dx /= n; dy /= n;
+      out.push([P[i][1] + dy * LANE / 111320 / k, P[i][0] - dx * LANE / 110540]); }
+    src.setData(out.length > 1 ? {type:"Feature", geometry:{type:"LineString", coordinates:out}} : {type:"FeatureCollection", features:[]}); };
 
   /* ---------- carro (three.js numa camada própria do mapa) ---------- */
+  const LANE = 1.75;
   const PAINT = {branco:0xf2f2f2, preto:0x15171a, cinzento:0x6c7178, prata:0xb9bec4, azul:0x1f4f9c, vermelho:0xa3121a, verde:0x1f5e3b, amarelo:0xd9b21a, laranja:0xd8661c};
   let carKey = "", carLL = null, carHd = 0;
   const car = {scene:null, cam:null, rend:null, obj:null, st:0};
@@ -192,7 +199,7 @@
         loadGLB(); buildCar(); },
       render(gl, args){ if(!car.rend || !carLL) return; buildCar();
         const mc = ML.MercatorCoordinate.fromLngLat([carLL.lng, carLL.lat], 0), s = mc.meterInMercatorCoordinateUnits(), hr = carHd * Math.PI / 180;
-        mc.x += s * 1.75 * Math.cos(hr); mc.y += s * 1.75 * Math.sin(hr);   /* na faixa da direita, como o percurso */
+        mc.x += s * LANE * Math.cos(hr); mc.y += s * LANE * Math.sin(hr);   /* na faixa da direita, como o percurso */
         const M = new T.Matrix4().fromArray(args.defaultProjectionData ? args.defaultProjectionData.mainMatrix : args);
         const K = 1.15, L = new T.Matrix4().makeTranslation(mc.x, mc.y, mc.z).multiply(new T.Matrix4().makeScale(s * K, s * K, s * K))
           .multiply(new T.Matrix4().makeRotationZ(carHd * Math.PI / 180)).multiply(new T.Matrix4().makeScale(1, -1, 1)).multiply(new T.Matrix4().makeRotationX(Math.PI / 2));
