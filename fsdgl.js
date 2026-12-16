@@ -26,7 +26,7 @@
     route:["#2f8cff", "#3ea0ff"], routeGlow:["#2f8cff", "#2f8cff"], roof:["#7d848c", "#1d2128"], roof2:["#9a9f9f", "#23272e"], roof3:["#6c7075", "#191c22"]
   };
   const pick = (k, th) => C[k][th === "night" ? 1 : 0];
-  const W = m => ["interpolate", ["exponential", 2], ["zoom"], 12, m * .53 / 16, 20, m * .53 * 16];   /* largura em metros → píxeis, a esta latitude */
+  const W = m => ["interpolate", ["exponential", 2], ["zoom"], 12, m * .53 / 16, 20, m * .53 * 16, 24, m * .53 * 256];   /* v791: até ao zoom 24 — antes parava no 20 e, mais perto, as ruas ficavam estreitas em relação ao carro */   /* largura em metros → píxeis, a esta latitude */
   /* v775: larguras perto das reais (antes eram mais largas e a estrada aparecia por baixo das casas nas ruas estreitas) */
   /* v790: larguras como na realidade com passeio incluído (faixas de ~3,5 m + berma): o carro deixou de parecer maior que a rua */
   const RW = {motorway:22, trunk:19, primary:16, secondary:14, tertiary:12, minor:10, service:6, track:4, raceway:12, busway:9};
@@ -56,9 +56,9 @@
       {id:"islG", type:"fill", source:"isl", paint:{"fill-pattern":"grass"}},
       {id:"rail", type:"line", source:"omt", "source-layer":"transportation", filter:["all", ["==", ["get", "class"], "rail"], ["!=", ["get", "brunnel"], "tunnel"]], paint:{"line-color":pick("rail", th), "line-width":W(1.6)}},
       {id:"kerb", type:"line", source:"omt", "source-layer":"transportation", filter:["all", ["in", ["get", "class"], ["literal", Object.keys(RW)]], ["!=", ["get", "brunnel"], "tunnel"]], layout:{"line-cap":"round", "line-join":"round"},
-        paint:{"line-color":pick("kerb", th), "line-width":["interpolate", ["exponential", 2], ["zoom"], 12, ["*", roadW, .53 / 16 * 1.25], 20, ["*", roadW, .53 * 16 * 1.06]]}},
+        paint:{"line-color":pick("kerb", th), "line-width":["interpolate", ["exponential", 2], ["zoom"], 12, ["*", roadW, .53 / 16 * 1.25], 20, ["*", roadW, .53 * 16 * 1.06], 24, ["*", roadW, .53 * 256 * 1.06]]}},
       {id:"road", type:"line", source:"omt", "source-layer":"transportation", filter:["all", ["in", ["get", "class"], ["literal", Object.keys(RW)]], ["!=", ["get", "brunnel"], "tunnel"]], layout:{"line-cap":"round", "line-join":"round"},
-        paint:{"line-pattern":"asph", "line-width":["interpolate", ["exponential", 2], ["zoom"], 12, ["*", roadW, .53 / 16], 20, ["*", roadW, .53 * 16]]}},
+        paint:{"line-pattern":"asph", "line-width":["interpolate", ["exponential", 2], ["zoom"], 12, ["*", roadW, .53 / 16], 20, ["*", roadW, .53 * 16], 24, ["*", roadW, .53 * 256]]}},
       /* v778: marcas como em Portugal — linha do meio branca, tracejada nas ruas e contínua nas vias rápidas */
       {id:"center", type:"line", source:"omt", "source-layer":"transportation", minzoom:15, filter:["all", ["in", ["get", "class"], ["literal", ["primary", "secondary", "tertiary", "minor"]]], ["!=", ["get", "oneway"], 1], ["!=", ["get", "brunnel"], "tunnel"]],
         paint:{"line-color":pick("dash", th), "line-width":W(.2), "line-opacity":.9, "line-dasharray":[12, 18]}},
@@ -116,8 +116,8 @@
   /* ---------- mapa ---------- */
   let map = null, th = themeName(), ready = false, t0 = performance.now();
   try{
-    map = new ML.Map({container:el, style:styleFor(th), center:[-9.14, 38.72], zoom:cfg.fsdGlZoom || 20.3, pitch:64, maxPitch:72, maxZoom:22, bearing:0,
-      attributionControl:{compact:true}, fadeDuration:0, pixelRatio:1,   /* v776: 1 píxel por píxel do ecrã — no portátil de teste o mapa desenhava 2,25 vezes mais píxeis e ficava a 10 imagens por segundo */
+    map = new ML.Map({container:el, style:styleFor(th), center:[-9.14, 38.72], zoom:cfg.fsdGlZoom || 20.7, pitch:64, maxPitch:72, maxZoom:22, bearing:0,
+      attributionControl:{compact:true}, fadeDuration:0, pixelRatio:1, canvasContextAttributes:{antialias:true},   /* v791: arestas suaves (carro e edifícios) */   /* v776: 1 píxel por píxel do ecrã — no portátil de teste o mapa desenhava 2,25 vezes mais píxeis e ficava a 10 imagens por segundo */
       dragRotate:false, keyboard:false, touchPitch:false, maxTileCacheSize:200, refreshExpiredTiles:false});
   }catch(e){ fail(e && e.message || e); return; }
   window.__fsdMap = map;
@@ -170,33 +170,38 @@
   let carKey = "", carLL = null, carHd = 0;
   const car = {scene:null, cam:null, rend:null, obj:null, st:0};
   const buildCar = () => { if(!car.scene) return; const key = (cfg.carColor || "") + th + car.st; if(key === carKey) return; carKey = key;
-    if(car.obj){ car.scene.remove(car.obj); car.obj = null; }
+    if(car.obj){ car.root.remove(car.obj); car.obj = null; }
     const color = PAINT[cfg.carColor || "branco"] || PAINT.branco;
     if(car.st === 2 && car.glb){ const o = car.glb.clone(true);
       o.traverse(m => { if(!m.isMesh) return; const ms = Array.isArray(m.material) ? m.material : [m.material];
-        m.material = ms.map(x => { const c = x.clone(); if(car.env && "envMap" in c){ c.envMap = car.env; c.envMapIntensity = /glass/.test(x.name) ? 1.5 : 1.1; }
-          if(/glass/.test(x.name)){ c.color = new T.Color(0x0a1016); if("transmission" in c) c.transmission = 0; c.opacity = Math.max(c.opacity || 1, .85); c.roughness = .05; c.metalness = .3; }
-          if(x.name === "exterior_paint"){ c.color = new T.Color(color); c.metalness = .08; c.roughness = .38; }
-          else if(!/glass/.test(x.name) && "metalness" in c) c.metalness = Math.min(c.metalness, .3);
+        /* v791: materiais como um carro real — pintura com verniz (clearcoat) e reflexos de estúdio, vidros fumados espelhados, jantes metálicas, pneus mate */
+        const EI = th === "night" ? .55 : 1.25, metal = /prata|cinzento|azul|vermelho|verde|laranja|amarelo/.test(cfg.carColor || "branco");
+        m.material = ms.map(x => { const c = x.clone(); if(car.env && "envMap" in c){ c.envMap = car.env; c.envMapIntensity = EI; }
+          if(/glass/.test(x.name)){ c.color = new T.Color(0x020304); if("transmission" in c) c.transmission = 0; c.transparent = true; c.opacity = .96; c.roughness = .02; c.metalness = 0; c.envMapIntensity = EI * .8; }
+          else if(x.name === "exterior_paint"){ c.color = new T.Color(color); c.metalness = metal ? .55 : .12; c.roughness = metal ? .3 : .22; if("clearcoat" in c){ c.clearcoat = 1; c.clearcoatRoughness = .04; } }
+          else if(x.name === "wheel_finish"){ c.color = new T.Color(0x30343a); c.metalness = .85; c.roughness = .28; }
+          else if(x.name === "tire_rubber"){ c.color = new T.Color(0x0e0f11); c.metalness = 0; c.roughness = .92; c.envMapIntensity = .2; }
+          else if(x.name === "satin_trim"){ c.color = new T.Color(0x16181b); c.metalness = .35; c.roughness = .42; }
           if(/taillight_led|headlight_led|signature_led/.test(x.name) && "emissiveIntensity" in c) c.emissiveIntensity = th === "night" ? 3 : 1.2;
           return c; }); if(m.material.length === 1) m.material = m.material[0]; });
       car.obj = o; }
     else { const g = new T.Group(), body = new T.Mesh(new T.BoxGeometry(1.92, .9, 4.6), new T.MeshStandardMaterial({color, metalness:.1, roughness:.4, envMap:car.env || null})); body.position.y = .75; g.add(body);
       const top = new T.Mesh(new T.BoxGeometry(1.6, .6, 2.6), new T.MeshStandardMaterial({color:0x0a1016, roughness:.1, metalness:.3})); top.position.set(0, 1.45, .2); g.add(top); car.obj = g; }
     /* sombra suave por baixo do carro (assenta-o na estrada) */
-    try{ if(!car.shTex){ const c = document.createElement("canvas"); c.width = 64; c.height = 128; const g = c.getContext("2d"), gr = g.createRadialGradient(32, 64, 4, 32, 64, 60); gr.addColorStop(0, "rgba(0,0,0,.55)"); gr.addColorStop(1, "rgba(0,0,0,0)"); g.fillStyle = gr; g.fillRect(0, 0, 64, 128); car.shTex = new T.CanvasTexture(c); }
-      const sh = new T.Mesh(new T.PlaneGeometry(2.9, 5.9), new T.MeshBasicMaterial({map:car.shTex, transparent:true, depthWrite:false, opacity:th === "night" ? .8 : .65})); sh.rotation.x = -Math.PI / 2; sh.position.y = .03; car.obj.add(sh); }catch(e){}
+    try{ if(!car.shTex){ const c = document.createElement("canvas"); c.width = 64; c.height = 128; const g = c.getContext("2d"), gr = g.createRadialGradient(32, 64, 4, 32, 64, 60); gr.addColorStop(0, "rgba(0,0,0,.72)"); gr.addColorStop(1, "rgba(0,0,0,0)"); g.fillStyle = gr; g.fillRect(0, 0, 64, 128); car.shTex = new T.CanvasTexture(c); }
+      const sh = new T.Mesh(new T.PlaneGeometry(2.7, 5.7), new T.MeshBasicMaterial({map:car.shTex, transparent:true, depthWrite:false, opacity:th === "night" ? .85 : .8})); sh.rotation.x = -Math.PI / 2; sh.position.y = .03; car.obj.add(sh); }catch(e){}
     /* v789: de noite, a luz dos faróis no chão à frente do carro */
     try{ if(th === "night"){ if(!car.hlTex){ const c = document.createElement("canvas"); c.width = 64; c.height = 128; const g = c.getContext("2d");
           for(let y = 0; y < 128; y++){ const f = y / 128, half = 6 + f * 26, a = .55 * (1 - f) * (1 - f); const gr = g.createLinearGradient(32 - half, 0, 32 + half, 0); gr.addColorStop(0, "rgba(255,244,214,0)"); gr.addColorStop(.5, `rgba(255,244,214,${a})`); gr.addColorStop(1, "rgba(255,244,214,0)"); g.fillStyle = gr; g.fillRect(0, 127 - y, 64, 1); }
           car.hlTex = new T.CanvasTexture(c); }
         const hl = new T.Mesh(new T.PlaneGeometry(7, 16), new T.MeshBasicMaterial({map:car.hlTex, transparent:true, depthWrite:false, blending:T.AdditiveBlending}));
         hl.rotation.x = -Math.PI / 2; hl.position.set(0, .05, -2.3 - 8); car.obj.add(hl); } }catch(e){}
-    car.scene.add(car.obj); };
+    try{ const n = th === "night"; car.hemi.intensity = n ? .45 : 1.5; car.key.intensity = n ? .7 : 2.6; car.rim.intensity = n ? .6 : 1.1; }catch(e){}
+    car.root.add(car.obj); };
   const loadGLB = () => { if(car.st || (cfg.carShape || "tesla") !== "tesla") return; car.st = 1;
     const add = (src, cb) => { if(src === "gltfloader.js" && window.GLTFLoader) return cb(); if(src === "meshopt_decoder.js" && window.MeshoptDecoder) return cb(); const sc = document.createElement("script"); sc.src = src + "?v=r149"; sc.onload = cb; sc.onerror = () => { car.st = 3; carKey = ""; }; document.head.appendChild(sc); };
     add("meshopt_decoder.js", () => add("gltfloader.js", () => { try{ const ld = new window.GLTFLoader(); ld.setMeshoptDecoder(window.MeshoptDecoder);
-      ld.load("models/juniper.glb", g => { const sc = g.scene, drop = []; sc.traverse(o => { if(/^(wheel_sport|performance_spoiler|cabin|seat|steering)$/.test(o.name)) drop.push(o); }); drop.forEach(o => o.parent && o.parent.remove(o));
+      ld.load("models/juniper.glb", g => { const sc = g.scene, drop = []; sc.traverse(o => { if(/^(wheel_sport|performance_spoiler|cabin|seat|steering)$/.test(o.name) || (o.isMesh && !Array.isArray(o.material) && /^(interior_leather|brake_caliper|brake_rotor)$/.test(o.material.name))) drop.push(o); });   /* v791: sem interior nem travões (não se veem) — menos triângulos */ drop.forEach(o => o.parent && o.parent.remove(o));
         car.glb = sc; car.st = 2; carKey = ""; log("vista 3D: Model Y 3D carregado"); map && map.triggerRepaint(); }, undefined, () => { car.st = 3; carKey = ""; log("vista 3D: Model Y 3D falhou"); }); }catch(e){ car.st = 3; carKey = ""; } })); };
   /* ---------- objetos 3D à volta: árvores, semáforos, sinais STOP, passadeiras e ilhas das rotundas (dados OpenStreetMap via box/Overpass) ---------- */
   let propKey = "", PO = null; const props = {scene:null, g:null};
@@ -204,7 +209,7 @@
   const buildProps = () => { const D = window.__fsdData; if(!props.scene || !D || !carLL) return;
     if(!PO || Math.hypot((carLL.lng - PO.lon) * 87000, (carLL.lat - PO.lat) * 110540) > 1500) PO = {lat:carLL.lat, lon:carLL.lng};
     const key = D.t + ":" + PO.lat + th; if(key === propKey) return; propKey = key; arrKey = "";
-    if(props.g){ props.scene.remove(props.g); props.g.traverse(o => { if(o.geometry) o.geometry.dispose(); }); } const G = props.g = new T.Group(); props.scene.add(G);
+    if(props.g){ props.root.remove(props.g); props.g.traverse(o => { if(o.geometry) o.geometry.dispose(); }); } const G = props.g = new T.Group(); props.root.add(G);
     try{ props.hl.intensity = th === "night" ? .35 : .75; props.dl.intensity = th === "night" ? .3 : .9; }catch(e){}
     const night = th === "night", M4 = new T.Matrix4(), Q = new T.Quaternion(), V = new T.Vector3(), S = new T.Vector3(), up = new T.Vector3(0, 1, 0);
     const inst = (geo, mat, list, f) => { if(!list.length) return; const m = new T.InstancedMesh(geo, mat, list.length); list.forEach((x, i) => { f(x, i); m.setMatrixAt(i, M4); }); m.instanceMatrix.needsUpdate = true; G.add(m); };
@@ -307,10 +312,10 @@
         G.add(new T.Mesh(g, new T.MeshStandardMaterial({color:night ? 0x4a2219 : 0x8f3f2a, roughness:.9, side:T.DoubleSide, flatShading:true}))); } }catch(e){}
     try{ log("vista 3D: objetos", {telhados:nRoof, candeeiros:nLamp, arvores:TR.length, arvoresPostas:nFake, semaforos:SG.length, stop:ST.length, passadeiras:zDone.length}); }catch(e){} };
   /* v780: setas brancas pintadas no chão 25 m e 60 m antes de cada manobra, na faixa do percurso */
-  let arrKey = ""; window.__fsdProps = props;
+  let arrKey = ""; window.__fsdProps = props; window.__fsdCar = car;
   const buildArrows = () => { try{ if(props.arr) props.arr.children.forEach(m => { m.visible = m.userData.s > (nv.s || 0) - 3; }); }catch(e){}   /* v786: as setas já passadas desaparecem */
     if(!props.scene || !PO || !nv.r || !nv.r.steps) return; const key = nv.r.total + ":" + PO.lat + ":" + th; if(key === arrKey) return; arrKey = key;
-    if(props.arr){ props.scene.remove(props.arr); props.arr.traverse(o => { if(o.geometry) o.geometry.dispose(); }); } const G = props.arr = new T.Group(); props.scene.add(G);
+    if(props.arr){ props.root.remove(props.arr); props.arr.traverse(o => { if(o.geometry) o.geometry.dispose(); }); } const G = props.arr = new T.Group(); props.root.add(G);
     const turnOf = st => { const a = st.arrow || "", m = st.maneuver && st.maneuver.modifier || ""; if(/↰|←|left/.test(a + m) && !/slight/.test(m)) return -2; if(/↱|→|right/.test(a + m) && !/slight/.test(m)) return 2; if(/↖|slight left/.test(a + m)) return -1; if(/↗|slight right/.test(a + m)) return 1; if(/↶|uturn/.test(a + m)) return 9; if(st.maneuver && /roundabout|rotary/.test(st.maneuver.type || "")) return 1; return 0; };   /* v783: rotunda: entrar pela direita */
     const shape = k => { const s = new T.Shape();
       if(k === 9){ /* v783: inversão de marcha — U com a ponta a voltar para trás */ s.moveTo(.55, 1.6); s.lineTo(.9, 1.6); s.lineTo(.9, -.3); s.absarc(0, -.3, .9, 0, Math.PI, true); s.lineTo(-.9, .4); s.lineTo(-1.3, .4); s.lineTo(-.72, 1.3); s.lineTo(-.14, .4); s.lineTo(-.55, .4); s.lineTo(-.55, -.3); s.absarc(0, -.3, .55, Math.PI, 0, false); s.closePath(); return s; }
@@ -332,26 +337,31 @@
   const addCar = () => { if(!T || map.getLayer("car")) return;
     map.addLayer({id:"car", type:"custom", renderingMode:"3d",
       onAdd(m, gl){ car.cam = new T.Camera(); car.scene = new T.Scene();
-        car.scene.add(new T.HemisphereLight(0xffffff, 0x50565f, 2.2)); car.scene.add(new T.AmbientLight(0xffffff, .6)); const d1 = new T.DirectionalLight(0xffffff, 2.2); d1.position.set(30, 60, 40); car.scene.add(d1); const d2 = new T.DirectionalLight(0xbfd4ff, .6); d2.position.set(-40, 30, -30); car.scene.add(d2);
+        /* v791: o espelho do eixo (Mercator tem o y para sul) passa da projeção para o objeto — assim o three.js sabe que está espelhado e
+           as faces/normais ficam do lado certo. Antes a luz batia "por dentro" do carro: pintura cinzenta e baça, a cor escolhida quase não se via */
+        car.root = new T.Group(); car.root.scale.z = -1; car.scene.add(car.root);
+        car.hemi = new T.HemisphereLight(0xffffff, 0x3a3f46, 1.1); car.scene.add(car.hemi); const d1 = car.key = new T.DirectionalLight(0xfff6ea, 2.6); d1.position.set(30, 60, 40); car.scene.add(d1); const d2 = car.rim = new T.DirectionalLight(0xbfd4ff, 1.1); d2.position.set(-40, 25, -30); car.scene.add(d2);
         try{ car.rend = new T.WebGLRenderer({canvas:m.getCanvas(), context:gl, antialias:true}); car.rend.autoClear = false; car.rend.outputEncoding = T.sRGBEncoding; }catch(e){ car.rend = null; }
         /* luz ambiente para os materiais do carro (sem isto a pintura e os vidros ficavam quase pretos) */
         try{ if(car.rend){ const es = new T.Scene(), sg = new T.SphereGeometry(50, 32, 16), col = [];
-            for(let i = 0; i < sg.attributes.position.count; i++){ const y = sg.attributes.position.getY(i) / 50, c = new T.Color().lerpColors(new T.Color(0x3a3f46), new T.Color(0xf4f7fb), (y + 1) / 2); col.push(c.r, c.g, c.b); }
+            for(let i = 0; i < sg.attributes.position.count; i++){ const y = sg.attributes.position.getY(i) / 50, c = new T.Color().lerpColors(new T.Color(0x1c1f23), new T.Color(0x9aa4b0), Math.max(0, Math.min(1, (y + .15) / 1.15))); col.push(c.r, c.g, c.b); }
             sg.setAttribute("color", new T.Float32BufferAttribute(col, 3)); es.add(new T.Mesh(sg, new T.MeshBasicMaterial({vertexColors:true, side:T.BackSide})));
+            /* v791: "estúdio" — painéis de luz por cima e dos lados, para a pintura ter reflexos longos como nas fotos de carros */
+            [[0, 40, 0, 60, 2, 18, 3.2], [-38, 14, 0, 2, 10, 60, 1.6], [38, 14, 0, 2, 10, 60, 1.6], [0, 16, 40, 50, 8, 2, 1.2]].forEach(([x, y, z, w, h, d, k]) => { const b = new T.Mesh(new T.BoxGeometry(w, h, d), new T.MeshBasicMaterial({color:new T.Color(k, k, k)})); b.position.set(x, y, z); es.add(b); });
             const pm = new T.PMREMGenerator(car.rend); car.env = pm.fromScene(es, .04).texture; pm.dispose(); car.rend.resetState(); } }catch(e){}
-        props.scene = new T.Scene(); props.hl = new T.HemisphereLight(0xffffff, 0x50565f, .75); props.scene.add(props.hl); const pd = props.dl = new T.DirectionalLight(0xffffff, .9); pd.position.set(30, 60, 40); props.scene.add(pd);
+        props.scene = new T.Scene(); props.root = new T.Group(); props.root.scale.z = -1; props.scene.add(props.root); props.hl = new T.HemisphereLight(0xffffff, 0x50565f, .75); props.scene.add(props.hl); const pd = props.dl = new T.DirectionalLight(0xffffff, .9); pd.position.set(30, 60, 40); props.scene.add(pd);
         loadGLB(); buildCar(); },
       render(gl, args){ if(!car.rend || !carLL) return; buildCar();
         const mc = ML.MercatorCoordinate.fromLngLat([carLL.lng, carLL.lat], 0), s = mc.meterInMercatorCoordinateUnits(), hr = carHd * Math.PI / 180;
         mc.x += s * LANE * Math.cos(hr); mc.y += s * LANE * Math.sin(hr);   /* na faixa da direita, como o percurso */
         const M = new T.Matrix4().fromArray(args.defaultProjectionData ? args.defaultProjectionData.mainMatrix : args);
-        const K = 1.1, L = new T.Matrix4().makeTranslation(mc.x, mc.y, mc.z).multiply(new T.Matrix4().makeScale(s * K, s * K, s * K))
-          .multiply(new T.Matrix4().makeRotationZ(carHd * Math.PI / 180)).multiply(new T.Matrix4().makeScale(1, -1, 1)).multiply(new T.Matrix4().makeRotationX(Math.PI / 2));
+        const K = 1.45, L = new T.Matrix4().makeTranslation(mc.x, mc.y, mc.z).multiply(new T.Matrix4().makeScale(s * K, s * K, s * K))
+          .multiply(new T.Matrix4().makeRotationZ(carHd * Math.PI / 180)).multiply(new T.Matrix4().makeRotationX(Math.PI / 2));
         car.rend.resetState();
         if(props.g && PO){ const po = ML.MercatorCoordinate.fromLngLat([PO.lon, PO.lat], 0), ps = po.meterInMercatorCoordinateUnits();
-          const LP = new T.Matrix4().makeTranslation(po.x, po.y, po.z).multiply(new T.Matrix4().makeScale(ps, ps, ps)).multiply(new T.Matrix4().makeScale(1, -1, 1)).multiply(new T.Matrix4().makeRotationX(Math.PI / 2));
+          const LP = new T.Matrix4().makeTranslation(po.x, po.y, po.z).multiply(new T.Matrix4().makeScale(ps, ps, ps)).multiply(new T.Matrix4().makeRotationX(Math.PI / 2));
           car.cam.projectionMatrix = M.clone().multiply(LP); car.rend.render(props.scene, car.cam); }
-        car.cam.projectionMatrix = M.multiply(L); car.rend.render(car.scene, car.cam); }});
+        car.cam.projectionMatrix = M.multiply(L); car.rend.toneMapping = T.ACESFilmicToneMapping; car.rend.toneMappingExposure = th === "night" ? 1 : 1.15; car.rend.render(car.scene, car.cam); car.rend.toneMapping = T.NoToneMapping; }});
   };
 
   /* ---------- v775: nenhum edifício em cima de uma estrada — se a linha do meio de uma rua (OpenStreetMap) passa por dentro dele, não é desenhado ---------- */
@@ -387,7 +397,7 @@
   box.appendChild(ui);
   ui.addEventListener("click", e => { const b = e.target.closest("button"); if(!b || !map) return;
     if(b.dataset.th){ const o = ["auto", "day", "night"], i = o.indexOf(cfg.fsdTheme || "auto"); cfg.fsdTheme = o[(i + 1) % 3]; saveCfg(); setTheme(); try{ toast("Vista 3D: " + ({auto:"dia/noite automático", day:"dia", night:"noite"})[cfg.fsdTheme]); }catch(x){} return; }
-    const z = +b.dataset.z; cfg.fsdGlZoom = z ? Math.max(15, Math.min(21.5, (cfg.fsdGlZoom || 20.3) + z * .6)) : 20.3; saveCfg(); });
+    const z = +b.dataset.z; cfg.fsdGlZoom = z ? Math.max(15, Math.min(21.5, (cfg.fsdGlZoom || 20.7) + z * .6)) : 20.7; saveCfg(); });
 
   /* ---------- visão 360°: um dedo roda a câmara, dois dedos fazem zoom; toque duplo volta ao normal ---------- */
   const orb = {yaw:0, pitch:0, down:false, x:0, y:0, t:0, id:null, n:0, tap:0};
@@ -414,7 +424,7 @@
     const hd = window.__nvHead ? window.__nvHead() : 0; let dh = ((hd - carHd + 540) % 360) - 180; carHd = Math.abs(dh) > 45 || !frame.hd0 ? hd : (carHd + dh * Math.min(1, dt / 160) + 360) % 360; frame.hd0 = 1;   /* v785: viragens grandes vão direto (a câmara não varre por dentro dos prédios) */
     /* v789: visão 360° — o deslize com um dedo roda a câmara à volta do carro (e para cima/baixo); volta sozinha 6 s depois */
     if(!orb.down && performance.now() - orb.t > 6000 && (Math.abs(orb.yaw) > .3 || Math.abs(orb.pitch) > .3)){ orb.yaw *= .9; orb.pitch *= .9; if(Math.abs(orb.yaw) < .3) orb.yaw = 0; if(Math.abs(orb.pitch) < .3) orb.pitch = 0; }
-    const z = cfg.fsdGlZoom || 20.3, key = ll.lat.toFixed(7) + ll.lng.toFixed(7) + carHd.toFixed(1) + z + H + orb.yaw.toFixed(1) + orb.pitch.toFixed(1);
+    const z = cfg.fsdGlZoom || 20.7, key = ll.lat.toFixed(7) + ll.lng.toFixed(7) + carHd.toFixed(1) + z + H + orb.yaw.toFixed(1) + orb.pitch.toFixed(1);
     if(key === frame.k) return; frame.k = key;
     map.jumpTo({center:[ll.lng, ll.lat], bearing:(carHd + orb.yaw + 360) % 360, zoom:z, pitch:Math.max(15, Math.min(72, 55 + orb.pitch)), padding:{top:Math.round(H * .42), bottom:0, left:0, right:0}});
   };
