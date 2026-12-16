@@ -3691,7 +3691,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v794";
+const APP_VERSION = "v795";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -28252,6 +28252,121 @@ body.nvFull:not(.nvOn) #nvFullInfo{display:none}
       navigator.serviceWorker.register("sw.js", {scope:"./"}).then(r => { try{ LZ.log("app: service worker ativo", {estado:r.active ? "ativo" : "a instalar"}); }catch(e){} try{ r.update(); }catch(e){} })
         .catch(e => { try{ LZ.log("app: service worker falhou", {erro:String(e && e.message || e).slice(0, 120)}); }catch(x){} });
     }, 3000));
+  }catch(e){}
+})();
+</script>
+<style>
+/* v795: tema «Anos 80» do dashboard */
+#dashGauge .a80 text{font-family:"Courier New",ui-monospace,monospace}
+</style>
+<script>/* v795: tema original «Anos 80» no Dashboard — painel digital retro de mostradores fluorescentes (âmbar e verde, moldura cromada,
+   números de 7 segmentos e barra em escada), som próprio (arranque eletrónico de sintetizador + V8) e foto de um desportivo real da época */
+(function(){
+  try{
+    if(typeof DG_ORDER === "undefined" || DG_ORDER.includes("oitenta")) return;
+    DG_ORDER.splice(DG_ORDER.indexOf("modern") >= 0 ? DG_ORDER.indexOf("modern") : DG_ORDER.length, 0, "oitenta");
+    DG_NAMES.oitenta = "Anos 80 (retro digital)";
+    ENG_PROFILES.oitenta = {name:"Anos 80 (V8 + arranque eletrónico)", ico:"📼", cyl:8, idle:700, red:5800, gears:[50,85,122,160,200,240], layers:[["sawtooth",1,.5],["square",.5,.36],["sawtooth",2,.2],["triangle",3,.1]], cut:[450,4800], drive:2.7, noise:.45, pop:.9, lump:.6, turbo:0};
+    CAR_PHOTO.oitenta = "wiki:Chevrolet_Camaro_(third_generation)|Chevrolet Camaro IROC-Z (anos 80)";
+  }catch(e){ return; }
+
+  /* ---------- mostrador ---------- */
+  const AMB = "#ffb12b", GRN = "#4dff7c";
+  /* dígito de 7 segmentos (segmentos a–g) */
+  const SEG = {0:"abcdef", 1:"bc", 2:"abged", 3:"abgcd", 4:"fgbc", 5:"afgcd", 6:"afgedc", 7:"abc", 8:"abcdefg", 9:"abcdfg", "-":"g", " ":""};
+  const segPaths = (x, y, w, h, t) => { const k = t * .5, m = y + h / 2;
+    return {a:`M${x + k},${y} h${w - 2 * k} l${-k},${t} h${-(w - 4 * k)}z`, d:`M${x + k},${y + h} h${w - 2 * k} l${-k},${-t} h${-(w - 4 * k)}z`,
+      g:`M${x + k},${m} l${k},${-t / 2} h${w - 4 * k} l${k},${t / 2} l${-k},${t / 2} h${-(w - 4 * k)}z`,
+      f:`M${x},${y + k} l${t},${k} v${h / 2 - 3 * k} l${-t},${k}z`, e:`M${x},${m + k} l${t},${-k + t / 2} v${h / 2 - 2.5 * k} l${-t},${k}z`,
+      b:`M${x + w},${y + k} l${-t},${k} v${h / 2 - 3 * k} l${t},${k}z`, c:`M${x + w},${m + k} l${-t},${-k + t / 2} v${h / 2 - 2.5 * k} l${t},${k}z`}; };
+  function gAnos80(el){
+    const lo = GAUGE.min || 0, hi = GAUGE.max || 240, red = GAUGE.red || hi * .8, uid = "a" + Math.random().toString(36).slice(2, 7);
+    const DX = [70, 132, 194], DY = 46, DW = 50, DH = 92, DT = 10;
+    let digits = "";
+    DX.forEach((x, i) => { const P = segPaths(x, DY, DW, DH, DT);
+      digits += Object.keys(P).map(k => `<path class="sg" data-d="${i}" data-s="${k}" d="${P[k]}" fill="${AMB}" opacity=".08"/>`).join(""); });
+    const N = 30, BX0 = 300, BX1 = 566, bw = (BX1 - BX0) / N, base = 150;
+    let bars = "";
+    for(let i = 0; i < N; i++){ const v = lo + (hi - lo) * (i + .5) / N, h = 14 + Math.round(i / (N - 1) * 74), x = BX0 + i * bw;
+      bars += `<rect class="bb" data-v="${v.toFixed(1)}" x="${(x + 1).toFixed(1)}" y="${base - h}" width="${(bw - 2.6).toFixed(1)}" height="${h}" fill="${v >= red ? AMB : GRN}" opacity=".09"/>`; }
+    let lab = "";
+    for(let v = lo; v <= hi + .1; v += (GAUGE.step || 20) * 2){ const x = BX0 + (v - lo) / (hi - lo) * (BX1 - BX0);
+      lab += `<text x="${x.toFixed(1)}" y="168" text-anchor="middle" font-size="11" font-weight="700" fill="${v >= red ? AMB : GRN}" fill-opacity=".75">${Math.round(v)}</text>`; }
+    const tag = (x, t, id) => `<g><rect x="${x}" y="176" width="62" height="16" rx="2" fill="none" stroke="${GRN}" stroke-opacity=".35"/><text id="${id}" x="${x + 31}" y="188" text-anchor="middle" font-size="10" font-weight="700" letter-spacing="1.5" fill="${GRN}" fill-opacity=".25">${t}</text></g>`;
+    el.innerHTML = `<svg class="a80" viewBox="0 0 600 200" aria-hidden="true"><defs>
+      <linearGradient id="${uid}c" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f3f5f7"/><stop offset=".18" stop-color="#9aa2aa"/><stop offset=".5" stop-color="#e2e6ea"/><stop offset=".82" stop-color="#6d747c"/><stop offset="1" stop-color="#c9ced3"/></linearGradient>
+      <pattern id="${uid}s" width="4" height="4" patternUnits="userSpaceOnUse"><rect width="4" height="2" fill="#000" fill-opacity=".28"/></pattern>
+      <filter id="${uid}g" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="2.4" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+      <linearGradient id="${uid}r" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".07"/><stop offset=".4" stop-color="#fff" stop-opacity="0"/></linearGradient></defs>
+      <rect x="1" y="1" width="598" height="198" rx="14" fill="url(#${uid}c)"/>
+      <rect x="9" y="9" width="582" height="182" rx="8" fill="#050605" stroke="#000" stroke-width="2"/>
+      <rect x="9" y="9" width="582" height="182" rx="8" fill="url(#${uid}s)"/>
+      <text x="26" y="34" font-size="11" font-weight="700" letter-spacing="3" fill="${AMB}" fill-opacity=".7">VEL</text>
+      <text x="26" y="104" font-size="30" font-weight="700" fill="${GRN}" filter="url(#${uid}g)" id="a80Gear"></text>
+      <text x="26" y="122" font-size="9" letter-spacing="2" fill="${GRN}" fill-opacity=".6">MUD</text>
+      <g filter="url(#${uid}g)">${digits}</g>
+      <text x="246" y="154" font-size="12" font-weight="700" letter-spacing="2" fill="${AMB}" fill-opacity=".85">${GAUGE.kmh === false ? "RPM" : "KM/H"}</text>
+      <line x1="284" y1="24" x2="284" y2="168" stroke="${GRN}" stroke-opacity=".2"/>
+      <text x="300" y="34" font-size="11" font-weight="700" letter-spacing="3" fill="${GRN}" fill-opacity=".7">POTÊNCIA</text>
+      <g filter="url(#${uid}g)">${bars}</g>${lab}
+      ${tag(70, "AUTO", "a80T1")}${tag(140, "ECO", "a80T2")}${tag(210, "FARÓIS", "a80T3")}
+      <text x="566" y="34" text-anchor="end" font-size="10" letter-spacing="2" fill="${AMB}" fill-opacity=".5" id="a80Clk"></text>
+      <rect x="9" y="9" width="582" height="182" rx="8" fill="url(#${uid}r)" pointer-events="none"/></svg>`;
+    const sg = [...el.querySelectorAll(".sg")].map(n => ({n, d:+n.dataset.d, s:n.dataset.s})), bb = [...el.querySelectorAll(".bb")].map(n => ({n, v:+n.dataset.v}));
+    const T1 = el.querySelector("#a80T1"), T2 = el.querySelector("#a80T2"), T3 = el.querySelector("#a80T3"), CK = el.querySelector("#a80Clk"), GR = el.querySelector("#a80Gear");
+    let lastTxt = "";
+    GAUGE.fn = (val, gear, spd) => {
+      const n = Math.max(0, Math.min(999, Math.round(spd || 0))), txt = String(n).padStart(3, " ");
+      if(txt !== lastTxt){ lastTxt = txt; sg.forEach(o => { const on = (SEG[txt[o.d]] || "").includes(o.s); o.n.setAttribute("opacity", on ? 1 : .08); }); }
+      bb.forEach(o => o.n.setAttribute("opacity", o.v <= val ? 1 : .09));
+      if(GR) GR.textContent = gear == null ? "" : String(gear);
+      const mv = (spd || 0) > 1, eco = mv && (spd || 0) < 90, night = (() => { const h = new Date().getHours(); return h >= 19 || h < 7; })();
+      if(T1) T1.setAttribute("fill-opacity", mv ? 1 : .25); if(T2) T2.setAttribute("fill-opacity", eco ? 1 : .25); if(T3) T3.setAttribute("fill-opacity", night ? 1 : .25);
+      if(CK){ const d = new Date(), c = String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0"); if(CK.textContent !== c) CK.textContent = c; }
+    };
+  }
+  window.gAnos80 = gAnos80;
+
+  /* ---------- som: arranque eletrónico (sintetizador, feito aqui) ---------- */
+  function a80Chime(){
+    try{ const ctx = E.ctx; if(!ctx) return; const t0 = ctx.currentTime + .05, vol = Math.pow((engCfg().vol || 60) / 100, 1.4) * .5;
+      const out = ctx.createGain(); out.gain.value = vol; const dl = ctx.createDelay(1); dl.delayTime.value = .19; const fb = ctx.createGain(); fb.gain.value = .32;
+      dl.connect(fb); fb.connect(dl); out.connect(ctx.destination); dl.connect(ctx.destination); out.connect(dl);
+      const lp = ctx.createBiquadFilter(); lp.type = "lowpass"; lp.Q.value = 9; lp.frequency.setValueAtTime(500, t0); lp.frequency.exponentialRampToValueAtTime(5200, t0 + .9); lp.frequency.exponentialRampToValueAtTime(1400, t0 + 1.8); lp.connect(out);
+      /* arpejo subindo (ré menor → fá) e um acorde «pad» no fim */
+      [146.8, 220, 293.7, 349.2, 440, 587.3].forEach((f, i) => { const o = ctx.createOscillator(), g = ctx.createGain(), t = t0 + i * .11;
+        o.type = "sawtooth"; o.frequency.value = f; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(.32, t + .01); g.gain.exponentialRampToValueAtTime(.001, t + .32);
+        o.connect(g); g.connect(lp); o.start(t); o.stop(t + .35); });
+      [174.6, 220, 261.6, 349.2].forEach(f => [-6, 6].forEach(dt => { const o = ctx.createOscillator(), g = ctx.createGain(), t = t0 + .7;
+        o.type = "sawtooth"; o.frequency.value = f; o.detune.value = dt; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(.09, t + .25); g.gain.setValueAtTime(.09, t + 1); g.gain.exponentialRampToValueAtTime(.001, t + 2.2);
+        o.connect(g); g.connect(lp); o.start(t); o.stop(t + 2.3); }));
+      setTimeout(() => { try{ out.disconnect(); dl.disconnect(); fb.disconnect(); }catch(e){} }, 4200);
+    }catch(e){}
+  }
+  window.a80Chime = a80Chime;
+  try{ const o = engStart; engStart = function(){ const was = E.on; const r = o.apply(this, arguments); if(!was && E.on && engCfg().prof === "oitenta") a80Chime(); return r; }; }catch(e){}
+
+  /* ---------- o mostrador usa este desenho; escolher o tema muda também o som e a foto ---------- */
+  try{
+    const ob = dashGaugeBuild;
+    dashGaugeBuild = function(){ if(dashStyle() !== "oitenta") return ob.apply(this, arguments);
+      const box = $("dashGauge"); if(!box) return; const saved = gSnap(); Object.assign(GAUGE, DG_RANGE, {key:""});
+      try{ box.innerHTML = ""; gAnos80(box); DG.fn = GAUGE.fn; } finally { gRestore(saved); }
+      DG.st = "oitenta"; const nm = $("dgName"); if(nm) nm.textContent = DG_NAMES.oitenta;
+      try{ if(cfg.dgTach) dashTachSync(); }catch(e){}
+      box.style.aspectRatio = "3 / 1"; box.style.maxWidth = "1040px";
+      try{ document.querySelectorAll(".dg-row").forEach(r => r.classList.remove("dgStack")); }catch(e){}
+      setTimeout(() => { try{ dgFit(); }catch(e){} }, 30); };
+    const os = dashGaugeStep;
+    dashGaugeStep = function(d){ const before = dashStyle(); os.apply(this, arguments); const now = dashStyle(); if(now === before) return;
+      let ch = false;
+      if(now === "oitenta" && cfg.engProf !== "oitenta"){ cfg.engProfPrev80 = cfg.engProf || "v8"; cfg.engProf = "oitenta"; ch = true; }
+      else if(before === "oitenta" && cfg.engProf === "oitenta"){ cfg.engProf = ENG_PROFILES[cfg.engProfPrev80] ? cfg.engProfPrev80 : "v8"; ch = true; }
+      if(!ch) return; saveCfg();
+      try{ if(E.on){ E.gear = 0; engBuild(); if(now === "oitenta") a80Chime(); } }catch(e){}
+      try{ TACH.prof = ""; dashTachSync(); }catch(e){} try{ dashPhotoSync(); }catch(e){} try{ dashSoundSync(); }catch(e){} try{ engUi(); }catch(e){}
+      try{ LZ.log("dashboard: tema Anos 80", {on:now === "oitenta"}); }catch(e){} };
+    if(typeof currentView !== "undefined" && currentView === "dash" && dashStyle() === "oitenta") dashGaugeBuild();
   }catch(e){}
 })();
 </script>
