@@ -68,7 +68,7 @@
       /* v764: edifícios como moradias modernas de 2 pisos (rés-do-chão + 1.º andar) */
       /* v774: altura real quando o OpenStreetMap a tem (mínimo 2 pisos), fachadas com janelas (3 cores), cobertura à parte */
       {id:"bld", type:"fill-extrusion", source:"omt", "source-layer":"building", minzoom:14,
-        paint:{"fill-extrusion-pattern":["match", ["%", ["to-number", ["id"], 0], 3], 0, "fac0", 1, "fac1", "fac2"], "fill-extrusion-height":BH, "fill-extrusion-base":0, "fill-extrusion-opacity":1, "fill-extrusion-vertical-gradient":true}},
+        paint:{"fill-extrusion-pattern":["match", ["%", ["to-number", ["id"], 0], 3], 0, "fac0", 1, "fac1", "fac2"], "fill-extrusion-height":BH, "fill-extrusion-base":0, "fill-extrusion-opacity":.93, "fill-extrusion-vertical-gradient":true}},
       {id:"roof", type:"fill-extrusion", source:"omt", "source-layer":"building", minzoom:14,
         paint:{"fill-extrusion-color":pick("roof", th), "fill-extrusion-height":["+", BH, .35], "fill-extrusion-base":["-", BH, .02], "fill-extrusion-opacity":1, "fill-extrusion-vertical-gradient":false}}
     ]
@@ -332,7 +332,7 @@
     const hd = window.__nvHead ? window.__nvHead() : 0; let dh = ((hd - carHd + 540) % 360) - 180; carHd = (carHd + dh * Math.min(1, dt / 160) + 360) % 360;
     const z = cfg.fsdGlZoom || 20.3, key = ll.lat.toFixed(7) + ll.lng.toFixed(7) + carHd.toFixed(1) + z + H;
     if(key === frame.k) return; frame.k = key;
-    map.jumpTo({center:[ll.lng, ll.lat], bearing:carHd, zoom:z, pitch:62, padding:{top:Math.round(H * .42), bottom:0, left:0, right:0}});
+    map.jumpTo({center:[ll.lng, ll.lat], bearing:carHd, zoom:z, pitch:58, padding:{top:Math.round(H * .42), bottom:0, left:0, right:0}});
   };
   setInterval(() => { try{ if(map && active()){ setTheme(); setRoute(); setAlerts(); buildProps(); buildArrows(); if(window.__fsdData && window.__fsdData.t !== bKey) checkSoon(); } }catch(e){} }, 2000);
   requestAnimationFrame(frame);
