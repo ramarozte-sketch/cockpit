@@ -196,13 +196,48 @@
           car.hlTex = new T.CanvasTexture(c); }
         const hl = new T.Mesh(new T.PlaneGeometry(7, 16), new T.MeshBasicMaterial({map:car.hlTex, transparent:true, depthWrite:false, blending:T.AdditiveBlending}));
         hl.rotation.x = -Math.PI / 2; hl.position.set(0, .05, -2.3 - 8); car.obj.add(hl); } }catch(e){}
+    /* v792: rodas, luzes de travagem e piscas */
+    car.wh = []; car.tl = []; car.sig = {L:[], R:[]};
+    try{ car.obj.traverse(o => { if(o.userData && o.userData.wheel) car.wh.push(o); if(o.isMesh){ (Array.isArray(o.material) ? o.material : [o.material]).forEach(x => { if(x.name === "taillight_led" && "emissiveIntensity" in x){ x.userData.e0 = x.emissiveIntensity; car.tl.push(x); } }); } });
+      const bb = car.obj.userData.bb || {x0:-.96, x1:.96, y0:0, y1:1.6, z0:-2.35, z1:2.35};
+      if(!car.sgTex){ const c = document.createElement("canvas"); c.width = c.height = 64; const g = c.getContext("2d"), gr = g.createRadialGradient(32, 32, 2, 32, 32, 31); gr.addColorStop(0, "rgba(255,190,60,1)"); gr.addColorStop(.3, "rgba(255,150,20,.6)"); gr.addColorStop(1, "rgba(255,120,0,0)"); g.fillStyle = gr; g.fillRect(0, 0, 64, 64); car.sgTex = new T.CanvasTexture(c); }
+      const sm = new T.SpriteMaterial({map:car.sgTex, transparent:true, depthWrite:false, depthTest:false, toneMapped:false});
+      [[bb.z0 + .25, bb.y0 + (bb.y1 - bb.y0) * .45], [bb.z1 - .2, bb.y0 + (bb.y1 - bb.y0) * .6]].forEach(([z, y]) => [-1, 1].forEach(sd => {   /* frente é −z; direita é +x */
+        const sp = new T.Sprite(sm); sp.scale.set(.9, .9, 1); sp.position.set(sd > 0 ? bb.x1 - .12 : bb.x0 + .12, y, z); sp.visible = false; car.obj.add(sp); car.sig[sd > 0 ? "R" : "L"].push(sp); })); }catch(e){}
     try{ const n = th === "night"; car.hemi.intensity = n ? .45 : 1.5; car.key.intensity = n ? .7 : 2.6; car.rim.intensity = n ? .6 : 1.1; }catch(e){}
     car.root.add(car.obj); };
+  /* v792: junta as ~90 peças do Model Y numa por material (≈ 10 desenhos por imagem em vez de ~100) e separa as 4 rodas para poderem girar */
+  const mergeCar = sc => { sc.updateMatrixWorld(true); const meshes = []; sc.traverse(o => { if(o.isMesh) meshes.push(o); });
+    const box = m => new T.Box3().setFromObject(m), BB = new T.Box3(); meshes.forEach(m => BB.union(box(m)));
+    const cx = (BB.min.x + BB.max.x) / 2, cz = (BB.min.z + BB.max.z) / 2, corner = c => (c.x > cx ? 1 : 0) + (c.z > cz ? 2 : 0);
+    const wb = [0, 1, 2, 3].map(() => new T.Box3());
+    meshes.forEach(m => { if(!Array.isArray(m.material) && m.material.name === "tire_rubber"){ const b = box(m); wb[corner(b.getCenter(new T.Vector3()))].union(b); } });
+    const okW = wb.every(b => !b.isEmpty()), wc = wb.map(b => b.getCenter(new T.Vector3()));
+    const bucket = new Map(), keep = [];
+    meshes.forEach(m => { if(Array.isArray(m.material) || !m.geometry.attributes.position || !m.geometry.attributes.normal){ keep.push(m); return; }
+      let k = "b"; if(okW && !/paint|glass/.test(m.material.name)){ const b = box(m), c = corner(b.getCenter(new T.Vector3())), e = wb[c].clone().expandByScalar(.03); if(e.containsBox(b)) k = "w" + c; }
+      const key = k + "|" + m.material.name; if(!bucket.has(key)) bucket.set(key, []); bucket.get(key).push(m); });
+    const out = new T.Group(), wheels = [0, 1, 2, 3].map(i => { const g = new T.Group(); g.position.copy(wc[i]); g.userData.wheel = 1; return g; });
+    const nm = new T.Matrix3(), v = new T.Vector3();
+    bucket.forEach((list, key) => { let nv = 0, ni = 0; list.forEach(m => { const g = m.geometry; nv += g.attributes.position.count; ni += g.index ? g.index.count : g.attributes.position.count; });
+      const P = new Float32Array(nv * 3), N = new Float32Array(nv * 3), I = nv > 65535 ? new Uint32Array(ni) : new Uint16Array(ni); let ov = 0, oi = 0;
+      const wi = key[0] === "w" ? +key[1] : -1, off = wi >= 0 ? wc[wi] : null;
+      list.forEach(m => { const g = m.geometry, pa = g.attributes.position, na = g.attributes.normal; nm.getNormalMatrix(m.matrixWorld);
+        for(let i = 0; i < pa.count; i++){ v.fromBufferAttribute(pa, i).applyMatrix4(m.matrixWorld); if(off) v.sub(off); P[(ov + i) * 3] = v.x; P[(ov + i) * 3 + 1] = v.y; P[(ov + i) * 3 + 2] = v.z;
+          v.fromBufferAttribute(na, i).applyMatrix3(nm).normalize(); N[(ov + i) * 3] = v.x; N[(ov + i) * 3 + 1] = v.y; N[(ov + i) * 3 + 2] = v.z; }
+        if(g.index) for(let i = 0; i < g.index.count; i++) I[oi + i] = g.index.getX(i) + ov; else for(let i = 0; i < pa.count; i++) I[oi + i] = i + ov;
+        oi += g.index ? g.index.count : pa.count; ov += pa.count; });
+      const G = new T.BufferGeometry(); G.setAttribute("position", new T.BufferAttribute(P, 3)); G.setAttribute("normal", new T.BufferAttribute(N, 3)); G.setIndex(new T.BufferAttribute(I, 1));
+      G.computeBoundingSphere(); const M = new T.Mesh(G, list[0].material); (wi >= 0 ? wheels[wi] : out).add(M); });
+    keep.forEach(m => { const c = m.clone(); c.applyMatrix4(m.matrixWorld); out.add(c); });
+    if(okW) wheels.forEach(w => out.add(w));
+    out.userData.bb = {x0:BB.min.x, x1:BB.max.x, y0:BB.min.y, y1:BB.max.y, z0:BB.min.z, z1:BB.max.z};
+    log("vista 3D: carro otimizado", {pecas:meshes.length, desenhos:bucket.size + keep.length, rodas:okW ? 4 : 0}); return out; };
   const loadGLB = () => { if(car.st || (cfg.carShape || "tesla") !== "tesla") return; car.st = 1;
     const add = (src, cb) => { if(src === "gltfloader.js" && window.GLTFLoader) return cb(); if(src === "meshopt_decoder.js" && window.MeshoptDecoder) return cb(); const sc = document.createElement("script"); sc.src = src + "?v=r149"; sc.onload = cb; sc.onerror = () => { car.st = 3; carKey = ""; }; document.head.appendChild(sc); };
     add("meshopt_decoder.js", () => add("gltfloader.js", () => { try{ const ld = new window.GLTFLoader(); ld.setMeshoptDecoder(window.MeshoptDecoder);
       ld.load("models/juniper.glb", g => { const sc = g.scene, drop = []; sc.traverse(o => { if(/^(wheel_sport|performance_spoiler|cabin|seat|steering)$/.test(o.name) || (o.isMesh && !Array.isArray(o.material) && /^(interior_leather|brake_caliper|brake_rotor)$/.test(o.material.name))) drop.push(o); });   /* v791: sem interior nem travões (não se veem) — menos triângulos */ drop.forEach(o => o.parent && o.parent.remove(o));
-        car.glb = sc; car.st = 2; carKey = ""; log("vista 3D: Model Y 3D carregado"); map && map.triggerRepaint(); }, undefined, () => { car.st = 3; carKey = ""; log("vista 3D: Model Y 3D falhou"); }); }catch(e){ car.st = 3; carKey = ""; } })); };
+        try{ car.glb = mergeCar(sc); }catch(e){ car.glb = sc; log("vista 3D: juntar peças do carro falhou", {e:String(e).slice(0, 80)}); } car.st = 2; carKey = ""; log("vista 3D: Model Y 3D carregado"); map && map.triggerRepaint(); }, undefined, () => { car.st = 3; carKey = ""; log("vista 3D: Model Y 3D falhou"); }); }catch(e){ car.st = 3; carKey = ""; } })); };
   /* ---------- objetos 3D à volta: árvores, semáforos, sinais STOP, passadeiras e ilhas das rotundas (dados OpenStreetMap via box/Overpass) ---------- */
   let propKey = "", PO = null; const props = {scene:null, g:null};
   const mx = (la, lo) => ({x:(lo - PO.lon) * 111320 * Math.cos(PO.lat * Math.PI / 180), z:-(la - PO.lat) * 110540});
@@ -334,6 +369,20 @@
           const cv = document.createElement("canvas"); cv.width = cv.height = 128; const cg = cv.getContext("2d"); cg.fillStyle = th === "night" ? "#d8e0ea" : "#ffffff"; cg.font = "bold 92px system-ui, sans-serif"; cg.textAlign = "center"; cg.textBaseline = "middle"; cg.fillText(String(ex), 64, 70);
           const tx = new T.CanvasTexture(cv), nm = new T.Mesh(new T.PlaneGeometry(1.6, 1.6).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({map:tx, transparent:true, depthWrite:false}));
           nm.position.set(q.x - uz * LANE + ux * 4.2, .08, q.z + ux * LANE + uz * 4.2); nm.rotation.y = Math.atan2(-ux, -uz); nm.userData.s = sAt + 4; G.add(nm); } }); }); };
+  /* v792: rodas a girar com a velocidade, luzes de travagem a acender ao abrandar, pisca antes das viragens */
+  const anim = {t:0, ang:0, v:0, gt:0, gv:0, dec:0, rp:0};
+  const animCar = () => { const now = performance.now(), dt = Math.min(.12, anim.t ? (now - anim.t) / 1000 : 0); anim.t = now;
+    const G = typeof RD !== "undefined" && RD.gps || null, kmh = G && isFinite(G.kmh) ? +G.kmh : 0;
+    if(G && G.t !== anim.gt){ const d = anim.gt ? (G.t - anim.gt) / 1000 : 0; if(d > .2 && d < 5){ const a = (anim.gv - kmh) / d; anim.dec = anim.dec * .4 + a * .6; } anim.gt = G.t; anim.gv = kmh; }
+    anim.v += (kmh - anim.v) * Math.min(1, dt * 3);
+    if(car.wh && car.wh.length && anim.v > .5){ anim.ang -= anim.v / 3.6 / .37 * dt; car.wh.forEach(w => { w.rotation.x = anim.ang; }); }
+    const brake = anim.dec > 2.5 || (kmh < 1.5 && typeof nv !== "undefined" && nv.active), n = th === "night";
+    (car.tl || []).forEach(x => { x.emissiveIntensity = brake ? (n ? 7 : 5) : (x.userData.e0 || 1); });
+    let side = 0; try{ if(nv.r && nv.r.steps){ const s0 = nv.s || 0, st = nv.r.steps.find(q => q.at > s0 - 8); if(st && st.at - s0 < 55){ const m = (st.maneuver && st.maneuver.modifier || "") + " " + (st.arrow || ""), ty = st.maneuver && st.maneuver.type || "";
+        if(!/roundabout|rotary|arrive|depart/.test(ty) && !/straight/.test(m)){ if(/left|↰|←|↖/.test(m)) side = -1; else if(/right|↱|→|↗/.test(m)) side = 1; } } } }catch(e){}
+    const on = side && (Date.now() % 760) < 380;
+    if(car.sig){ car.sig.L.forEach(sp => { sp.visible = on && side < 0; }); car.sig.R.forEach(sp => { sp.visible = on && side > 0; }); }
+    if((side || anim.v > .5) && !anim.rp){ anim.rp = setTimeout(() => { anim.rp = 0; try{ map.triggerRepaint(); }catch(e){} }, side ? 90 : 60); } };
   const addCar = () => { if(!T || map.getLayer("car")) return;
     map.addLayer({id:"car", type:"custom", renderingMode:"3d",
       onAdd(m, gl){ car.cam = new T.Camera(); car.scene = new T.Scene();
@@ -351,7 +400,7 @@
             const pm = new T.PMREMGenerator(car.rend); car.env = pm.fromScene(es, .04).texture; pm.dispose(); car.rend.resetState(); } }catch(e){}
         props.scene = new T.Scene(); props.root = new T.Group(); props.root.scale.z = -1; props.scene.add(props.root); props.hl = new T.HemisphereLight(0xffffff, 0x50565f, .75); props.scene.add(props.hl); const pd = props.dl = new T.DirectionalLight(0xffffff, .9); pd.position.set(30, 60, 40); props.scene.add(pd);
         loadGLB(); buildCar(); },
-      render(gl, args){ if(!car.rend || !carLL) return; buildCar();
+      render(gl, args){ if(!car.rend || !carLL) return; buildCar(); try{ animCar(); }catch(e){}
         const mc = ML.MercatorCoordinate.fromLngLat([carLL.lng, carLL.lat], 0), s = mc.meterInMercatorCoordinateUnits(), hr = carHd * Math.PI / 180;
         mc.x += s * LANE * Math.cos(hr); mc.y += s * LANE * Math.sin(hr);   /* na faixa da direita, como o percurso */
         const M = new T.Matrix4().fromArray(args.defaultProjectionData ? args.defaultProjectionData.mainMatrix : args);
