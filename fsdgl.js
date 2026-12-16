@@ -36,7 +36,8 @@
     sources:{
       omt:{type:"vector", url:"https://tiles.openfreemap.org/planet"},
       route:{type:"geojson", data:{type:"FeatureCollection", features:[]}},
-      isl:{type:"geojson", data:{type:"FeatureCollection", features:[]}}
+      isl:{type:"geojson", data:{type:"FeatureCollection", features:[]}},
+      lanes:{type:"geojson", data:{type:"FeatureCollection", features:[]}}
     },
     sky:th === "night" ? {"sky-color":"#05080d", "horizon-color":"#1a2534", "fog-color":"#0b1017", "fog-ground-blend":.6, "horizon-fog-blend":.6, "sky-horizon-blend":.6, "atmosphere-blend":0}
                        : {"sky-color":"#86b3dc", "horizon-color":"#e7eef4", "fog-color":"#dfe4e8", "fog-ground-blend":.6, "horizon-fog-blend":.5, "sky-horizon-blend":.7, "atmosphere-blend":0},
@@ -55,10 +56,12 @@
         paint:{"line-color":pick("kerb", th), "line-width":["interpolate", ["exponential", 2], ["zoom"], 12, ["*", roadW, .53 / 16 * 1.25], 20, ["*", roadW, .53 * 16 * 1.06]]}},
       {id:"road", type:"line", source:"omt", "source-layer":"transportation", filter:["all", ["in", ["get", "class"], ["literal", Object.keys(RW)]], ["!=", ["get", "brunnel"], "tunnel"]], layout:{"line-cap":"round", "line-join":"round"},
         paint:{"line-pattern":"asph", "line-width":["interpolate", ["exponential", 2], ["zoom"], 12, ["*", roadW, .53 / 16], 20, ["*", roadW, .53 * 16]]}},
-      {id:"center", type:"line", source:"omt", "source-layer":"transportation", minzoom:15, filter:["all", ["in", ["get", "class"], ["literal", ["motorway", "trunk", "primary", "secondary", "tertiary"]]], ["!=", ["get", "oneway"], 1], ["!=", ["get", "brunnel"], "tunnel"]],
-        paint:{"line-color":pick("line", th), "line-width":W(.22), "line-dasharray":[1, 0]}},
-      {id:"dash", type:"line", source:"omt", "source-layer":"transportation", minzoom:15, filter:["all", ["in", ["get", "class"], ["literal", ["minor", "tertiary", "secondary"]]], ["!=", ["get", "brunnel"], "tunnel"]],
-        paint:{"line-color":pick("dash", th), "line-width":W(.16), "line-opacity":.8, "line-dasharray":[8, 10]}},
+      /* v778: marcas como em Portugal — linha do meio branca, tracejada nas ruas e contínua nas vias rápidas */
+      {id:"center", type:"line", source:"omt", "source-layer":"transportation", minzoom:15, filter:["all", ["in", ["get", "class"], ["literal", ["primary", "secondary", "tertiary", "minor"]]], ["!=", ["get", "oneway"], 1], ["!=", ["get", "brunnel"], "tunnel"]],
+        paint:{"line-color":pick("dash", th), "line-width":W(.2), "line-opacity":.9, "line-dasharray":[12, 18]}},
+      {id:"centerFast", type:"line", source:"omt", "source-layer":"transportation", minzoom:15, filter:["all", ["in", ["get", "class"], ["literal", ["motorway", "trunk"]]], ["!=", ["get", "oneway"], 1], ["!=", ["get", "brunnel"], "tunnel"]],
+        paint:{"line-color":pick("dash", th), "line-width":W(.2), "line-opacity":.9}},
+      {id:"lanes", type:"line", source:"lanes", minzoom:16, paint:{"line-color":pick("dash", th), "line-width":W(.18), "line-opacity":.85, "line-dasharray":[12, 18]}},
       {id:"islK", type:"line", source:"isl", paint:{"line-color":pick("kerb", th), "line-width":W(.8)}},
       {id:"routeGlow", type:"line", source:"route", layout:{"line-cap":"round", "line-join":"round"}, paint:{"line-color":pick("routeGlow", th), "line-width":W(4.8), "line-blur":W(2.4), "line-opacity":.45}},
       {id:"route", type:"line", source:"route", layout:{"line-cap":"round", "line-join":"round"}, paint:{"line-color":pick("route", th), "line-width":W(2.6), "line-opacity":.92}},
@@ -81,11 +84,16 @@
       calc:cnv(32, 32, (g, w, h) => { g.fillStyle = n ? "#3e444d" : "#d9d5cc"; g.fillRect(0, 0, w, h); for(let y = 0; y < h; y += 6) for(let x = (y / 6 % 2) * 3; x < w; x += 6){ const c = (n ? 70 : 228) + rnd() * 18; g.fillStyle = `rgb(${c},${c - 2},${c - 6})`; g.fillRect(x + .6, y + .6, 4.8, 4.8); } }),
       grass:cnv(64, 64, (g, w, h) => { g.fillStyle = n ? "#16271c" : "#b9d6a4"; g.fillRect(0, 0, w, h);
         for(let i = 0; i < 700; i++){ g.fillStyle = rnd() > .5 ? (n ? "rgba(90,140,90,.18)" : "rgba(70,130,60,.18)") : (n ? "rgba(0,0,0,.18)" : "rgba(255,255,230,.2)"); g.fillRect(rnd() * w, rnd() * h, 1, 2 + rnd() * 2); } }),
+      /* v778: fachadas mais simples — uma janela por piso em cada vão de ~6 m, rodapé e cornija; menos janelas, mais parede */
       ...Object.fromEntries([["#f2f0eb", "#4a5260"], ["#ece3d2", "#4f4b45"], ["#dfe2e5", "#434a55"]].map((cl, i) => ["fac" + i, cnv(256, 256, (g, w, h) => { g.scale(4, 4);
-        g.fillStyle = cl[n ? 1 : 0]; g.fillRect(0, 0, 64, 64); g.fillStyle = "rgba(0,0,0,.18)"; g.fillRect(0, 30, 64, 2);
-        for(const y of [8, 40]) for(const x of [6, 36]){ g.fillStyle = n ? "#1c232d" : "#2f3a46"; g.fillRect(x - 1, y - 1, 24, 18);
-          g.fillStyle = n ? (rnd() < .45 ? `hsl(${38 + rnd() * 10},90%,${58 + rnd() * 12}%)` : "#26303c") : "#6f8aa3"; g.fillRect(x, y, 22, 16);
-          if(!n){ g.fillStyle = "rgba(255,255,255,.35)"; g.fillRect(x, y, 22, 5); } } })]))
+        g.fillStyle = cl[n ? 1 : 0]; g.fillRect(0, 0, 64, 64);
+        g.fillStyle = "rgba(0,0,0,.05)"; for(let y = 0; y < 64; y += 4) g.fillRect(0, y, 64, .5);
+        g.fillStyle = "rgba(0,0,0,.16)"; g.fillRect(0, 31, 64, 1.5); g.fillRect(0, 0, 64, 2); g.fillStyle = "rgba(0,0,0,.22)"; g.fillRect(0, 60, 64, 4);
+        const win = (x, y, ww, hh, lit) => { g.fillStyle = n ? "#161c24" : "#36414d"; g.fillRect(x - 1, y - 1, ww + 2, hh + 2);
+          g.fillStyle = n ? (lit ? `hsl(${38 + rnd() * 10},85%,${56 + rnd() * 12}%)` : "#222b36") : "#7f97ad"; g.fillRect(x, y, ww, hh);
+          if(!n){ g.fillStyle = "rgba(255,255,255,.3)"; g.fillRect(x, y, ww, hh * .3); } };
+        win(20, 10, 22, 14, rnd() < .35); win(i === 1 ? 10 : 22, 40, i === 1 ? 14 : 20, i === 1 ? 20 : 13, rnd() < .35);
+        if(i === 1){ g.fillStyle = n ? "#2b2420" : "#6b5038"; g.fillRect(40, 42, 10, 18); } })]))
     }; };
   const PR = k => 1;
   const putImgs = (t, upd) => { const I = IMG(t); Object.entries(I).forEach(([k, v]) => { try{ if(map.hasImage(k)) map.updateImage(k, v); else map.addImage(k, v, {pixelRatio:PR(k)}); }catch(e){} }); };
@@ -146,6 +154,9 @@
       car.obj = o; }
     else { const g = new T.Group(), body = new T.Mesh(new T.BoxGeometry(1.92, .9, 4.6), new T.MeshStandardMaterial({color, metalness:.1, roughness:.4, envMap:car.env || null})); body.position.y = .75; g.add(body);
       const top = new T.Mesh(new T.BoxGeometry(1.6, .6, 2.6), new T.MeshStandardMaterial({color:0x0a1016, roughness:.1, metalness:.3})); top.position.set(0, 1.45, .2); g.add(top); car.obj = g; }
+    /* sombra suave por baixo do carro (assenta-o na estrada) */
+    try{ if(!car.shTex){ const c = document.createElement("canvas"); c.width = 64; c.height = 128; const g = c.getContext("2d"), gr = g.createRadialGradient(32, 64, 4, 32, 64, 60); gr.addColorStop(0, "rgba(0,0,0,.55)"); gr.addColorStop(1, "rgba(0,0,0,0)"); g.fillStyle = gr; g.fillRect(0, 0, 64, 128); car.shTex = new T.CanvasTexture(c); }
+      const sh = new T.Mesh(new T.PlaneGeometry(2.9, 5.9), new T.MeshBasicMaterial({map:car.shTex, transparent:true, depthWrite:false, opacity:th === "night" ? .8 : .65})); sh.rotation.x = -Math.PI / 2; sh.position.y = .03; car.obj.add(sh); }catch(e){}
     car.scene.add(car.obj); };
   const loadGLB = () => { if(car.st || (cfg.carShape || "tesla") !== "tesla") return; car.st = 1;
     const add = (src, cb) => { if(src === "gltfloader.js" && window.GLTFLoader) return cb(); if(src === "meshopt_decoder.js" && window.MeshoptDecoder) return cb(); const sc = document.createElement("script"); sc.src = src + "?v=r149"; sc.onload = cb; sc.onerror = () => { car.st = 3; carKey = ""; }; document.head.appendChild(sc); };
@@ -187,6 +198,11 @@
         const rad = P.reduce((a, p) => a + Math.hypot((p[0] - cl) * 110540, (p[1] - co) * 87000), 0) / P.length - (r.w || 7) / 2 - .5; if(!(rad > 1.5) || rad > 80) return;
         const ring = []; for(let i = 0; i <= 32; i++){ const a = i / 32 * 2 * Math.PI; ring.push([co + Math.sin(a) * rad / 87000, cl + Math.cos(a) * rad / 110540]); } F.push({type:"Feature", geometry:{type:"Polygon", coordinates:[ring]}}); });
       const src = map.getSource("isl"); if(src) src.setData({type:"FeatureCollection", features:F}); }catch(e){}
+    /* v778: separadores de faixas onde o OpenStreetMap diz quantas vias tem a rua */
+    try{ const LF = [], off = (P, d) => { const o = []; for(let i = 0; i < P.length; i++){ const a = P[Math.max(0, i - 1)], c = P[Math.min(P.length - 1, i + 1)], k = Math.cos(P[i][0] * Math.PI / 180); let dx = (c[1] - a[1]) * k, dy = c[0] - a[0]; const nn = Math.hypot(dx, dy) || 1; dx /= nn; dy /= nn; o.push([P[i][1] + dy * d / 111320 / k, P[i][0] - dx * d / 110540]); } return o; };
+      roads.forEach(r => { const n = r.lanes || 0; if(n < 2 || r.round) return; const lw = (r.w || n * 3.3) / n;
+        for(let j = 1; j < n; j++){ const d = j * lw - (r.w || n * 3.3) / 2; if(!r.oneway && Math.abs(d) < .4) continue; LF.push({type:"Feature", geometry:{type:"LineString", coordinates:off(r.pts, d)}}); } });
+      const ls = map.getSource("lanes"); if(ls) ls.setData({type:"FeatureCollection", features:LF}); }catch(e){}
     try{ log("vista 3D: objetos", {arvores:TR.length, semaforos:SG.length, stop:ST.length, passadeiras:ZB.length / 7}); }catch(e){} };
   const addCar = () => { if(!T || map.getLayer("car")) return;
     map.addLayer({id:"car", type:"custom", renderingMode:"3d",
@@ -257,9 +273,13 @@
     if(t - lastLog > 120000){ lastLog = t; if(ready) log("vista 3D: fluidez", {ms:Math.round(ema), motor:"maplibre"}); }
     const H = document.body.classList.contains("nvFull") ? box.clientHeight : box.clientHeight - 66;
     if(Math.abs(el.clientHeight - H) > 2){ el.style.height = H + "px"; map.resize(); }
-    const ll = nvCarMk.getLatLng(); if(!ll) return; carLL = ll; carHd = window.__nvHead ? window.__nvHead() : 0;
-    map.jumpTo({center:[ll.lng, ll.lat], bearing:carHd, zoom:cfg.fsdGlZoom || 20.3, pitch:64, padding:{top:Math.round(H * .42), bottom:0, left:0, right:0}});
     if(t - (frame.rt || 0) > 900){ frame.rt = t; setRoute(); }
+    const ll = nvCarMk.getLatLng(); if(!ll) return; carLL = ll;
+    /* v778: rumo suavizado (sem tremer nas curvas e quando o GPS oscila) e sem redesenhar quando nada mudou (parado no semáforo) */
+    const hd = window.__nvHead ? window.__nvHead() : 0; let dh = ((hd - carHd + 540) % 360) - 180; carHd = (carHd + dh * Math.min(1, dt / 160) + 360) % 360;
+    const z = cfg.fsdGlZoom || 20.3, key = ll.lat.toFixed(7) + ll.lng.toFixed(7) + carHd.toFixed(1) + z + H;
+    if(key === frame.k) return; frame.k = key;
+    map.jumpTo({center:[ll.lng, ll.lat], bearing:carHd, zoom:z, pitch:62, padding:{top:Math.round(H * .42), bottom:0, left:0, right:0}});
   };
   setInterval(() => { try{ if(map && active()){ setTheme(); setRoute(); setAlerts(); buildProps(); if(window.__fsdData && window.__fsdData.t !== bKey) checkSoon(); } }catch(e){} }, 2000);
   requestAnimationFrame(frame);
