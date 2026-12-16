@@ -243,10 +243,23 @@
         const A = (x1 - x0) * (y1 - y0); if(!best || A < best.A) best = {A, cs, sn, x0, x1, y0, y1}; }
       const B = best, P = (u, v) => new T.Vector2(u * B.cs - v * B.sn, u * B.sn + v * B.cs); return {A:B.A, pts:[P(B.x0, B.y0), P(B.x1, B.y0), P(B.x1, B.y1), P(B.x0, B.y1)]}; };
     const BH = 6.6;
+    /* v775: nenhuma moradia em cima da estrada — grelha com os troços das ruas (meia largura + 0,5 m de folga) */
+    const RG = new Map(), CS = 40, ck = (x, z) => Math.floor(x / CS) + "," + Math.floor(z / CS);
+    D.roads.forEach(r => { const hw = (r.w || 6) / 2 + .5; for(let i = 1; i < r.pts.length; i++){ const ax = X(r.pts[i - 1][1]), az = -Z(r.pts[i - 1][0]), bx = X(r.pts[i][1]), bz = -Z(r.pts[i][0]);
+      const sg = {ax, az, bx, bz, hw}; for(let x = Math.floor((Math.min(ax, bx) - hw) / CS); x <= Math.floor((Math.max(ax, bx) + hw) / CS); x++) for(let z = Math.floor((Math.min(az, bz) - hw) / CS); z <= Math.floor((Math.max(az, bz) + hw) / CS); z++){ const k = x + "," + z; if(!RG.has(k)) RG.set(k, []); RG.get(k).push(sg); } } });
+    const segD = (px, pz, g) => { const dx = g.bx - g.ax, dz = g.bz - g.az, L = dx * dx + dz * dz || 1, t = Math.max(0, Math.min(1, ((px - g.ax) * dx + (pz - g.az) * dz) / L)); return Math.hypot(g.ax + dx * t - px, g.az + dz * t - pz); };
+    const inPoly = (x, z, P) => { let c = false; for(let i = 0, j = P.length - 1; i < P.length; j = i++){ if(((P[i].y > z) !== (P[j].y > z)) && x < (P[j].x - P[i].x) * (z - P[i].y) / (P[j].y - P[i].y) + P[i].x) c = !c; } return c; };
+    const onRoad = P => { const n = P.length; for(let i = 0; i < n; i++){ const a = P[i], c = P[(i + 1) % n];
+        for(let k = 0; k <= 4; k++){ const x = a.x + (c.x - a.x) * k / 4, z = a.y + (c.y - a.y) * k / 4, L = RG.get(ck(x, z)); if(L) for(const g of L) if(segD(x, z, g) < g.hw) return true; } }
+      return crossRoad(P); };
+    /* a linha do meio de uma rua passa por dentro do edifício */
+    const crossRoad = P => { let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9; P.forEach(p => { x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); z0 = Math.min(z0, p.y); z1 = Math.max(z1, p.y); });
+      for(let x = Math.floor(x0 / CS); x <= Math.floor(x1 / CS); x++) for(let z = Math.floor(z0 / CS); z <= Math.floor(z1 / CS); z++){ const L = RG.get(x + "," + z); if(L) for(const g of L) for(let k = 0; k <= 6; k++){ const t = k / 6; if(inPoly(g.ax + (g.bx - g.ax) * t, g.az + (g.bz - g.az) * t, P)) return true; } } return false; };
+    let skipped = 0;
     D.bld.forEach(b => { try{
       let pts = b.pts.map(p => new T.Vector2(X(p[1]), -Z(p[0]))); if(pts.length > 1 && pts[0].distanceTo(pts[pts.length - 1]) < .01) pts = pts.slice(0, -1); if(pts.length < 3) return;
       let ar = Math.abs(area(pts)); if(ar < 12) return;
-      const mr = minRect(pts); if(ar / mr.A > .72){ pts = mr.pts; ar = mr.A; }
+      const mr = minRect(pts); if(ar / mr.A > .72 && !onRoad(mr.pts)){ pts = mr.pts; ar = mr.A; } else if(crossRoad(pts)){ skipped++; return; }
       const r = rnd(b.id || ar), wi = Math.floor(r * F.walls.length);
       const g = new T.ExtrudeGeometry(new T.Shape(pts), {depth:BH, bevelEnabled:false}); g.rotateX(-Math.PI / 2);
       const base = demReady && DEM.on ? Math.min(...pts.map(p => elevXZ(p.x, -p.y))) - .3 : 0; if(base) g.translate(0, base, 0);
