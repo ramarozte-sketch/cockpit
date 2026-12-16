@@ -286,7 +286,8 @@
     try{ log("vista 3D: objetos", {telhados:nRoof, candeeiros:nLamp, arvores:TR.length, arvoresPostas:nFake, semaforos:SG.length, stop:ST.length, passadeiras:zDone.length}); }catch(e){} };
   /* v780: setas brancas pintadas no chão 25 m e 60 m antes de cada manobra, na faixa do percurso */
   let arrKey = ""; window.__fsdProps = props;
-  const buildArrows = () => { if(!props.scene || !PO || !nv.r || !nv.r.steps) return; const key = nv.r.total + ":" + PO.lat + ":" + th; if(key === arrKey) return; arrKey = key;
+  const buildArrows = () => { try{ if(props.arr) props.arr.children.forEach(m => { m.visible = m.userData.s > (nv.s || 0) - 3; }); }catch(e){}   /* v786: as setas já passadas desaparecem */
+    if(!props.scene || !PO || !nv.r || !nv.r.steps) return; const key = nv.r.total + ":" + PO.lat + ":" + th; if(key === arrKey) return; arrKey = key;
     if(props.arr){ props.scene.remove(props.arr); props.arr.traverse(o => { if(o.geometry) o.geometry.dispose(); }); } const G = props.arr = new T.Group(); props.scene.add(G);
     const turnOf = st => { const a = st.arrow || "", m = st.maneuver && st.maneuver.modifier || ""; if(/↰|←|left/.test(a + m) && !/slight/.test(m)) return -2; if(/↱|→|right/.test(a + m) && !/slight/.test(m)) return 2; if(/↖|slight left/.test(a + m)) return -1; if(/↗|slight right/.test(a + m)) return 1; if(/↶|uturn/.test(a + m)) return 9; if(st.maneuver && /roundabout|rotary/.test(st.maneuver.type || "")) return 1; return 0; };   /* v783: rotunda: entrar pela direita */
     const shape = k => { const s = new T.Shape();
@@ -299,8 +300,8 @@
       [25, 60].forEach(back => { const sAt = st.at - back; if(sAt < 5) return; let i = 0; while(i < c.length - 2 && c[i + 1] < sAt) i++; const t = c[i + 1] > c[i] ? (sAt - c[i]) / (c[i + 1] - c[i]) : 0;
         const la = P[i][0] + (P[i + 1][0] - P[i][0]) * t, lo = P[i][1] + (P[i + 1][1] - P[i][1]) * t; if(Math.abs(la - PO.lat) * 110540 > 1500 || Math.abs(lo - PO.lon) * 87000 > 1500) return;
         const a0 = mx(P[i][0], P[i][1]), b0 = mx(P[i + 1][0], P[i + 1][1]), q = mx(la, lo), dx = b0.x - a0.x, dz = b0.z - a0.z, n = Math.hypot(dx, dz) || 1, ux = dx / n, uz = dz / n;
-        const g = new T.ShapeGeometry(shape(k)); g.rotateX(-Math.PI / 2); g.scale(2, 1, -3);   /* ponta para a frente, dobra para o lado certo */
-        const m = new T.Mesh(g, mat); m.position.set(q.x - uz * LANE, .07, q.z + ux * LANE); m.rotation.y = Math.atan2(-ux, -uz); G.add(m); }); }); };
+        const g = new T.ShapeGeometry(shape(k)); g.rotateX(-Math.PI / 2); g.scale(1.1, 1, -1.55);   /* v786: tamanho real de uma seta pintada (~5 m × 1,2 m); ponta para a frente */
+        const m = new T.Mesh(g, mat); m.position.set(q.x - uz * LANE, .07, q.z + ux * LANE); m.rotation.y = Math.atan2(-ux, -uz); m.userData.s = sAt; G.add(m); }); }); };
   const addCar = () => { if(!T || map.getLayer("car")) return;
     map.addLayer({id:"car", type:"custom", renderingMode:"3d",
       onAdd(m, gl){ car.cam = new T.Camera(); car.scene = new T.Scene();
@@ -370,7 +371,7 @@
     if(t - lastLog > 120000){ lastLog = t; if(ready) log("vista 3D: fluidez", {ms:Math.round(ema), motor:"maplibre"}); }
     const H = document.body.classList.contains("nvFull") ? box.clientHeight : box.clientHeight - 66;
     if(Math.abs(el.clientHeight - H) > 2){ el.style.height = H + "px"; map.resize(); }
-    if(t - (frame.rt || 0) > 900){ frame.rt = t; setRoute(); }
+    if(t - (frame.rt || 0) > 900){ frame.rt = t; setRoute(); try{ if(props.arr) props.arr.children.forEach(m => { m.visible = m.userData.s > (nv.s || 0) - 3; }); }catch(e){} }
     const ll = nvCarMk.getLatLng(); if(!ll) return; carLL = ll;
     /* v778: rumo suavizado (sem tremer nas curvas e quando o GPS oscila) e sem redesenhar quando nada mudou (parado no semáforo) */
     const hd = window.__nvHead ? window.__nvHead() : 0; let dh = ((hd - carHd + 540) % 360) - 180; carHd = Math.abs(dh) > 45 || !frame.hd0 ? hd : (carHd + dh * Math.min(1, dt / 160) + 360) % 360; frame.hd0 = 1;   /* v785: viragens grandes vão direto (a câmara não varre por dentro dos prédios) */
