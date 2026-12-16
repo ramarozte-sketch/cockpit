@@ -28,7 +28,9 @@
   const pick = (k, th) => C[k][th === "night" ? 1 : 0];
   const W = m => ["interpolate", ["exponential", 2], ["zoom"], 12, m * .53 / 16, 20, m * .53 * 16];   /* largura em metros → píxeis, a esta latitude */
   /* v775: larguras perto das reais (antes eram mais largas e a estrada aparecia por baixo das casas nas ruas estreitas) */
-  const RW = {motorway:15, trunk:13, primary:12, secondary:10.5, tertiary:9, minor:7, service:4.2, track:3, raceway:9, busway:7};   /* v784: um pouco mais largas (as ruas pareciam estreitas) */
+  /* v790: larguras como na realidade com passeio incluído (faixas de ~3,5 m + berma): o carro deixou de parecer maior que a rua */
+  const RW = {motorway:22, trunk:19, primary:16, secondary:14, tertiary:12, minor:10, service:6, track:4, raceway:12, busway:9};
+  const RK = 1.45;   /* ruas do OSM (largura base) → largura desenhada */   /* v784: um pouco mais largas (as ruas pareciam estreitas) */
   const roadW = ["match", ["get", "class"], ...Object.entries(RW).flat(), 5];
   /* v785: altura real até 16 m (5 pisos) — os prédios altos encostados à rua tapavam o carro e o percurso, como se viu no vídeo */
   const BH = ["max", 6.6, ["min", 25, ["coalesce", ["get", "render_height"], 6.6]]];   /* v787: até 25 m (8 pisos) */
@@ -64,10 +66,10 @@
         paint:{"line-color":pick("dash", th), "line-width":W(.2), "line-opacity":.9}},
       {id:"lanes", type:"line", source:"lanes", minzoom:16, paint:{"line-color":pick("dash", th), "line-width":W(.18), "line-opacity":.85, "line-dasharray":[12, 18]}},
       {id:"islK", type:"line", source:"isl", paint:{"line-color":pick("kerb", th), "line-width":W(.8)}},
-      {id:"routeGlow", type:"line", source:"route", filter:["!=", ["get", "t"], 1], layout:{"line-cap":"round", "line-join":"round"}, paint:{"line-color":pick("routeGlow", th), "line-width":W(4.8), "line-blur":W(2.4), "line-opacity":.45}},
-      {id:"route", type:"line", source:"route", filter:["!=", ["get", "t"], 1], layout:{"line-cap":"round", "line-join":"round"}, paint:{"line-color":pick("route", th), "line-width":W(2.6), "line-opacity":.92}},
+      {id:"routeGlow", type:"line", source:"route", filter:["!=", ["get", "t"], 1], layout:{"line-cap":"round", "line-join":"round"}, paint:{"line-color":pick("routeGlow", th), "line-width":W(5.6), "line-blur":W(2.4), "line-opacity":.45}},
+      {id:"route", type:"line", source:"route", filter:["!=", ["get", "t"], 1], layout:{"line-cap":"round", "line-join":"round"}, paint:{"line-color":pick("route", th), "line-width":W(3.2), "line-opacity":.92}},
       /* v783: troço do percurso dentro de um túnel — tracejado e esbatido */
-      {id:"routeTun", type:"line", source:"route", filter:["==", ["get", "t"], 1], paint:{"line-color":pick("route", th), "line-width":W(2.6), "line-opacity":.45, "line-dasharray":[1.2, 1]}},
+      {id:"routeTun", type:"line", source:"route", filter:["==", ["get", "t"], 1], paint:{"line-color":pick("route", th), "line-width":W(3.2), "line-opacity":.45, "line-dasharray":[1.2, 1]}},
       /* v764: edifícios como moradias modernas de 2 pisos (rés-do-chão + 1.º andar) */
       /* v774: altura real quando o OpenStreetMap a tem (mínimo 2 pisos), fachadas com janelas (3 cores), cobertura à parte */
       {id:"bld", type:"fill-extrusion", source:"omt", "source-layer":"building", minzoom:14,
@@ -163,7 +165,7 @@
     return F; };
 
   /* ---------- carro (three.js numa camada própria do mapa) ---------- */
-  const LANE = 1.75;
+  const LANE = 2.3;   /* centro da faixa da direita */
   const PAINT = {branco:0xf2f2f2, preto:0x15171a, cinzento:0x6c7178, prata:0xb9bec4, azul:0x1f4f9c, vermelho:0xa3121a, verde:0x1f5e3b, amarelo:0xd9b21a, laranja:0xd8661c};
   let carKey = "", carLL = null, carHd = 0;
   const car = {scene:null, cam:null, rend:null, obj:null, st:0};
@@ -213,22 +215,22 @@
         const dx = c.x - a.x, dz = c.z - a.z, L = dx * dx + dz * dz || 1, t = Math.max(0, Math.min(1, ((q.x - a.x) * dx + (q.z - a.z) * dz) / L)), d = Math.hypot(a.x + dx * t - q.x, a.z + dz * t - q.z);
         if(d < best){ best = d; b = Math.atan2(dx, dz); w = r.w || 7; nx = a.x + dx * t; nz = a.z + dz * t; } } }); return {b, w, d:best, nx, nz}; };
     /* árvores */
-    let TR = (D.trees || []).filter(p => near(p, 500)).slice(0, 500).filter(p => { const o = brg(p); return o.d > o.w / 2 + .8; });
+    let TR = (D.trees || []).filter(p => near(p, 500)).slice(0, 500).filter(p => { const o = brg(p); return o.d > o.w * RK / 2 + .8; });
     /* v783: onde o OpenStreetMap tem poucas árvores, põe árvores nos parques e jardins e ao longo das avenidas largas (nunca na estrada nem dentro de casas) */
     let nFake = 0; if(TR.length < 40){ try{ const BG = new Map(), BC = .0003; (D.bld || []).forEach(bb => { if(!bb.pts || !near(bb.pts[0], 600)) return; const k = Math.floor(bb.pts[0][0] / BC) + "," + Math.floor(bb.pts[0][1] / BC); if(!BG.has(k)) BG.set(k, []); BG.get(k).push(bb.pts.map(p => [p[1], p[0]])); });
         const inB = (la, lo) => { for(let a = -1; a <= 1; a++) for(let b2 = -1; b2 <= 1; b2++){ const L = BG.get((Math.floor(la / BC) + a) + "," + (Math.floor(lo / BC) + b2)); if(L) for(const R of L) if(inRing(lo, la, R)) return true; } return false; };
-        const ok = (la, lo) => { if(inB(la, lo)) return false; const o = brg([la, lo]); return o.d > o.w / 2 + 1.5; };
+        const ok = (la, lo) => { if(inB(la, lo)) return false; const o = brg([la, lo]); return o.d > o.w * RK / 2 + 1.5; };
         const add = [], rr = (seed => () => (seed = (seed * 16807) % 2147483647) / 2147483647)(Math.floor(Math.abs(PO.lat * 1e5)) + 3);
         (D.green || []).forEach(G0 => { if(add.length > 260 || !G0.length || !near(G0[0], 600)) return; const R = G0.map(p => [p[1], p[0]]); let a0 = 1e9, a1 = -1e9, o0 = 1e9, o1 = -1e9; G0.forEach(p => { a0 = Math.min(a0, p[0]); a1 = Math.max(a1, p[0]); o0 = Math.min(o0, p[1]); o1 = Math.max(o1, p[1]); });
           const st = 13 / 110540, so = 13 / 87000; for(let la = a0 + st / 2; la < a1 && add.length < 260; la += st) for(let lo = o0 + so / 2; lo < o1 && add.length < 260; lo += so){ const jl = la + (rr() - .5) * st * .6, jo = lo + (rr() - .5) * so * .6; if(inRing(jo, jl, R) && ok(jl, jo)) add.push([jl, jo]); } });
         roads.filter(r => (r.w || 0) >= 9 && !r.round).forEach(r => { for(let i = 1; i < r.pts.length && add.length < 420; i++){ const a = r.pts[i - 1], c = r.pts[i], L = Math.hypot((c[0] - a[0]) * 110540, (c[1] - a[1]) * 87000); if(L < 1) continue;
-            const ux = (c[1] - a[1]) * 87000 / L, uy = (c[0] - a[0]) * 110540 / L, f = r.w * .6 + 2.4;
+            const ux = (c[1] - a[1]) * 87000 / L, uy = (c[0] - a[0]) * 110540 / L, f = r.w * RK / 2 + 2.4;
             for(let d = 8; d < L; d += 17) for(const sd of [1, -1]){ const la = a[0] + (c[0] - a[0]) * d / L - ux * f * sd / 110540, lo = a[1] + (c[1] - a[1]) * d / L + uy * f * sd / 87000; if(near([la, lo], 450) && ok(la, lo)) add.push([la, lo]); } } });
         nFake = add.length; TR = TR.concat(add); }catch(e){} }   /* v775: nenhuma árvore em cima da estrada */
     inst(new T.CylinderGeometry(.14, .2, 2.4, 6).translate(0, 1.2, 0), new T.MeshStandardMaterial({color:night ? 0x3a2f26 : 0x6b5440, roughness:.9}), TR, (p, i) => { const q = mx(p[0], p[1]), k = .8 + ((i * 37) % 10) / 20; M4.compose(V.set(q.x, 0, q.z), Q.identity(), S.set(k, k, k)); });
     inst(new T.IcosahedronGeometry(1.9, 1).translate(0, 3.6, 0), new T.MeshStandardMaterial({color:night ? 0x173020 : 0x2f6b2c, roughness:.85, flatShading:true}), TR, (p, i) => { const q = mx(p[0], p[1]), k = .8 + ((i * 37) % 10) / 20; M4.compose(V.set(q.x, 0, q.z), Q.setFromAxisAngle(up, i), S.set(k, k * 1.1, k)); });
     /* semáforos e STOP */
-    const kerb = x => { const o = brg([x.lat, x.lon]), q = mx(x.lat, x.lon), f = o.w * .6 + .8; x.px = q.x + Math.cos(o.b) * f; x.pz = q.z - Math.sin(o.b) * f; return x; };   /* v775: postes no passeio, ao lado da rua */
+    const kerb = x => { const o = brg([x.lat, x.lon]), q = mx(x.lat, x.lon), f = o.w * RK / 2 + .8; x.px = q.x + Math.cos(o.b) * f; x.pz = q.z - Math.sin(o.b) * f; return x; };   /* v775: postes no passeio, ao lado da rua */
     const SG = (D.sig || []).filter(x => near([x.lat, x.lon], 700) && x.k === "traffic_signals").map(kerb), ST = (D.sig || []).filter(x => near([x.lat, x.lon], 700) && x.k === "stop").map(kerb);
     const pole = new T.CylinderGeometry(.07, .09, 3.4, 8).translate(0, 1.7, 0), poleM = new T.MeshStandardMaterial({color:0x3b4048, metalness:.4, roughness:.5});
     inst(pole, poleM, SG.concat(ST), x => { M4.compose(V.set(x.px, 0, x.pz), Q.identity(), S.set(1, x.k === "stop" ? .7 : 1, 1)); });
@@ -237,21 +239,21 @@
     inst(new T.CylinderGeometry(.42, .42, .05, 8).rotateX(Math.PI / 2).rotateZ(Math.PI / 8).translate(0, 2.55, .1), new T.MeshStandardMaterial({color:0xc8102e, emissive:0x400000, roughness:.5}), ST, x => { M4.compose(V.set(x.px, 0, x.pz), Q.identity(), S.set(1, 1, 1)); });
     /* v784: passadeiras do tamanho real — riscas de ~3 m no sentido da rua, espalhadas pela largura da rua; só sobre a estrada e sem repetir as que estão juntas */
     const ZB = [], zDone = []; (D.cross || []).filter(p => near(p, 600)).slice(0, 160).forEach(p => { const q = mx(p[0], p[1]), o = brg(p); if(o.d > 3.5) return; if(zDone.some(z => Math.hypot(z.x - q.x, z.z - q.z) < 9)) return; zDone.push(q);
-      const w = Math.max(4.5, Math.min(13, o.w * 1.15)), n = Math.max(3, Math.round(w / 1.1)); const px = Math.cos(o.b), pz = -Math.sin(o.b);
+      const w = Math.max(6, Math.min(18, o.w * RK)), n = Math.max(3, Math.round(w / 1.1)); const px = Math.cos(o.b), pz = -Math.sin(o.b);
       for(let k = 0; k < n; k++){ const d = -w / 2 + (k + .5) * w / n; ZB.push({x:q.x + px * d, z:q.z + pz * d, b:o.b}); } });
     inst(new T.PlaneGeometry(.5, 1).rotateX(-Math.PI / 2).translate(0, .06, 0), new T.MeshBasicMaterial({color:night ? 0xc8d0da : 0xffffff, transparent:true, opacity:.92, depthWrite:false}), ZB, x => { M4.compose(V.set(x.x, 0, x.z), Q.setFromAxisAngle(up, x.b), S.set(1, 1, 3)); });
     /* rotundas: ilha verde com lancil no meio (mapa) */
     try{ const F = []; roads.filter(r => r.round && r.pts.length > 5).forEach(r => { const P = r.pts, cl = P.reduce((a, p) => a + p[0], 0) / P.length, co = P.reduce((a, p) => a + p[1], 0) / P.length;
-        const rad = P.reduce((a, p) => a + Math.hypot((p[0] - cl) * 110540, (p[1] - co) * 87000), 0) / P.length - (r.w || 7) / 2 - .5; if(!(rad > 1.5) || rad > 80) return;
+        const rad = P.reduce((a, p) => a + Math.hypot((p[0] - cl) * 110540, (p[1] - co) * 87000), 0) / P.length - (r.w || 7) * RK / 2 - .5; if(!(rad > 1.5) || rad > 80) return;
         const ring = []; for(let i = 0; i <= 32; i++){ const a = i / 32 * 2 * Math.PI; ring.push([co + Math.sin(a) * rad / 87000, cl + Math.cos(a) * rad / 110540]); } F.push({type:"Feature", geometry:{type:"Polygon", coordinates:[ring]}}); });
       const src = map.getSource("isl"); if(src) src.setData({type:"FeatureCollection", features:F}); }catch(e){}
     /* v778: separadores de faixas onde o OpenStreetMap diz quantas vias tem a rua */
     try{ const LF = [], off = (P, d) => { const o = []; for(let i = 0; i < P.length; i++){ const a = P[Math.max(0, i - 1)], c = P[Math.min(P.length - 1, i + 1)], k = Math.cos(P[i][0] * Math.PI / 180); let dx = (c[1] - a[1]) * k, dy = c[0] - a[0]; const nn = Math.hypot(dx, dy) || 1; dx /= nn; dy /= nn; o.push([P[i][1] + dy * d / 111320 / k, P[i][0] - dx * d / 110540]); } return o; };
-      roads.forEach(r => { const n = r.lanes || 0; if(n < 2 || r.round) return; const lw = (r.w || n * 3.3) / n;
-        for(let j = 1; j < n; j++){ const d = j * lw - (r.w || n * 3.3) / 2; if(!r.oneway && Math.abs(d) < .4) continue; LF.push({type:"Feature", geometry:{type:"LineString", coordinates:off(r.pts, d)}}); } });
+      roads.forEach(r => { const n = r.lanes || 0; if(n < 2 || r.round) return; const RWd = (r.w || n * 3.3) * RK, lw = RWd / n;
+        for(let j = 1; j < n; j++){ const d = j * lw - RWd / 2; if(!r.oneway && Math.abs(d) < .4) continue; LF.push({type:"Feature", geometry:{type:"LineString", coordinates:off(r.pts, d)}}); } });
       const ls = map.getSource("lanes"); if(ls) ls.setData({type:"FeatureCollection", features:LF}); }catch(e){}
     /* v780: linhas de paragem brancas antes dos semáforos e dos STOP (uma em cada sentido, na metade direita da rua) */
-    try{ const SL = []; (D.sig || []).filter(x => near([x.lat, x.lon], 600)).forEach(x => { const o = brg([x.lat, x.lon]), q = mx(x.lat, x.lon), hw = o.w / 2;
+    try{ const SL = []; (D.sig || []).filter(x => near([x.lat, x.lon], 600)).forEach(x => { const o = brg([x.lat, x.lon]), q = mx(x.lat, x.lon), hw = o.w * RK / 2;
         /* v783: se o semáforo está no percurso, uma só linha, no sentido em que vais, antes do semáforo */
         let pr = null; try{ pr = nv.r ? nvProject(x.lat, x.lon) : null; }catch(e){}
         if(pr && pr.d < 12 && nv.r.cum){ const C = nv.r.cum, P = nv.r.pts, sA = Math.max(0, pr.s - 4.5); let i = 0; while(i < C.length - 2 && C[i + 1] < sA) i++; const t = (sA - C[i]) / ((C[i + 1] - C[i]) || 1);
@@ -265,7 +267,7 @@
       const real = (D.lamps || []).filter(p => near(p, 420)).slice(0, 300); real.forEach(p => { const q = mx(p[0], p[1]), o = brg(p); LP.push({x:q.x, z:q.z, a:Math.atan2(o.nx - q.x, o.nz - q.z)}); });   /* v787: braço virado para a estrada */
       const cq = mx(carLL.lat, carLL.lng); if(real.length < 8) roads.filter(r => (r.w || 0) >= 6 && !r.round).forEach(r => { let acc = 16, side = 1;
         for(let i = 1; i < r.pts.length && LP.length < 260; i++){ const a = mx(r.pts[i - 1][0], r.pts[i - 1][1]), c = mx(r.pts[i][0], r.pts[i][1]), L = Math.hypot(c.x - a.x, c.z - a.z); if(!L) continue; const ux = (c.x - a.x) / L, uz = (c.z - a.z) / L;
-          while(acc < L){ const x = a.x + ux * acc, z = a.z + uz * acc, f = (r.w || 7) * .6 + 1; const lx = x - uz * f * side, lz = z + ux * f * side;
+          while(acc < L){ const x = a.x + ux * acc, z = a.z + uz * acc, f = (r.w || 7) * RK / 2 + 1; const lx = x - uz * f * side, lz = z + ux * f * side;
             if(Math.hypot(lx - cq.x, lz - cq.z) < 420) LP.push({x:lx, z:lz, a:Math.atan2(uz * side, -ux * side)}); acc += 32; side = -side; }
           acc -= L; } });
       nLamp = LP.length;
@@ -343,7 +345,7 @@
         const mc = ML.MercatorCoordinate.fromLngLat([carLL.lng, carLL.lat], 0), s = mc.meterInMercatorCoordinateUnits(), hr = carHd * Math.PI / 180;
         mc.x += s * LANE * Math.cos(hr); mc.y += s * LANE * Math.sin(hr);   /* na faixa da direita, como o percurso */
         const M = new T.Matrix4().fromArray(args.defaultProjectionData ? args.defaultProjectionData.mainMatrix : args);
-        const K = 1.3, L = new T.Matrix4().makeTranslation(mc.x, mc.y, mc.z).multiply(new T.Matrix4().makeScale(s * K, s * K, s * K))
+        const K = 1.1, L = new T.Matrix4().makeTranslation(mc.x, mc.y, mc.z).multiply(new T.Matrix4().makeScale(s * K, s * K, s * K))
           .multiply(new T.Matrix4().makeRotationZ(carHd * Math.PI / 180)).multiply(new T.Matrix4().makeScale(1, -1, 1)).multiply(new T.Matrix4().makeRotationX(Math.PI / 2));
         car.rend.resetState();
         if(props.g && PO){ const po = ML.MercatorCoordinate.fromLngLat([PO.lon, PO.lat], 0), ps = po.meterInMercatorCoordinateUnits();
