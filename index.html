@@ -3690,7 +3690,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v773";
+const APP_VERSION = "v774";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -27868,8 +27868,9 @@ body.fsdOn .navmapbox .leaflet-control-zoom{display:none}
     }catch(e){ PF.key = ""; PF.tf = Date.now(); }finally{ PF.busy = false; } };
   window.__fsdPrefetch = prefetch;
   const far = (a, b) => { const dl = (a.lat - b.lat) * 111000, dn = (a.lon - b.lon) * 111000 * Math.cos(a.lat * Math.PI / 180); return Math.hypot(dl, dn); };
-  setInterval(() => { try{ if((cfg.nvMapSrc || "osm") !== "fsd" || (cfg.fsdEngine !== "three" && !window.__fsdGLFail) || typeof nv === "undefined" || !nv.r || !nvCarMk) return; const p = nvCarMk.getLatLng(); if(!p) return; prefetch();
-    const c = {lat:p.lat, lon:p.lng}; if(!D.at || far(c, D.at) > 280 || (D.fail && !D.roads.length && Date.now() - (D.tf || 0) > 20000)) load(c.lat, c.lon); }catch(e){} }, 3000);
+  setInterval(() => { try{ if((cfg.nvMapSrc || "osm") !== "fsd" || typeof nv === "undefined" || !nv.r || !nvCarMk) return; const p = nvCarMk.getLatLng(); if(!p) return; const gl = cfg.fsdEngine !== "three" && !window.__fsdGLFail; if(!gl) prefetch();
+    /* v774: com o mapa vetorial só se usam daqui os semáforos, sinais, passadeiras, árvores e rotundas — recarrega menos vezes */
+    const c = {lat:p.lat, lon:p.lng}; if(!D.at || far(c, D.at) > (gl ? 450 : 280) || (D.fail && !D.roads.length && Date.now() - (D.tf || 0) > 20000)) load(c.lat, c.lon); }catch(e){} }, 3000);
 
   const line = (g, pts) => { g.beginPath(); let st = false; for(const q of pts){ if(!q){ st = false; continue; } st ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1]); st = true; } };
   const ribbon = (L, half, proj, up) => { const le = [], ri = [];

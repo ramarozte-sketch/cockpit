@@ -23,17 +23,19 @@
     bg:["#eceeec", "#0b1017"], land:["#e6e8e4", "#121820"], green:["#c9ddbb", "#13221a"], water:["#a7c8de", "#0b1d2b"],
     road:["#bfc5cc", "#5d6573"], kerb:["#f7f8f9", "#2a3039"], walk:["#eeebe4", "#3a404a"], line:["#f6c445", "#c9a23a"], dash:["#ffffff", "#c9d3df"],
     bld:["#f1efea", "#3d4550"], rail:["#9aa1a8", "#3a414b"],
-    route:["#2f8cff", "#3ea0ff"], routeGlow:["#2f8cff", "#2f8cff"]
+    route:["#2f8cff", "#3ea0ff"], routeGlow:["#2f8cff", "#2f8cff"], roof:["#7d848c", "#262b33"]
   };
   const pick = (k, th) => C[k][th === "night" ? 1 : 0];
   const W = m => ["interpolate", ["exponential", 2], ["zoom"], 12, m * .53 / 16, 20, m * .53 * 16];   /* largura em metros → píxeis, a esta latitude */
   const RW = {motorway:15, trunk:13, primary:11, secondary:9.5, tertiary:8.5, minor:6.5, service:4.5, track:3, raceway:8, busway:6};
   const roadW = ["match", ["get", "class"], ...Object.entries(RW).flat(), 5];
+  const BH = ["max", 6.6, ["min", 60, ["coalesce", ["get", "render_height"], 6.6]]];
   const styleFor = th => ({
     version:8, name:"cockpit-fsd",
     sources:{
       omt:{type:"vector", url:"https://tiles.openfreemap.org/planet"},
-      route:{type:"geojson", data:{type:"FeatureCollection", features:[]}}
+      route:{type:"geojson", data:{type:"FeatureCollection", features:[]}},
+      isl:{type:"geojson", data:{type:"FeatureCollection", features:[]}}
     },
     sky:th === "night" ? {"sky-color":"#05080d", "horizon-color":"#1a2534", "fog-color":"#0b1017", "fog-ground-blend":.6, "horizon-fog-blend":.6, "sky-horizon-blend":.6, "atmosphere-blend":0}
                        : {"sky-color":"#86b3dc", "horizon-color":"#e7eef4", "fog-color":"#dfe4e8", "fog-ground-blend":.6, "horizon-fog-blend":.5, "sky-horizon-blend":.7, "atmosphere-blend":0},
@@ -41,26 +43,51 @@
     layers:[
       {id:"bg", type:"background", paint:{"background-color":pick("bg", th)}},
       {id:"landuse", type:"fill", source:"omt", "source-layer":"landuse", paint:{"fill-color":pick("land", th)}},
-      {id:"green", type:"fill", source:"omt", "source-layer":"landcover", filter:["in", ["get", "class"], ["literal", ["grass", "wood", "farmland", "scrub"]]], paint:{"fill-color":pick("green", th)}},
-      {id:"park", type:"fill", source:"omt", "source-layer":"park", paint:{"fill-color":pick("green", th)}},
+      {id:"green", type:"fill", source:"omt", "source-layer":"landcover", filter:["in", ["get", "class"], ["literal", ["grass", "wood", "farmland", "scrub"]]], paint:{"fill-pattern":"grass"}},
+      {id:"park", type:"fill", source:"omt", "source-layer":"park", paint:{"fill-pattern":"grass"}},
+      {id:"lugrass", type:"fill", source:"omt", "source-layer":"landuse", filter:["in", ["get", "class"], ["literal", ["grass", "cemetery", "pitch", "playground", "garden"]]], paint:{"fill-pattern":"grass"}},
       {id:"water", type:"fill", source:"omt", "source-layer":"water", paint:{"fill-color":pick("water", th)}},
-      {id:"walk", type:"line", source:"omt", "source-layer":"transportation", filter:["==", ["get", "class"], "path"], layout:{"line-cap":"round", "line-join":"round"}, paint:{"line-color":pick("walk", th), "line-width":W(2.2)}},
+      {id:"walk", type:"line", source:"omt", "source-layer":"transportation", filter:["==", ["get", "class"], "path"], layout:{"line-cap":"round", "line-join":"round"}, paint:{"line-pattern":"calc", "line-width":W(2.2)}},
+      {id:"islG", type:"fill", source:"isl", paint:{"fill-pattern":"grass"}},
       {id:"rail", type:"line", source:"omt", "source-layer":"transportation", filter:["in", ["get", "class"], ["literal", ["rail", "transit"]]], paint:{"line-color":pick("rail", th), "line-width":W(1.6)}},
       {id:"kerb", type:"line", source:"omt", "source-layer":"transportation", filter:["in", ["get", "class"], ["literal", Object.keys(RW)]], layout:{"line-cap":"round", "line-join":"round"},
         paint:{"line-color":pick("kerb", th), "line-width":["interpolate", ["exponential", 2], ["zoom"], 12, ["*", roadW, .53 / 16 * 1.25], 20, ["*", roadW, .53 * 16 * 1.12]]}},
       {id:"road", type:"line", source:"omt", "source-layer":"transportation", filter:["in", ["get", "class"], ["literal", Object.keys(RW)]], layout:{"line-cap":"round", "line-join":"round"},
-        paint:{"line-color":pick("road", th), "line-width":["interpolate", ["exponential", 2], ["zoom"], 12, ["*", roadW, .53 / 16], 20, ["*", roadW, .53 * 16]]}},
+        paint:{"line-pattern":"asph", "line-width":["interpolate", ["exponential", 2], ["zoom"], 12, ["*", roadW, .53 / 16], 20, ["*", roadW, .53 * 16]]}},
       {id:"center", type:"line", source:"omt", "source-layer":"transportation", minzoom:15, filter:["all", ["in", ["get", "class"], ["literal", ["motorway", "trunk", "primary", "secondary", "tertiary"]]], ["!=", ["get", "oneway"], 1]],
         paint:{"line-color":pick("line", th), "line-width":W(.22), "line-dasharray":[1, 0]}},
       {id:"dash", type:"line", source:"omt", "source-layer":"transportation", minzoom:15, filter:["in", ["get", "class"], ["literal", ["minor", "tertiary", "secondary"]]],
         paint:{"line-color":pick("dash", th), "line-width":W(.16), "line-opacity":.8, "line-dasharray":[8, 10]}},
+      {id:"islK", type:"line", source:"isl", paint:{"line-color":pick("kerb", th), "line-width":W(.8)}},
       {id:"routeGlow", type:"line", source:"route", layout:{"line-cap":"round", "line-join":"round"}, paint:{"line-color":pick("routeGlow", th), "line-width":W(4.8), "line-blur":W(2.4), "line-opacity":.45, "line-offset":W(1.75)}},
       {id:"route", type:"line", source:"route", layout:{"line-cap":"round", "line-join":"round"}, paint:{"line-color":pick("route", th), "line-width":W(2.6), "line-opacity":.92, "line-offset":W(1.75)}},
       /* v764: edifícios como moradias modernas de 2 pisos (rés-do-chão + 1.º andar) */
+      /* v774: altura real quando o OpenStreetMap a tem (mínimo 2 pisos), fachadas com janelas (3 cores), cobertura à parte */
       {id:"bld", type:"fill-extrusion", source:"omt", "source-layer":"building", minzoom:14,
-        paint:{"fill-extrusion-color":pick("bld", th), "fill-extrusion-height":6.6, "fill-extrusion-base":0, "fill-extrusion-opacity":.96, "fill-extrusion-vertical-gradient":true}}
+        paint:{"fill-extrusion-pattern":["match", ["%", ["to-number", ["id"], 0], 3], 0, "fac0", 1, "fac1", "fac2"], "fill-extrusion-height":BH, "fill-extrusion-base":0, "fill-extrusion-opacity":1, "fill-extrusion-vertical-gradient":true}},
+      {id:"roof", type:"fill-extrusion", source:"omt", "source-layer":"building", minzoom:14,
+        paint:{"fill-extrusion-color":pick("roof", th), "fill-extrusion-height":["+", BH, .35], "fill-extrusion-base":["-", BH, .02], "fill-extrusion-opacity":1, "fill-extrusion-vertical-gradient":false}}
     ]
   });
+
+  /* ---------- texturas leves (desenhadas aqui, sem descarregar nada) ---------- */
+  const cnv = (w, h, f) => { const c = document.createElement("canvas"); c.width = w; c.height = h; const g = c.getContext("2d"); f(g, w, h); return g.getImageData(0, 0, w, h); };
+  const rnd = (a => () => (a = (a * 16807) % 2147483647) / 2147483647)(7);
+  const IMG = t => { const n = t === "night";
+    return {
+      asph:cnv(64, 64, (g, w, h) => { g.fillStyle = n ? "#59616e" : "#b8bec6"; g.fillRect(0, 0, w, h);
+        for(let i = 0; i < 900; i++){ const v = rnd(); g.fillStyle = v > .5 ? (n ? "rgba(255,255,255,.07)" : "rgba(255,255,255,.22)") : "rgba(0,0,0,.08)"; g.fillRect(rnd() * w, rnd() * h, 1 + rnd() * 1.5, 1 + rnd() * 1.5); } }),
+      calc:cnv(32, 32, (g, w, h) => { g.fillStyle = n ? "#3e444d" : "#d9d5cc"; g.fillRect(0, 0, w, h); for(let y = 0; y < h; y += 6) for(let x = (y / 6 % 2) * 3; x < w; x += 6){ const c = (n ? 70 : 228) + rnd() * 18; g.fillStyle = `rgb(${c},${c - 2},${c - 6})`; g.fillRect(x + .6, y + .6, 4.8, 4.8); } }),
+      grass:cnv(64, 64, (g, w, h) => { g.fillStyle = n ? "#16271c" : "#b9d6a4"; g.fillRect(0, 0, w, h);
+        for(let i = 0; i < 700; i++){ g.fillStyle = rnd() > .5 ? (n ? "rgba(90,140,90,.18)" : "rgba(70,130,60,.18)") : (n ? "rgba(0,0,0,.18)" : "rgba(255,255,230,.2)"); g.fillRect(rnd() * w, rnd() * h, 1, 2 + rnd() * 2); } }),
+      ...Object.fromEntries([["#f2f0eb", "#4a5260"], ["#ece3d2", "#4f4b45"], ["#dfe2e5", "#434a55"]].map((cl, i) => ["fac" + i, cnv(256, 256, (g, w, h) => { g.scale(4, 4);
+        g.fillStyle = cl[n ? 1 : 0]; g.fillRect(0, 0, 64, 64); g.fillStyle = "rgba(0,0,0,.18)"; g.fillRect(0, 30, 64, 2);
+        for(const y of [8, 40]) for(const x of [6, 36]){ g.fillStyle = n ? "#1c232d" : "#2f3a46"; g.fillRect(x - 1, y - 1, 24, 18);
+          g.fillStyle = n ? (rnd() < .45 ? `hsl(${38 + rnd() * 10},90%,${58 + rnd() * 12}%)` : "#26303c") : "#6f8aa3"; g.fillRect(x, y, 22, 16);
+          if(!n){ g.fillStyle = "rgba(255,255,255,.35)"; g.fillRect(x, y, 22, 5); } } })]))
+    }; };
+  const PR = k => 1;
+  const putImgs = (t, upd) => { const I = IMG(t); Object.entries(I).forEach(([k, v]) => { try{ if(map.hasImage(k)) map.updateImage(k, v); else map.addImage(k, v, {pixelRatio:PR(k)}); }catch(e){} }); };
 
   /* ---------- mapa ---------- */
   let map = null, th = themeName(), ready = false, t0 = performance.now();
@@ -70,8 +97,9 @@
       dragRotate:false, keyboard:false, touchPitch:false, maxTileCacheSize:200, refreshExpiredTiles:false});
   }catch(e){ fail(e && e.message || e); return; }
   let errs = 0;
+  map.on("styleimagemissing", e => { try{ if(!map.hasImage(e.id)){ const I = IMG(th); if(I[e.id]) map.addImage(e.id, I[e.id], {pixelRatio:PR(e.id)}); } }catch(x){} });
   map.on("error", e => { errs++; if(errs <= 3) log("vista 3D (mapa vetorial): erro", {erro:String(e && e.error && e.error.message || e).slice(0, 160)}); });
-  map.on("load", () => { ready = true; log("vista 3D: mapa vetorial (MapLibre) pronto", {ms:Math.round(performance.now() - t0)}); addCar(); setRoute(true); });
+  map.on("load", () => { ready = true; log("vista 3D: mapa vetorial (MapLibre) pronto", {ms:Math.round(performance.now() - t0)}); putImgs(th); addCar(); setRoute(true); });
   let tilesOk = false, actT = 0;
   map.on("data", e => { if(e.sourceId === "omt" && e.tile) tilesOk = true; });
   /* se ao fim de 20 s com a vista aberta não chegou nenhum mosaico do mapa, volta à vista 3D antiga (Overpass / box) */
@@ -81,7 +109,7 @@
 
   const setTheme = () => { const n = themeName(); if(n === th || !ready) return; th = n;
     try{ const s = styleFor(th); s.layers.forEach(L => { Object.entries(L.paint || {}).forEach(([k, v]) => { if(/color/.test(k)) map.setPaintProperty(L.id, k, v); }); });
-      map.setSky(s.sky); map.setLight(s.light); carKey = ""; }catch(e){} };
+      map.setSky(s.sky); map.setLight(s.light); putImgs(th, 1); carKey = ""; propKey = ""; }catch(e){} };
 
   /* ---------- percurso ---------- */
   let routeR = null;
@@ -113,6 +141,41 @@
     add("meshopt_decoder.js", () => add("gltfloader.js", () => { try{ const ld = new window.GLTFLoader(); ld.setMeshoptDecoder(window.MeshoptDecoder);
       ld.load("models/juniper.glb", g => { const sc = g.scene, drop = []; sc.traverse(o => { if(/^(wheel_sport|performance_spoiler|cabin|seat|steering)$/.test(o.name)) drop.push(o); }); drop.forEach(o => o.parent && o.parent.remove(o));
         car.glb = sc; car.st = 2; carKey = ""; log("vista 3D: Model Y 3D carregado"); map && map.triggerRepaint(); }, undefined, () => { car.st = 3; carKey = ""; log("vista 3D: Model Y 3D falhou"); }); }catch(e){ car.st = 3; carKey = ""; } })); };
+  /* ---------- objetos 3D à volta: árvores, semáforos, sinais STOP, passadeiras e ilhas das rotundas (dados OpenStreetMap via box/Overpass) ---------- */
+  let propKey = "", PO = null; const props = {scene:null, g:null};
+  const mx = (la, lo) => ({x:(lo - PO.lon) * 111320 * Math.cos(PO.lat * Math.PI / 180), z:-(la - PO.lat) * 110540});
+  const buildProps = () => { const D = window.__fsdData; if(!props.scene || !D || !carLL) return;
+    if(!PO || Math.hypot((carLL.lng - PO.lon) * 87000, (carLL.lat - PO.lat) * 110540) > 1500) PO = {lat:carLL.lat, lon:carLL.lng};
+    const key = D.t + ":" + PO.lat + th; if(key === propKey) return; propKey = key;
+    if(props.g){ props.scene.remove(props.g); props.g.traverse(o => { if(o.geometry) o.geometry.dispose(); }); } const G = props.g = new T.Group(); props.scene.add(G);
+    try{ props.hl.intensity = th === "night" ? .35 : .75; props.dl.intensity = th === "night" ? .3 : .9; }catch(e){}
+    const night = th === "night", M4 = new T.Matrix4(), Q = new T.Quaternion(), V = new T.Vector3(), S = new T.Vector3(), up = new T.Vector3(0, 1, 0);
+    const inst = (geo, mat, list, f) => { if(!list.length) return; const m = new T.InstancedMesh(geo, mat, list.length); list.forEach((x, i) => { f(x, i); m.setMatrixAt(i, M4); }); m.instanceMatrix.needsUpdate = true; G.add(m); };
+    const near = (p, r) => Math.abs(p[0] - carLL.lat) * 110540 < r && Math.abs(p[1] - carLL.lng) * 87000 < r;
+    /* árvores */
+    const TR = (D.trees || []).filter(p => near(p, 700)).slice(0, 900);
+    inst(new T.CylinderGeometry(.14, .2, 2.4, 6).translate(0, 1.2, 0), new T.MeshStandardMaterial({color:night ? 0x3a2f26 : 0x6b5440, roughness:.9}), TR, (p, i) => { const q = mx(p[0], p[1]), k = .8 + ((i * 37) % 10) / 20; M4.compose(V.set(q.x, 0, q.z), Q.identity(), S.set(k, k, k)); });
+    inst(new T.IcosahedronGeometry(1.9, 1).translate(0, 3.6, 0), new T.MeshStandardMaterial({color:night ? 0x173020 : 0x2f6b2c, roughness:.85, flatShading:true}), TR, (p, i) => { const q = mx(p[0], p[1]), k = .8 + ((i * 37) % 10) / 20; M4.compose(V.set(q.x, 0, q.z), Q.setFromAxisAngle(up, i), S.set(k, k * 1.1, k)); });
+    /* semáforos e STOP */
+    const SG = (D.sig || []).filter(x => near([x.lat, x.lon], 700) && x.k === "traffic_signals"), ST = (D.sig || []).filter(x => near([x.lat, x.lon], 700) && x.k === "stop");
+    const pole = new T.CylinderGeometry(.07, .09, 3.4, 8).translate(0, 1.7, 0), poleM = new T.MeshStandardMaterial({color:0x3b4048, metalness:.4, roughness:.5});
+    inst(pole, poleM, SG.concat(ST), x => { const q = mx(x.lat, x.lon); M4.compose(V.set(q.x + 4, 0, q.z), Q.identity(), S.set(1, x.k === "stop" ? .7 : 1, 1)); });
+    inst(new T.BoxGeometry(.36, 1.0, .3).translate(0, 3.5, 0), new T.MeshStandardMaterial({color:0x15181c, roughness:.6}), SG, x => { const q = mx(x.lat, x.lon); M4.compose(V.set(q.x + 4, 0, q.z), Q.identity(), S.set(1, 1, 1)); });
+    [[0xff3030, 3.82], [0xffb020, 3.5], [0x30e070, 3.18]].forEach(([c, y]) => inst(new T.SphereGeometry(.11, 10, 8).translate(0, y, .16), new T.MeshStandardMaterial({color:c, emissive:c, emissiveIntensity:night ? 1.6 : .7}), SG, x => { const q = mx(x.lat, x.lon); M4.compose(V.set(q.x + 4, 0, q.z), Q.identity(), S.set(1, 1, 1)); }));
+    inst(new T.CylinderGeometry(.42, .42, .05, 8).rotateX(Math.PI / 2).rotateZ(Math.PI / 8).translate(0, 2.55, .1), new T.MeshStandardMaterial({color:0xc8102e, emissive:0x400000, roughness:.5}), ST, x => { const q = mx(x.lat, x.lon); M4.compose(V.set(q.x + 4, 0, q.z), Q.identity(), S.set(1, 1, 1)); });
+    /* passadeiras: riscas brancas alinhadas com a rua mais próxima */
+    const roads = (D.roads || []).filter(r => r.pts.some(p => near(p, 800)));
+    const brg = p => { let best = 1e9, b = 0, w = 7; roads.forEach(r => { for(let i = 1; i < r.pts.length; i++){ const a = mx(r.pts[i - 1][0], r.pts[i - 1][1]), c = mx(r.pts[i][0], r.pts[i][1]), q = mx(p[0], p[1]);
+        const dx = c.x - a.x, dz = c.z - a.z, L = dx * dx + dz * dz || 1, t = Math.max(0, Math.min(1, ((q.x - a.x) * dx + (q.z - a.z) * dz) / L)), d = Math.hypot(a.x + dx * t - q.x, a.z + dz * t - q.z);
+        if(d < best){ best = d; b = Math.atan2(dx, dz); w = r.w || 7; } } }); return {b, w}; };
+    const ZB = []; (D.cross || []).filter(p => near(p, 600)).slice(0, 120).forEach(p => { const q = mx(p[0], p[1]), o = brg(p); for(let k = -3; k <= 3; k++) ZB.push({x:q.x + Math.cos(o.b) * k * .9, z:q.z - Math.sin(o.b) * k * .9, b:o.b, w:o.w}); });
+    inst(new T.PlaneGeometry(.5, 1).rotateX(-Math.PI / 2).translate(0, .06, 0), new T.MeshBasicMaterial({color:night ? 0xc8d0da : 0xffffff, transparent:true, opacity:.92, depthWrite:false}), ZB, x => { M4.compose(V.set(x.x, 0, x.z), Q.setFromAxisAngle(up, x.b), S.set(1, 1, Math.max(3, x.w * .8))); });
+    /* rotundas: ilha verde com lancil no meio (mapa) */
+    try{ const F = []; roads.filter(r => r.round && r.pts.length > 5).forEach(r => { const P = r.pts, cl = P.reduce((a, p) => a + p[0], 0) / P.length, co = P.reduce((a, p) => a + p[1], 0) / P.length;
+        const rad = P.reduce((a, p) => a + Math.hypot((p[0] - cl) * 110540, (p[1] - co) * 87000), 0) / P.length - (r.w || 7) / 2 - .5; if(!(rad > 1.5) || rad > 80) return;
+        const ring = []; for(let i = 0; i <= 32; i++){ const a = i / 32 * 2 * Math.PI; ring.push([co + Math.sin(a) * rad / 87000, cl + Math.cos(a) * rad / 110540]); } F.push({type:"Feature", geometry:{type:"Polygon", coordinates:[ring]}}); });
+      const src = map.getSource("isl"); if(src) src.setData({type:"FeatureCollection", features:F}); }catch(e){}
+    try{ log("vista 3D: objetos", {arvores:TR.length, semaforos:SG.length, stop:ST.length, passadeiras:ZB.length / 7}); }catch(e){} };
   const addCar = () => { if(!T || map.getLayer("car")) return;
     map.addLayer({id:"car", type:"custom", renderingMode:"3d",
       onAdd(m, gl){ car.cam = new T.Camera(); car.scene = new T.Scene();
@@ -123,14 +186,19 @@
             for(let i = 0; i < sg.attributes.position.count; i++){ const y = sg.attributes.position.getY(i) / 50, c = new T.Color().lerpColors(new T.Color(0x3a3f46), new T.Color(0xf4f7fb), (y + 1) / 2); col.push(c.r, c.g, c.b); }
             sg.setAttribute("color", new T.Float32BufferAttribute(col, 3)); es.add(new T.Mesh(sg, new T.MeshBasicMaterial({vertexColors:true, side:T.BackSide})));
             const pm = new T.PMREMGenerator(car.rend); car.env = pm.fromScene(es, .04).texture; pm.dispose(); car.rend.resetState(); } }catch(e){}
+        props.scene = new T.Scene(); props.hl = new T.HemisphereLight(0xffffff, 0x50565f, .75); props.scene.add(props.hl); const pd = props.dl = new T.DirectionalLight(0xffffff, .9); pd.position.set(30, 60, 40); props.scene.add(pd);
         loadGLB(); buildCar(); },
       render(gl, args){ if(!car.rend || !carLL) return; buildCar();
         const mc = ML.MercatorCoordinate.fromLngLat([carLL.lng, carLL.lat], 0), s = mc.meterInMercatorCoordinateUnits(), hr = carHd * Math.PI / 180;
         mc.x += s * 1.75 * Math.cos(hr); mc.y += s * 1.75 * Math.sin(hr);   /* na faixa da direita, como o percurso */
         const M = new T.Matrix4().fromArray(args.defaultProjectionData ? args.defaultProjectionData.mainMatrix : args);
-        const L = new T.Matrix4().makeTranslation(mc.x, mc.y, mc.z).multiply(new T.Matrix4().makeScale(s, s, s))
+        const K = 1.15, L = new T.Matrix4().makeTranslation(mc.x, mc.y, mc.z).multiply(new T.Matrix4().makeScale(s * K, s * K, s * K))
           .multiply(new T.Matrix4().makeRotationZ(carHd * Math.PI / 180)).multiply(new T.Matrix4().makeScale(1, -1, 1)).multiply(new T.Matrix4().makeRotationX(Math.PI / 2));
-        car.cam.projectionMatrix = M.multiply(L); car.rend.resetState(); car.rend.render(car.scene, car.cam); }});
+        car.rend.resetState();
+        if(props.g && PO){ const po = ML.MercatorCoordinate.fromLngLat([PO.lon, PO.lat], 0), ps = po.meterInMercatorCoordinateUnits();
+          const LP = new T.Matrix4().makeTranslation(po.x, po.y, po.z).multiply(new T.Matrix4().makeScale(ps, ps, ps)).multiply(new T.Matrix4().makeScale(1, -1, 1)).multiply(new T.Matrix4().makeRotationX(Math.PI / 2));
+          car.cam.projectionMatrix = M.clone().multiply(LP); car.rend.render(props.scene, car.cam); }
+        car.cam.projectionMatrix = M.multiply(L); car.rend.render(car.scene, car.cam); }});
   };
 
   /* ---------- alertas e radares ---------- */
@@ -164,7 +232,7 @@
     map.jumpTo({center:[ll.lng, ll.lat], bearing:carHd, zoom:cfg.fsdGlZoom || 20.3, pitch:64, padding:{top:Math.round(H * .42), bottom:0, left:0, right:0}});
     if(t % 2000 < 40){ setTheme(); setRoute(); setAlerts(); }
   };
-  setInterval(() => { try{ if(map && active()){ setTheme(); setRoute(); setAlerts(); } }catch(e){} }, 2000);
+  setInterval(() => { try{ if(map && active()){ setTheme(); setRoute(); setAlerts(); buildProps(); } }catch(e){} }, 2000);
   requestAnimationFrame(frame);
   log("vista 3D: motor MapLibre ativo", {v:ML.getVersion ? ML.getVersion() : "5"});
 })();
