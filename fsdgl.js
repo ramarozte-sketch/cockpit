@@ -124,7 +124,7 @@
   /* ---------- percurso ---------- */
   let routeR = null;
   let routeS = -1;
-  const setRoute = force => { const sNow = Math.max(0, (nv.s || 0) - 8); if(!ready || (!force && nv.r === routeR && Math.abs(sNow - routeS) < 12)) return; routeR = nv.r; routeS = sNow;
+  const setRoute = force => { const sNow = Math.max(0, (nv.s || 0) + 4); if(!ready || (!force && nv.r === routeR && Math.abs(sNow - routeS) < 12)) return; routeR = nv.r; routeS = sNow;
     const src = map.getSource("route"); if(!src) return;
     /* v776: o percurso é deslocado 1,75 m para a direita na própria geometria (o line-offset do mapa não coincidia com o carro, que ficava ao lado da linha) */
     /* v776: como no FSD, só o que falta percorrer (o troço já feito deixa de aparecer atrás do carro) */
