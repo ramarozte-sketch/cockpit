@@ -147,7 +147,9 @@
     return SG; };
   const KX = la => 111320 * Math.cos(la * Math.PI / 180), KY = 110540;
   /* faixa: nas ruas de dois sentidos, a da direita; nos sentidos únicos com 2+ faixas, a da direita; nas rotundas e sentidos únicos de 1 faixa, ao meio */
-  const laneOff = r => { const W = (r.w || 7) * RK; if(r.round) return 0; if(r.oneway) return (r.lanes || 1) >= 2 ? Math.max(1.6, Math.min(3.2, W / 4)) : 0; return Math.max(1.6, Math.min(3.2, W / 4)); };
+  /* v794: sempre na faixa mais à direita do nosso sentido (centro dessa faixa = metade da rua menos meia faixa) */
+  const laneOff = r => { const W = (r.w || 7) * RK, one = r.oneway || r.round, n = Math.max(1, one ? (r.lanes || (r.round && W >= 12 ? 2 : 1)) : Math.round((r.lanes || 2) / 2)), half = W / 2, lw = (one ? W : half) / n;
+    return Math.max(0, Math.min(half - 1.4, half - lw / 2)); };
   /* DR: janela do percurso (−60 m … +3 km), em pontos de 6 m, já colada à rua e deslocada para a faixa */
   let DR = null, drV = 0;
   const buildDR = s0 => { const G = segGrid(), P = nv.r.pts, C = nv.r.cum; if(!P || P.length < 2) return null;
