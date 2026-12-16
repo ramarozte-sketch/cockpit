@@ -3690,7 +3690,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v766";
+const APP_VERSION = "v773";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -27868,7 +27868,7 @@ body.fsdOn .navmapbox .leaflet-control-zoom{display:none}
     }catch(e){ PF.key = ""; PF.tf = Date.now(); }finally{ PF.busy = false; } };
   window.__fsdPrefetch = prefetch;
   const far = (a, b) => { const dl = (a.lat - b.lat) * 111000, dn = (a.lon - b.lon) * 111000 * Math.cos(a.lat * Math.PI / 180); return Math.hypot(dl, dn); };
-  setInterval(() => { try{ if((cfg.nvMapSrc || "osm") !== "fsd" || typeof nv === "undefined" || !nv.r || !nvCarMk) return; const p = nvCarMk.getLatLng(); if(!p) return; prefetch();
+  setInterval(() => { try{ if((cfg.nvMapSrc || "osm") !== "fsd" || (cfg.fsdEngine !== "three" && !window.__fsdGLFail) || typeof nv === "undefined" || !nv.r || !nvCarMk) return; const p = nvCarMk.getLatLng(); if(!p) return; prefetch();
     const c = {lat:p.lat, lon:p.lng}; if(!D.at || far(c, D.at) > 280 || (D.fail && !D.roads.length && Date.now() - (D.tf || 0) > 20000)) load(c.lat, c.lon); }catch(e){} }, 3000);
 
   const line = (g, pts) => { g.beginPath(); let st = false; for(const q of pts){ if(!q){ st = false; continue; } st ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1]); st = true; } };
@@ -27961,6 +27961,11 @@ body.fsdOn .navmapbox .leaflet-control-zoom{display:none}
 <style>
 /* v756: vista 3D em WebGL */
 #fsd3d{position:absolute;left:0;top:0;z-index:451;display:none;touch-action:none}
+#fsdGl{position:absolute;left:0;top:0;right:0;z-index:451;display:none;touch-action:none;height:100%}
+#fsdGl .maplibregl-ctrl-attrib{font-size:10px;opacity:.6}
+.fsdMk{display:flex;flex-direction:column;align-items:center;pointer-events:none}
+.fsdMk b{font-size:30px;line-height:1;filter:drop-shadow(0 3px 6px #000a)}
+.fsdMk i{font:800 12px system-ui;font-style:normal;background:#fff;color:#c00;border:3px solid #c00;border-radius:50%;min-width:28px;height:28px;display:flex;align-items:center;justify-content:center;margin-top:2px}
 body.fsd3d #fsd3d{display:block}
 body.fsd3d #fsdView{display:none !important}
 #fsdZoomUi{display:none;position:absolute;right:14px;top:50%;transform:translateY(-50%);z-index:960;flex-direction:column;gap:6px;padding:5px;border-radius:999px;background:rgba(12,17,26,.86);border:1px solid #ffffff1c;box-shadow:0 10px 26px #0008}
@@ -27975,8 +27980,14 @@ body:not(.nvFull) #fsdZoomUi{top:calc(50% - 33px)}
   const want = () => (cfg.nvMapSrc || "osm") === "fsd";
   const load = () => { if(asked) return; asked = true;
     const add = (src, cb) => { const sc = document.createElement("script"); sc.src = src; sc.onload = cb; sc.onerror = () => { try{ LZ.log("vista 3D: não carregou " + src, {}); }catch(e){} }; document.head.appendChild(sc); };
-    const go = () => add("fsd3d.js?v=" + APP_VERSION, () => {});
-    if(window.THREE) go(); else add("three.min.js?v=r149", go); };
+    const old = () => add("fsd3d.js?v=" + APP_VERSION, () => {});
+    window.__fsdLoadOld = () => { if(window.__fsdOldAsked) return; window.__fsdOldAsked = 1; if(window.THREE) old(); else add("three.min.js?v=r149", old); };
+    /* v773: primeiro o mapa vetorial (MapLibre GL JS) — mais fluido e sem descarregar ruas e edifícios à mão; se não der, a vista 3D antiga */
+    if(cfg.fsdEngine === "three"){ window.__fsdLoadOld(); return; }
+    const css = document.createElement("link"); css.rel = "stylesheet"; css.href = "maplibre-gl.css?v=5.24.2"; document.head.appendChild(css);
+    const gl = () => add("fsdgl.js?v=" + APP_VERSION, () => {});
+    add("maplibre-gl.js?v=5.24.2", () => { if(window.THREE) gl(); else add("three.min.js?v=r149", gl); });
+    setTimeout(() => { if(!window.maplibregl) window.__fsdLoadOld(); }, 25000); };
   setInterval(() => { if(want()) load(); }, 1500);
 })();
 </script>

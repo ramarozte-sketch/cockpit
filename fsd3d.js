@@ -12,7 +12,7 @@
   /* ---------- renderizador ---------- */
   let R;
   try{ R = new T.WebGLRenderer({antialias:true, alpha:false, powerPreference:"high-performance"}); }catch(e){ return; }
-  const cv = R.domElement; cv.id = "fsd3d"; box.appendChild(cv);
+  const cv = R.domElement; cv.id = "fsd3d"; cv.style.display = ""; box.appendChild(cv);   /* v773: o three.js punha display:block no próprio canvas — a vista 3D ficava por cima depois de mudar de mapa */
   const lowEnd = (navigator.hardwareConcurrency || 4) <= 4;
   R.setPixelRatio(Math.min(lowEnd ? 1 : 1.5, window.devicePixelRatio || 1));
   R.outputEncoding = T.sRGBEncoding; R.toneMapping = T.ACESFilmicToneMapping; R.toneMappingExposure = 1.0;
@@ -455,7 +455,7 @@
     else if(Q.ema < 26 && Q.lvl > 0 && t - Q.t > 20000){ Q.lvl--; Q.t = t; applyQ(); } };
   const frame = t => {
     requestAnimationFrame(frame);
-    const on = active(); document.body.classList.toggle("fsd3d", on); window.__fsd3dOK = on; if(!on) return;
+    const on = active(); document.body.classList.toggle("fsd3d", on); window.__fsd3dOK = on; if(cv.style.display !== (on ? "block" : "none")) cv.style.display = on ? "block" : "none"; if(!on) return;
     if(t - last < 33) return; const dt = last ? t - last : 33; last = t; qTick(Math.min(200, dt), t);
     if(t - themeTick > 5000 || !TH){ themeTick = t; applyTheme(); duskMix(); }
     if(t - stTick > 1000){ stTick = t; const D = window.__fsdData || {}, none = !(D.roads && D.roads.length) && !(D.bld && D.bld.length);
