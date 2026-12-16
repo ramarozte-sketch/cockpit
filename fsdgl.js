@@ -63,8 +63,10 @@
         paint:{"line-color":pick("dash", th), "line-width":W(.2), "line-opacity":.9}},
       {id:"lanes", type:"line", source:"lanes", minzoom:16, paint:{"line-color":pick("dash", th), "line-width":W(.18), "line-opacity":.85, "line-dasharray":[12, 18]}},
       {id:"islK", type:"line", source:"isl", paint:{"line-color":pick("kerb", th), "line-width":W(.8)}},
-      {id:"routeGlow", type:"line", source:"route", layout:{"line-cap":"round", "line-join":"round"}, paint:{"line-color":pick("routeGlow", th), "line-width":W(4.8), "line-blur":W(2.4), "line-opacity":.45}},
-      {id:"route", type:"line", source:"route", layout:{"line-cap":"round", "line-join":"round"}, paint:{"line-color":pick("route", th), "line-width":W(2.6), "line-opacity":.92}},
+      {id:"routeGlow", type:"line", source:"route", filter:["!=", ["get", "t"], 1], layout:{"line-cap":"round", "line-join":"round"}, paint:{"line-color":pick("routeGlow", th), "line-width":W(4.8), "line-blur":W(2.4), "line-opacity":.45}},
+      {id:"route", type:"line", source:"route", filter:["!=", ["get", "t"], 1], layout:{"line-cap":"round", "line-join":"round"}, paint:{"line-color":pick("route", th), "line-width":W(2.6), "line-opacity":.92}},
+      /* v783: troço do percurso dentro de um túnel — tracejado e esbatido */
+      {id:"routeTun", type:"line", source:"route", filter:["==", ["get", "t"], 1], paint:{"line-color":pick("route", th), "line-width":W(2.6), "line-opacity":.45, "line-dasharray":[1.2, 1]}},
       /* v764: edifícios como moradias modernas de 2 pisos (rés-do-chão + 1.º andar) */
       /* v774: altura real quando o OpenStreetMap a tem (mínimo 2 pisos), fachadas com janelas (3 cores), cobertura à parte */
       {id:"bld", type:"fill-extrusion", source:"omt", "source-layer":"building", minzoom:14,
@@ -133,7 +135,17 @@
     for(let i = 0; i < P.length; i++){ const a = P[Math.max(0, i - 1)], c = P[Math.min(P.length - 1, i + 1)], k = Math.cos(P[i][0] * Math.PI / 180);
       let dx = (c[1] - a[1]) * k, dy = c[0] - a[0]; const n = Math.hypot(dx, dy) || 1; dx /= n; dy /= n;
       out.push([P[i][1] + dy * LANE / 111320 / k, P[i][0] - dx * LANE / 110540]); }
-    src.setData(out.length > 1 ? {type:"Feature", geometry:{type:"LineString", coordinates:out}} : {type:"FeatureCollection", features:[]}); };
+    /* partir em troços: à superfície / em túnel (túneis vistos nos mosaicos do mapa) */
+    const tun = tunFlags(P), feats = []; let cur = [], ct = null;
+    out.forEach((q, i) => { const t = tun[i] ? 1 : 0; if(ct !== null && t !== ct){ cur.push(q); feats.push({type:"Feature", properties:{t:ct}, geometry:{type:"LineString", coordinates:cur}}); cur = []; } ct = t; cur.push(q); });
+    if(cur.length > 1) feats.push({type:"Feature", properties:{t:ct}, geometry:{type:"LineString", coordinates:cur}});
+    src.setData({type:"FeatureCollection", features:feats}); };
+  let tunG = null, tunT = 0;
+  const tunFlags = P => { if(!tunG || performance.now() - tunT > 15000){ tunT = performance.now(); tunG = new Map();
+      try{ map.querySourceFeatures("omt", {sourceLayer:"transportation", filter:["==", ["get", "brunnel"], "tunnel"]}).forEach(f => { const g = f.geometry, Ls = g.type === "LineString" ? [g.coordinates] : g.type === "MultiLineString" ? g.coordinates : [];
+        Ls.forEach(L => { for(let i = 1; i < L.length; i++){ const a = L[i - 1], c = L[i], n = Math.max(1, Math.ceil(Math.hypot((c[0] - a[0]) * 87000, (c[1] - a[1]) * 110540) / 4));
+          for(let k = 0; k <= n; k++){ const lo = a[0] + (c[0] - a[0]) * k / n, la = a[1] + (c[1] - a[1]) * k / n, key = Math.floor(la / .0002) + "," + Math.floor(lo / .0002); if(!tunG.has(key)) tunG.set(key, []); tunG.get(key).push([la, lo]); } } }); }); }catch(e){} }
+    return P.map(p => { const L = tunG.get(Math.floor(p[0] / .0002) + "," + Math.floor(p[1] / .0002)); if(!L) return false; return L.some(q => Math.abs(q[0] - p[0]) * 110540 < 6 && Math.abs(q[1] - p[1]) * 87000 < 6); }); };
 
   /* ---------- carro (three.js numa camada própria do mapa) ---------- */
   const LANE = 1.75;
@@ -180,7 +192,18 @@
         const dx = c.x - a.x, dz = c.z - a.z, L = dx * dx + dz * dz || 1, t = Math.max(0, Math.min(1, ((q.x - a.x) * dx + (q.z - a.z) * dz) / L)), d = Math.hypot(a.x + dx * t - q.x, a.z + dz * t - q.z);
         if(d < best){ best = d; b = Math.atan2(dx, dz); w = r.w || 7; } } }); return {b, w, d:best}; };
     /* árvores */
-    const TR = (D.trees || []).filter(p => near(p, 500)).slice(0, 500).filter(p => { const o = brg(p); return o.d > o.w / 2 + .8; });   /* v775: nenhuma árvore em cima da estrada */
+    let TR = (D.trees || []).filter(p => near(p, 500)).slice(0, 500).filter(p => { const o = brg(p); return o.d > o.w / 2 + .8; });
+    /* v783: onde o OpenStreetMap tem poucas árvores, põe árvores nos parques e jardins e ao longo das avenidas largas (nunca na estrada nem dentro de casas) */
+    let nFake = 0; if(TR.length < 40){ try{ const BG = new Map(), BC = .0003; (D.bld || []).forEach(bb => { if(!bb.pts || !near(bb.pts[0], 600)) return; const k = Math.floor(bb.pts[0][0] / BC) + "," + Math.floor(bb.pts[0][1] / BC); if(!BG.has(k)) BG.set(k, []); BG.get(k).push(bb.pts.map(p => [p[1], p[0]])); });
+        const inB = (la, lo) => { for(let a = -1; a <= 1; a++) for(let b2 = -1; b2 <= 1; b2++){ const L = BG.get((Math.floor(la / BC) + a) + "," + (Math.floor(lo / BC) + b2)); if(L) for(const R of L) if(inRing(lo, la, R)) return true; } return false; };
+        const ok = (la, lo) => { if(inB(la, lo)) return false; const o = brg([la, lo]); return o.d > o.w / 2 + 1.5; };
+        const add = [], rr = (seed => () => (seed = (seed * 16807) % 2147483647) / 2147483647)(Math.floor(Math.abs(PO.lat * 1e5)) + 3);
+        (D.green || []).forEach(G0 => { if(add.length > 260 || !G0.length || !near(G0[0], 600)) return; const R = G0.map(p => [p[1], p[0]]); let a0 = 1e9, a1 = -1e9, o0 = 1e9, o1 = -1e9; G0.forEach(p => { a0 = Math.min(a0, p[0]); a1 = Math.max(a1, p[0]); o0 = Math.min(o0, p[1]); o1 = Math.max(o1, p[1]); });
+          const st = 13 / 110540, so = 13 / 87000; for(let la = a0 + st / 2; la < a1 && add.length < 260; la += st) for(let lo = o0 + so / 2; lo < o1 && add.length < 260; lo += so){ const jl = la + (rr() - .5) * st * .6, jo = lo + (rr() - .5) * so * .6; if(inRing(jo, jl, R) && ok(jl, jo)) add.push([jl, jo]); } });
+        roads.filter(r => (r.w || 0) >= 9 && !r.round).forEach(r => { for(let i = 1; i < r.pts.length && add.length < 420; i++){ const a = r.pts[i - 1], c = r.pts[i], L = Math.hypot((c[0] - a[0]) * 110540, (c[1] - a[1]) * 87000); if(L < 1) continue;
+            const ux = (c[1] - a[1]) * 87000 / L, uy = (c[0] - a[0]) * 110540 / L, f = r.w / 2 + 2.3;
+            for(let d = 8; d < L; d += 17) for(const sd of [1, -1]){ const la = a[0] + (c[0] - a[0]) * d / L - ux * f * sd / 110540, lo = a[1] + (c[1] - a[1]) * d / L + uy * f * sd / 87000; if(near([la, lo], 450) && ok(la, lo)) add.push([la, lo]); } } });
+        nFake = add.length; TR = TR.concat(add); }catch(e){} }   /* v775: nenhuma árvore em cima da estrada */
     inst(new T.CylinderGeometry(.14, .2, 2.4, 6).translate(0, 1.2, 0), new T.MeshStandardMaterial({color:night ? 0x3a2f26 : 0x6b5440, roughness:.9}), TR, (p, i) => { const q = mx(p[0], p[1]), k = .8 + ((i * 37) % 10) / 20; M4.compose(V.set(q.x, 0, q.z), Q.identity(), S.set(k, k, k)); });
     inst(new T.IcosahedronGeometry(1.9, 1).translate(0, 3.6, 0), new T.MeshStandardMaterial({color:night ? 0x173020 : 0x2f6b2c, roughness:.85, flatShading:true}), TR, (p, i) => { const q = mx(p[0], p[1]), k = .8 + ((i * 37) % 10) / 20; M4.compose(V.set(q.x, 0, q.z), Q.setFromAxisAngle(up, i), S.set(k, k * 1.1, k)); });
     /* semáforos e STOP */
@@ -204,14 +227,23 @@
         for(let j = 1; j < n; j++){ const d = j * lw - (r.w || n * 3.3) / 2; if(!r.oneway && Math.abs(d) < .4) continue; LF.push({type:"Feature", geometry:{type:"LineString", coordinates:off(r.pts, d)}}); } });
       const ls = map.getSource("lanes"); if(ls) ls.setData({type:"FeatureCollection", features:LF}); }catch(e){}
     /* v780: linhas de paragem brancas antes dos semáforos e dos STOP (uma em cada sentido, na metade direita da rua) */
-    try{ const SL = []; (D.sig || []).filter(x => near([x.lat, x.lon], 600)).forEach(x => { const o = brg([x.lat, x.lon]), q = mx(x.lat, x.lon), fx = Math.sin(o.b), fz = Math.cos(o.b), px = Math.cos(o.b), pz = -Math.sin(o.b), hw = o.w / 2;
+    try{ const SL = []; (D.sig || []).filter(x => near([x.lat, x.lon], 600)).forEach(x => { const o = brg([x.lat, x.lon]), q = mx(x.lat, x.lon), hw = o.w / 2;
+        /* v783: se o semáforo está no percurso, uma só linha, no sentido em que vais, antes do semáforo */
+        let pr = null; try{ pr = nv.r ? nvProject(x.lat, x.lon) : null; }catch(e){}
+        if(pr && pr.d < 12 && nv.r.cum){ const C = nv.r.cum, P = nv.r.pts, sA = Math.max(0, pr.s - 4.5); let i = 0; while(i < C.length - 2 && C[i + 1] < sA) i++; const t = (sA - C[i]) / ((C[i + 1] - C[i]) || 1);
+          const a0 = mx(P[i][0], P[i][1]), b0 = mx(P[i + 1][0], P[i + 1][1]), dx = b0.x - a0.x, dz = b0.z - a0.z, n = Math.hypot(dx, dz) || 1, ux = dx / n, uz = dz / n, bx = a0.x + dx * t, bz = a0.z + dz * t;
+          SL.push({x:bx - uz * hw / 2, z:bz + ux * hw / 2, b:Math.atan2(ux, uz), w:hw}); return; }
+        const fx = Math.sin(o.b), fz = Math.cos(o.b), px = Math.cos(o.b), pz = -Math.sin(o.b);
         [[-1, 1], [1, -1]].forEach(([along, side]) => SL.push({x:q.x + fx * along * 4.5 + px * side * hw / 2, z:q.z + fz * along * 4.5 + pz * side * hw / 2, b:o.b, w:hw})); });
       inst(new T.PlaneGeometry(1, .45).rotateX(-Math.PI / 2).translate(0, .065, 0), new T.MeshBasicMaterial({color:night ? 0xc8d0da : 0xffffff, transparent:true, opacity:.92, depthWrite:false}), SL, x => { M4.compose(V.set(x.x, 0, x.z), Q.setFromAxisAngle(up, x.b), S.set(Math.max(1.5, x.w - .3), 1, 1)); }); }catch(e){}
     /* v780: candeeiros de rua a cada ~32 m nas ruas largas; de noite acesos, com uma mancha de luz no chão */
-    let nLamp = 0; try{ const LP = []; roads.filter(r => (r.w || 0) >= 6 && !r.round).forEach(r => { let acc = 16, side = 1;
+    let nLamp = 0; try{ const LP = [];
+      /* v783: candeeiros reais do OpenStreetMap onde estão registados; só onde não há é que se põem a intervalos regulares */
+      const real = (D.lamps || []).filter(p => near(p, 420)).slice(0, 300); real.forEach(p => { const q = mx(p[0], p[1]), o = brg(p); LP.push({x:q.x, z:q.z, b:o.b, s:1}); });
+      const cq = mx(carLL.lat, carLL.lng); if(real.length < 8) roads.filter(r => (r.w || 0) >= 6 && !r.round).forEach(r => { let acc = 16, side = 1;
         for(let i = 1; i < r.pts.length && LP.length < 260; i++){ const a = mx(r.pts[i - 1][0], r.pts[i - 1][1]), c = mx(r.pts[i][0], r.pts[i][1]), L = Math.hypot(c.x - a.x, c.z - a.z); if(!L) continue; const ux = (c.x - a.x) / L, uz = (c.z - a.z) / L;
           while(acc < L){ const x = a.x + ux * acc, z = a.z + uz * acc, f = (r.w || 7) / 2 + .9; const lx = x - uz * f * side, lz = z + ux * f * side;
-            if(Math.abs(lx - (carLL ? 0 : 0)) < 1e9 && Math.hypot(lx - mx(carLL.lat, carLL.lng).x, lz - mx(carLL.lat, carLL.lng).z) < 420) LP.push({x:lx, z:lz, b:Math.atan2(ux, uz), s:side}); acc += 32; side = -side; }
+            if(Math.hypot(lx - cq.x, lz - cq.z) < 420) LP.push({x:lx, z:lz, b:Math.atan2(ux, uz), s:side}); acc += 32; side = -side; }
           acc -= L; } });
       nLamp = LP.length;
       inst(new T.CylinderGeometry(.06, .09, 7, 6).translate(0, 3.5, 0), new T.MeshStandardMaterial({color:0x4a5058, metalness:.4, roughness:.5}), LP, x => { M4.compose(V.set(x.x, 0, x.z), Q.identity(), S.set(1, 1, 1)); });
@@ -219,7 +251,13 @@
       if(night){ if(!props.pool){ const c = document.createElement("canvas"); c.width = c.height = 64; const g = c.getContext("2d"), gr = g.createRadialGradient(32, 32, 2, 32, 32, 32); gr.addColorStop(0, "rgba(255,226,170,.38)"); gr.addColorStop(1, "rgba(255,226,170,0)"); g.fillStyle = gr; g.fillRect(0, 0, 64, 64); props.pool = new T.CanvasTexture(c); }
         inst(new T.PlaneGeometry(11, 11).rotateX(-Math.PI / 2).translate(0, .08, 0), new T.MeshBasicMaterial({map:props.pool, transparent:true, depthWrite:false, blending:T.AdditiveBlending}), LP, x => { M4.compose(V.set(x.x - Math.cos(x.b) * x.s * 1.2, 0, x.z + Math.sin(x.b) * x.s * 1.2), Q.identity(), S.set(1, 1, 1)); }); } }catch(e){}
     /* v780: telhados de telha (de quatro águas) nas moradias até 2 pisos — o mapa vetorial só faz coberturas planas */
-    let nRoof = 0; try{ const bGrid0 = bGridOf(D), pos = []; const minR = P => { let best = null; for(let i = 0; i < P.length; i++){ const a = P[i], c = P[(i + 1) % P.length], th0 = Math.atan2(c.z - a.z, c.x - a.x), cs = Math.cos(th0), sn = Math.sin(th0);
+    let nRoof = 0; try{ const bGrid0 = bGridOf(D), pos = [];
+      /* v783: o telhado só vai para cima de um edifício que o mapa vetorial desenha, e à altura das paredes dele (nem a flutuar nem enterrado) */
+      const TB = new Map(), TC = .0003; let nTB = 0;
+      try{ map.querySourceFeatures("omt", {sourceLayer:"building"}).forEach(f => { if(f.id != null && bIds.has(f.id)) return; const g = f.geometry; const R = g.type === "Polygon" ? g.coordinates[0] : g.type === "MultiPolygon" ? g.coordinates[0][0] : null; if(!R || R.length < 4) return;
+        let cx = 0, cy = 0; R.forEach(p => { cx += p[0]; cy += p[1]; }); cx /= R.length; cy /= R.length; const k = Math.floor(cy / TC) + "," + Math.floor(cx / TC); if(!TB.has(k)) TB.set(k, []); TB.get(k).push({R, rh:+(f.properties || {}).render_height || 0}); nTB++; }); }catch(e){}
+      props.roofWait = !nTB;
+      const tileOf = (la, lo) => { for(let a = -1; a <= 1; a++) for(let b2 = -1; b2 <= 1; b2++){ const L = TB.get((Math.floor(la / TC) + a) + "," + (Math.floor(lo / TC) + b2)); if(L) for(const t of L) if(inRing(lo, la, t.R)) return t; } return null; }; const minR = P => { let best = null; for(let i = 0; i < P.length; i++){ const a = P[i], c = P[(i + 1) % P.length], th0 = Math.atan2(c.z - a.z, c.x - a.x), cs = Math.cos(th0), sn = Math.sin(th0);
           let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9; P.forEach(p => { const u = p.x * cs + p.z * sn, v = -p.x * sn + p.z * cs; x0 = Math.min(x0, u); x1 = Math.max(x1, u); y0 = Math.min(y0, v); y1 = Math.max(y1, v); });
           const A = (x1 - x0) * (y1 - y0); if(!best || A < best.A) best = {A, cs, sn, x0, x1, y0, y1}; } return best; };
       const area = P => { let a = 0; for(let i = 0; i < P.length; i++){ const p = P[i], q = P[(i + 1) % P.length]; a += p.x * q.z - q.x * p.z; } return Math.abs(a / 2); };
@@ -228,7 +266,9 @@
         const P = b.pts.slice(0, -1).map(p => mx(p[0], p[1])), A = area(P); if(A < 40 || A > 320) return; const R = minR(P); if(!R || A / R.A < .78) return;
         if(bGrid0){ const R2 = b.pts; let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9; R2.forEach(p => { x0 = Math.min(x0, p[1]); x1 = Math.max(x1, p[1]); y0 = Math.min(y0, p[0]); y1 = Math.max(y1, p[0]); }); const CS = bGrid0.CS; let hit = false;
           for(let a1 = Math.floor(y0 / CS); a1 <= Math.floor(y1 / CS) && !hit; a1++) for(let b1 = Math.floor(x0 / CS); b1 <= Math.floor(x1 / CS) && !hit; b1++){ const L = bGrid0.get(a1 + "," + b1); if(L) for(const q of L) if(inRing(q[0], q[1], R2.map(p => [p[1], p[0]]))){ hit = true; break; } } if(hit) return; }
-        const base = (b.lv || 0) >= 2 ? b.lv * 3.66 + .35 : 6.95, hgt = Math.min(2.6, Math.min(R.x1 - R.x0, R.y1 - R.y0) * .38);
+        let cla = 0, clo = 0; b.pts.forEach(p => { cla += p[0]; clo += p[1]; }); cla /= b.pts.length; clo /= b.pts.length; const tb = tileOf(cla, clo); if(!tb) return;
+        const wallH = Math.max(6.6, Math.min(60, tb.rh || 6.6)); if(wallH > 7.6) return;
+        const base = wallH + .33, hgt = Math.min(2.6, Math.min(R.x1 - R.x0, R.y1 - R.y0) * .38);
         const W2 = (x, y) => [x * R.cs - y * R.sn, y * R.cs + x * R.sn];   /* do retângulo rodado para x/z */
         const lx = R.x1 - R.x0, ly = R.y1 - R.y0, long = lx >= ly, k = Math.min(lx, ly) / 2, cxr = (R.x0 + R.x1) / 2, cyr = (R.y0 + R.y1) / 2;
         const c4 = [[R.x0, R.y0], [R.x1, R.y0], [R.x1, R.y1], [R.x0, R.y1]].map(([u, v]) => W2(u, v));
@@ -240,22 +280,23 @@
         nRoof++; });
       if(pos.length){ const g = new T.BufferGeometry(); g.setAttribute("position", new T.Float32BufferAttribute(pos, 3)); g.computeVertexNormals();
         G.add(new T.Mesh(g, new T.MeshStandardMaterial({color:night ? 0x4a2219 : 0x8f3f2a, roughness:.9, side:T.DoubleSide, flatShading:true}))); } }catch(e){}
-    try{ log("vista 3D: objetos", {telhados:nRoof, candeeiros:nLamp, arvores:TR.length, semaforos:SG.length, stop:ST.length, passadeiras:ZB.length / 7}); }catch(e){} };
+    try{ log("vista 3D: objetos", {telhados:nRoof, candeeiros:nLamp, arvores:TR.length, arvoresPostas:nFake, semaforos:SG.length, stop:ST.length, passadeiras:ZB.length / 7}); }catch(e){} };
   /* v780: setas brancas pintadas no chão 25 m e 60 m antes de cada manobra, na faixa do percurso */
-  let arrKey = "";
+  let arrKey = ""; window.__fsdProps = props;
   const buildArrows = () => { if(!props.scene || !PO || !nv.r || !nv.r.steps) return; const key = nv.r.total + ":" + PO.lat + ":" + th; if(key === arrKey) return; arrKey = key;
     if(props.arr){ props.scene.remove(props.arr); props.arr.traverse(o => { if(o.geometry) o.geometry.dispose(); }); } const G = props.arr = new T.Group(); props.scene.add(G);
-    const turnOf = st => { const a = st.arrow || "", m = st.maneuver && st.maneuver.modifier || ""; if(/↰|←|left/.test(a + m) && !/slight/.test(m)) return -2; if(/↱|→|right/.test(a + m) && !/slight/.test(m)) return 2; if(/↖|slight left/.test(a + m)) return -1; if(/↗|slight right/.test(a + m)) return 1; if(/↶|uturn/.test(a + m)) return 9; return 0; };
+    const turnOf = st => { const a = st.arrow || "", m = st.maneuver && st.maneuver.modifier || ""; if(/↰|←|left/.test(a + m) && !/slight/.test(m)) return -2; if(/↱|→|right/.test(a + m) && !/slight/.test(m)) return 2; if(/↖|slight left/.test(a + m)) return -1; if(/↗|slight right/.test(a + m)) return 1; if(/↶|uturn/.test(a + m)) return 9; if(st.maneuver && /roundabout|rotary/.test(st.maneuver.type || "")) return 1; return 0; };   /* v783: rotunda: entrar pela direita */
     const shape = k => { const s = new T.Shape();
+      if(k === 9){ /* v783: inversão de marcha — U com a ponta a voltar para trás */ s.moveTo(.55, 1.6); s.lineTo(.9, 1.6); s.lineTo(.9, -.3); s.absarc(0, -.3, .9, 0, Math.PI, true); s.lineTo(-.9, .4); s.lineTo(-1.3, .4); s.lineTo(-.72, 1.3); s.lineTo(-.14, .4); s.lineTo(-.55, .4); s.lineTo(-.55, -.3); s.absarc(0, -.3, .55, Math.PI, 0, false); s.closePath(); return s; }
       if(!k){ s.moveTo(-.18, 1.6); s.lineTo(.18, 1.6); s.lineTo(.18, -.6); s.lineTo(.55, -.6); s.lineTo(0, -1.6); s.lineTo(-.55, -.6); s.lineTo(-.18, -.6); s.closePath(); return s; }
       const g = Math.sign(k); s.moveTo(-.18 * g, 1.6); s.lineTo(.18 * g, 1.6); s.lineTo(.18 * g, -.2); s.lineTo(.6 * g, -.2); s.lineTo(.6 * g, -.55); s.lineTo(1.1 * g, 0); s.lineTo(.6 * g, -.55 - .55); s.lineTo(.6 * g, -.95); s.lineTo(-.18 * g, -.95); s.closePath(); return s; };
     const mat = new T.MeshBasicMaterial({color:th === "night" ? 0xd8e0ea : 0xffffff, transparent:true, opacity:.9, depthWrite:false, side:T.DoubleSide});
     const c = nv.r.cum, P = nv.r.pts;
-    nv.r.steps.forEach(st => { if(!st.maneuver || /depart|arrive/.test(st.maneuver.type)) return; const k = turnOf(st); if(k === 9) return;
+    nv.r.steps.forEach(st => { if(!st.maneuver || /depart|arrive/.test(st.maneuver.type)) return; const k = turnOf(st);
       [25, 60].forEach(back => { const sAt = st.at - back; if(sAt < 5) return; let i = 0; while(i < c.length - 2 && c[i + 1] < sAt) i++; const t = c[i + 1] > c[i] ? (sAt - c[i]) / (c[i + 1] - c[i]) : 0;
         const la = P[i][0] + (P[i + 1][0] - P[i][0]) * t, lo = P[i][1] + (P[i + 1][1] - P[i][1]) * t; if(Math.abs(la - PO.lat) * 110540 > 1500 || Math.abs(lo - PO.lon) * 87000 > 1500) return;
         const a0 = mx(P[i][0], P[i][1]), b0 = mx(P[i + 1][0], P[i + 1][1]), q = mx(la, lo), dx = b0.x - a0.x, dz = b0.z - a0.z, n = Math.hypot(dx, dz) || 1, ux = dx / n, uz = dz / n;
-        const g = new T.ShapeGeometry(shape(k)); g.rotateX(-Math.PI / 2); g.scale(1.4, 1, 1.4);
+        const g = new T.ShapeGeometry(shape(k)); g.rotateX(-Math.PI / 2); g.scale(2, 1, -3);   /* ponta para a frente, dobra para o lado certo */
         const m = new T.Mesh(g, mat); m.position.set(q.x - uz * LANE, .07, q.z + ux * LANE); m.rotation.y = Math.atan2(-ux, -uz); G.add(m); }); }); };
   const addCar = () => { if(!T || map.getLayer("car")) return;
     map.addLayer({id:"car", type:"custom", renderingMode:"3d",
@@ -284,7 +325,7 @@
 
   /* ---------- v775: nenhum edifício em cima de uma estrada — se a linha do meio de uma rua (OpenStreetMap) passa por dentro dele, não é desenhado ---------- */
   let bKey = "", bGrid = null, bDone = new Set(), bHid = 0, bTm = 0; const bIds = new Set();
-  const bGridOf = D => { const G = new Map(), CS = .0006; (D.roads || []).forEach(r => { for(let i = 1; i < r.pts.length; i++){ const a = r.pts[i - 1], c = r.pts[i], n = Math.max(1, Math.ceil(Math.hypot((c[0] - a[0]) * 110540, (c[1] - a[1]) * 87000) / 3));
+  const bGridOf = D => { const G = new Map(), CS = .0006; (D.roads || []).filter(r => (r.w || 6) > 4.6).forEach(r => {   /* v783: sem ruas de serviço (entradas de garagens, pátios) */ for(let i = 1; i < r.pts.length; i++){ const a = r.pts[i - 1], c = r.pts[i], n = Math.max(1, Math.ceil(Math.hypot((c[0] - a[0]) * 110540, (c[1] - a[1]) * 87000) / 3));
       for(let k = 0; k <= n; k++){ const la = a[0] + (c[0] - a[0]) * k / n, lo = a[1] + (c[1] - a[1]) * k / n, key = Math.floor(la / CS) + "," + Math.floor(lo / CS); if(!G.has(key)) G.set(key, []); G.get(key).push([lo, la]); } } }); G.CS = CS; return G; };
   const inRing = (x, y, R) => { let c = false; for(let i = 0, j = R.length - 1; i < R.length; j = i++){ const a = R[i], b = R[j]; if(((a[1] > y) !== (b[1] > y)) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } return c; };
   const checkBld = () => { const D = window.__fsdData; if(!ready || !D || !D.roads || !D.roads.length) return;
@@ -292,12 +333,12 @@
     let F = []; try{ F = map.querySourceFeatures("omt", {sourceLayer:"building"}); }catch(e){ return; }
     const CS = bGrid.CS; let ch = 0;
     for(const f of F){ if(f.id == null || bDone.has(f.id)) continue; bDone.add(f.id); const g = f.geometry; const polys = g.type === "Polygon" ? [g.coordinates] : g.type === "MultiPolygon" ? g.coordinates : [];
-      let hit = false; for(const P of polys){ const R = P[0]; if(!R || R.length < 4) continue; let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9; R.forEach(p => { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]); });
-        for(let a = Math.floor(y0 / CS); a <= Math.floor(y1 / CS) && !hit; a++) for(let b = Math.floor(x0 / CS); b <= Math.floor(x1 / CS) && !hit; b++){ const L = bGrid.get(a + "," + b); if(L) for(const q of L) if(q[0] > x0 && q[0] < x1 && q[1] > y0 && q[1] < y1 && inRing(q[0], q[1], R)){ hit = true; break; } } if(hit) break; }
+      let hit = false, nin = 0; for(const P of polys){ const R = P[0]; if(!R || R.length < 4) continue; let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9; R.forEach(p => { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]); });
+        for(let a = Math.floor(y0 / CS); a <= Math.floor(y1 / CS) && !hit; a++) for(let b = Math.floor(x0 / CS); b <= Math.floor(x1 / CS) && !hit; b++){ const L = bGrid.get(a + "," + b); if(L) for(const q of L) if(q[0] > x0 && q[0] < x1 && q[1] > y0 && q[1] < y1 && inRing(q[0], q[1], R) && ++nin >= 3){ hit = true; break; } } if(hit) break; }   /* v783: só se a rua passa mesmo por dentro (≥ 6 m), não arcadas nem esquinas */
       if(hit && !bIds.has(f.id)){ bIds.add(f.id); bHid++; ch = 1; } }
     if(ch){ const flt = ["!", ["in", ["id"], ["literal", [...bIds]]]]; try{ map.setFilter("bld", flt); map.setFilter("roof", flt); }catch(e){} }
     if(bHid && !checkBld.logged){ checkBld.logged = 1; log("vista 3D: edifícios em cima da estrada escondidos", {n:bHid}); } };
-  const checkSoon = () => { clearTimeout(bTm); bTm = setTimeout(() => { try{ checkBld(); }catch(e){} }, 700); };
+  const checkSoon = () => { clearTimeout(bTm); bTm = setTimeout(() => { try{ checkBld(); }catch(e){} if(props.roofWait){ props.roofWait = false; propKey = ""; } }, 700); };
 
   /* ---------- alertas e radares ---------- */
   const marks = new Map(); let alertSig = "";

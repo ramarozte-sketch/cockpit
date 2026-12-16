@@ -14,7 +14,7 @@ Usa só a biblioteca padrão do Python. Configuração em /etc/cockpit-yt.conf:
 import base64, collections, hashlib, json, math, os, random, re, socket, ssl, struct, sys, threading, time
 import urllib.error, urllib.parse, urllib.request
 
-VERSION = "1.31"
+VERSION = "1.32"
 CONF = os.environ.get("COCKPIT_YT_CONF", "/etc/cockpit-yt.conf")
 ALPH = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 MAXH = 480
@@ -1430,9 +1430,9 @@ def _osm_cell(la, lo):
 def _osm_query(L, r, tmo):
     # L: "lat,lon" ou "lat,lon,lat,lon,..." (corredor); r: raios em metros
     return ('[out:json][timeout:%d];(way["highway"~"^(%s)$"](around:%d,%s);way["building"](around:%d,%s);node["highway"~"^(traffic_signals|stop)$"](around:%d,%s);'
-            'node["natural"="tree"](around:%d,%s);node["highway"="crossing"](around:%d,%s);way["leisure"~"^(park|garden|pitch)$"](around:%d,%s);'
+            'node["natural"="tree"](around:%d,%s);node["highway"="crossing"](around:%d,%s);node["highway"="street_lamp"](around:%d,%s);way["leisure"~"^(park|garden|pitch)$"](around:%d,%s);'
             'way["landuse"~"^(grass|forest|meadow|recreation_ground)$"](around:%d,%s););out geom tags;'
-            % (tmo, OSM_HWY, r[0], L, r[1], L, r[2], L, r[3], L, r[4], L, r[5], L, r[5], L))
+            % (tmo, OSM_HWY, r[0], L, r[1], L, r[2], L, r[3], L, r[4], L, int(r[4] * .8), L, r[5], L, r[5], L))
 
 def _osm_fetch(q, tmo):
     errs = []
@@ -1447,13 +1447,14 @@ def _osm_fetch(q, tmo):
 
 def _osm_parse(j):
     R = lambda v: round(v, 6)
-    roads, bld, sig, trees, green, cross = [], [], [], [], [], []
+    roads, bld, sig, trees, green, cross, lamps = [], [], [], [], [], [], []
     for e in j.get("elements", []):
         t = e.get("tags") or {}
         if e.get("type") == "node":
             p = [R(e["lat"]), R(e["lon"])]
             if t.get("natural") == "tree": trees.append(p)
             elif t.get("highway") == "crossing": cross.append(p)
+            elif t.get("highway") == "street_lamp": lamps.append(p)
             else: sig.append({"lat": p[0], "lon": p[1], "k": t.get("highway", "")})
             continue
         g = e.get("geometry") or []
@@ -1474,14 +1475,14 @@ def _osm_parse(j):
             if ln > 0: w = max(w, ln * 3.3 + (0 if t.get("oneway") == "yes" else .5))
             roads.append({"pts": pts, "w": w, "main": bool(re.search("motorway|trunk|primary", hw)), "oneway": t.get("oneway") == "yes" or t.get("junction") == "roundabout",
                           "lanes": ln, "round": t.get("junction") == "roundabout"})
-    return {"roads": roads, "bld": bld, "sig": sig, "trees": trees, "green": green, "cross": cross}
+    return {"roads": roads, "bld": bld, "sig": sig, "trees": trees, "green": green, "cross": cross, "lamps": lamps}
 
 def _osm_split(A, key):
     la, lo = [float(x) for x in key.split(",")]; kl = math.cos(la * math.pi / 180)
     near = lambda p, m: abs(p[0] - la) * 111000 < m and abs(p[1] - lo) * 111000 * kl < m
     return {"roads": [x for x in A["roads"] if any(near(p, 800) for p in x["pts"])], "bld": [x for x in A["bld"] if near(x["pts"][0], 420)],
             "sig": [x for x in A["sig"] if near([x["lat"], x["lon"]], 650)], "trees": [p for p in A["trees"] if near(p, 320)],
-            "green": [x for x in A["green"] if any(near(p, 480) for p in x)], "cross": [p for p in A["cross"] if near(p, 500)]}
+            "green": [x for x in A["green"] if any(near(p, 480) for p in x)], "cross": [p for p in A["cross"] if near(p, 500)], "lamps": [p for p in A.get("lamps", []) if near(p, 400)]}
 
 def _osm_put(key, d, pre):
     with OSM3D_LOCK:
