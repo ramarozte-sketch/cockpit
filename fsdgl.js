@@ -20,10 +20,10 @@
     const a = Math.cos((doy + 10) / 365 * 2 * Math.PI); return h >= 7.0 + .9 * a && h < 18.6 - 2.4 * a; };
   const themeName = () => { const t = cfg.fsdTheme || "auto"; return t === "auto" ? (sunIsUp() ? "day" : "night") : t; };
   const C = {
-    bg:["#eceeec", "#0b1017"], land:["#e6e8e4", "#121820"], green:["#c9ddbb", "#13221a"], water:["#a7c8de", "#0b1d2b"],
-    road:["#bfc5cc", "#5d6573"], kerb:["#f7f8f9", "#2a3039"], walk:["#eeebe4", "#3a404a"], line:["#f6c445", "#c9a23a"], dash:["#ffffff", "#c9d3df"],
+    bg:["#eceeec", "#07090d"], land:["#e6e8e4", "#0d1117"], green:["#c9ddbb", "#0f1a13"], water:["#a7c8de", "#081622"],
+    road:["#bfc5cc", "#3b424c"], kerb:["#f7f8f9", "#6b7480"], walk:["#eeebe4", "#262b32"], line:["#f6c445", "#c9a23a"], dash:["#ffffff", "#c9d3df"],
     bld:["#f1efea", "#3d4550"], rail:["#9aa1a8", "#3a414b"],
-    route:["#2f8cff", "#3ea0ff"], routeGlow:["#2f8cff", "#2f8cff"], roof:["#7d848c", "#262b33"], roof2:["#9a9f9f", "#2e3238"], roof3:["#6c7075", "#22262c"]
+    route:["#2f8cff", "#3ea0ff"], routeGlow:["#2f8cff", "#2f8cff"], roof:["#7d848c", "#1d2128"], roof2:["#9a9f9f", "#23272e"], roof3:["#6c7075", "#191c22"]
   };
   const pick = (k, th) => C[k][th === "night" ? 1 : 0];
   const W = m => ["interpolate", ["exponential", 2], ["zoom"], 12, m * .53 / 16, 20, m * .53 * 16];   /* largura em metros → píxeis, a esta latitude */
@@ -82,26 +82,26 @@
   const rnd = (a => () => (a = (a * 16807) % 2147483647) / 2147483647)(7);
   const IMG = t => { const n = t === "night";
     return {
-      asph:cnv(64, 64, (g, w, h) => { g.fillStyle = n ? "#59616e" : "#b8bec6"; g.fillRect(0, 0, w, h);
+      asph:cnv(64, 64, (g, w, h) => { g.fillStyle = n ? "#3b424c" : "#b8bec6"; g.fillRect(0, 0, w, h);
         for(let i = 0; i < 900; i++){ const v = rnd(); g.fillStyle = v > .5 ? (n ? "rgba(255,255,255,.07)" : "rgba(255,255,255,.22)") : "rgba(0,0,0,.08)"; g.fillRect(rnd() * w, rnd() * h, 1 + rnd() * 1.5, 1 + rnd() * 1.5); } }),
-      calc:cnv(32, 32, (g, w, h) => { g.fillStyle = n ? "#3e444d" : "#d9d5cc"; g.fillRect(0, 0, w, h); for(let y = 0; y < h; y += 6) for(let x = (y / 6 % 2) * 3; x < w; x += 6){ const c = (n ? 70 : 228) + rnd() * 18; g.fillStyle = `rgb(${c},${c - 2},${c - 6})`; g.fillRect(x + .6, y + .6, 4.8, 4.8); } }),
-      grass:cnv(64, 64, (g, w, h) => { g.fillStyle = n ? "#16271c" : "#b9d6a4"; g.fillRect(0, 0, w, h);
-        for(let i = 0; i < 700; i++){ g.fillStyle = rnd() > .5 ? (n ? "rgba(90,140,90,.18)" : "rgba(70,130,60,.18)") : (n ? "rgba(0,0,0,.18)" : "rgba(255,255,230,.2)"); g.fillRect(rnd() * w, rnd() * h, 1, 2 + rnd() * 2); } }),
+      calc:cnv(32, 32, (g, w, h) => { g.fillStyle = n ? "#262b32" : "#d9d5cc"; g.fillRect(0, 0, w, h); for(let y = 0; y < h; y += 6) for(let x = (y / 6 % 2) * 3; x < w; x += 6){ const c = (n ? 70 : 228) + rnd() * 18; g.fillStyle = `rgb(${c},${c - 2},${c - 6})`; g.fillRect(x + .6, y + .6, 4.8, 4.8); } }),
+      grass:cnv(64, 64, (g, w, h) => { g.fillStyle = n ? "#0e1912" : "#b9d6a4"; g.fillRect(0, 0, w, h);
+        for(let i = 0; i < 700; i++){ g.fillStyle = rnd() > .5 ? (n ? "rgba(70,110,75,.12)" : "rgba(70,130,60,.18)") : (n ? "rgba(0,0,0,.2)" : "rgba(255,255,230,.2)"); g.fillRect(rnd() * w, rnd() * h, 1, 2 + rnd() * 2); } }),
       /* v778: fachadas mais simples — uma janela por piso em cada vão de ~6 m, rodapé e cornija; menos janelas, mais parede */
-      ...Object.fromEntries([["#f2f0eb", "#4a5260"], ["#ece3d2", "#4f4b45"], ["#dfe2e5", "#434a55"]].map((cl, i) => ["fac" + i, cnv(256, 256, (g, w, h) => { g.scale(4, 4);
+      ...Object.fromEntries([["#f2f0eb", "#2f353e"], ["#ece3d2", "#38342f"], ["#dfe2e5", "#2b3139"]].map((cl, i) => ["fac" + i, cnv(256, 256, (g, w, h) => { g.scale(4, 4);
         g.fillStyle = cl[n ? 1 : 0]; g.fillRect(0, 0, 64, 64);
         g.fillStyle = "rgba(0,0,0,.05)"; for(let y = 0; y < 64; y += 4) g.fillRect(0, y, 64, .5);
         g.fillStyle = "rgba(0,0,0,.16)"; g.fillRect(0, 31, 64, 1.5); g.fillRect(0, 0, 64, 2); g.fillStyle = "rgba(0,0,0,.22)"; g.fillRect(0, 60, 64, 4);
         const win = (x, y, ww, hh, lit) => { g.fillStyle = n ? "#161c24" : "#36414d"; g.fillRect(x - 1, y - 1, ww + 2, hh + 2);
-          g.fillStyle = n ? (lit ? `hsl(${38 + rnd() * 10},85%,${56 + rnd() * 12}%)` : "#222b36") : "#7f97ad"; g.fillRect(x, y, ww, hh);
+          g.fillStyle = n ? (lit ? `hsl(${36 + rnd() * 10},70%,${46 + rnd() * 12}%)` : "#161c25") : "#7f97ad"; g.fillRect(x, y, ww, hh);
           if(!n){ g.fillStyle = "rgba(255,255,255,.3)"; g.fillRect(x, y, ww, hh * .3); } };
-        win(20, 10, 22, 14, rnd() < .35); win(i === 1 ? 10 : 22, 40, i === 1 ? 14 : 20, i === 1 ? 20 : 13, rnd() < .35);
+        win(20, 10, 22, 14, rnd() < .25); win(i === 1 ? 10 : 22, 40, i === 1 ? 14 : 20, i === 1 ? 20 : 13, rnd() < .25);
         if(i === 1){ g.fillStyle = n ? "#2b2420" : "#6b5038"; g.fillRect(40, 42, 10, 18); } })])),
       /* v787: prédios (mais de 3 pisos) — janelas largas por piso, varandas com guarda; e um prédio moderno de vidro */
-      ...Object.fromEntries([["#e9e6df", "#454c57"], ["#d8d2c6", "#4a4641"]].map((cl, i) => ["apt" + i, cnv(256, 256, (g, w, h) => { g.scale(4, 4);
+      ...Object.fromEntries([["#e9e6df", "#2e343d"], ["#d8d2c6", "#36322d"]].map((cl, i) => ["apt" + i, cnv(256, 256, (g, w, h) => { g.scale(4, 4);
         g.fillStyle = cl[n ? 1 : 0]; g.fillRect(0, 0, 64, 64);
         for(const y0 of [0, 32]){ g.fillStyle = "rgba(0,0,0,.14)"; g.fillRect(0, y0 + 30, 64, 2);
-          for(const x of [4, 36]){ g.fillStyle = n ? "#161c24" : "#36414d"; g.fillRect(x - 1, y0 + 7, 26, 19); g.fillStyle = n ? (rnd() < .4 ? `hsl(${38 + rnd() * 10},85%,${56 + rnd() * 12}%)` : "#222b36") : "#7f97ad"; g.fillRect(x, y0 + 8, 24, 17);
+          for(const x of [4, 36]){ g.fillStyle = n ? "#161c24" : "#36414d"; g.fillRect(x - 1, y0 + 7, 26, 19); g.fillStyle = n ? (rnd() < .25 ? `hsl(${36 + rnd() * 10},70%,${46 + rnd() * 12}%)` : "#161c25") : "#7f97ad"; g.fillRect(x, y0 + 8, 24, 17);
             if(!n){ g.fillStyle = "rgba(255,255,255,.28)"; g.fillRect(x, y0 + 8, 24, 5); } }
           if(i === 0){ g.fillStyle = n ? "#2b3038" : "#b9b6ae"; g.fillRect(2, y0 + 24, 30, 6); g.fillStyle = n ? "#3b414b" : "#8d8a83"; for(let x = 3; x < 32; x += 2.5) g.fillRect(x, y0 + 24, .6, 6); } } })])),
         mod0:cnv(256, 256, (g, w, h) => { g.scale(4, 4); g.fillStyle = n ? "#1b2230" : "#5d7285"; g.fillRect(0, 0, 64, 64);
@@ -184,6 +184,12 @@
     /* sombra suave por baixo do carro (assenta-o na estrada) */
     try{ if(!car.shTex){ const c = document.createElement("canvas"); c.width = 64; c.height = 128; const g = c.getContext("2d"), gr = g.createRadialGradient(32, 64, 4, 32, 64, 60); gr.addColorStop(0, "rgba(0,0,0,.55)"); gr.addColorStop(1, "rgba(0,0,0,0)"); g.fillStyle = gr; g.fillRect(0, 0, 64, 128); car.shTex = new T.CanvasTexture(c); }
       const sh = new T.Mesh(new T.PlaneGeometry(2.9, 5.9), new T.MeshBasicMaterial({map:car.shTex, transparent:true, depthWrite:false, opacity:th === "night" ? .8 : .65})); sh.rotation.x = -Math.PI / 2; sh.position.y = .03; car.obj.add(sh); }catch(e){}
+    /* v789: de noite, a luz dos faróis no chão à frente do carro */
+    try{ if(th === "night"){ if(!car.hlTex){ const c = document.createElement("canvas"); c.width = 64; c.height = 128; const g = c.getContext("2d");
+          for(let y = 0; y < 128; y++){ const f = y / 128, half = 6 + f * 26, a = .55 * (1 - f) * (1 - f); const gr = g.createLinearGradient(32 - half, 0, 32 + half, 0); gr.addColorStop(0, "rgba(255,244,214,0)"); gr.addColorStop(.5, `rgba(255,244,214,${a})`); gr.addColorStop(1, "rgba(255,244,214,0)"); g.fillStyle = gr; g.fillRect(0, 127 - y, 64, 1); }
+          car.hlTex = new T.CanvasTexture(c); }
+        const hl = new T.Mesh(new T.PlaneGeometry(7, 16), new T.MeshBasicMaterial({map:car.hlTex, transparent:true, depthWrite:false, blending:T.AdditiveBlending}));
+        hl.rotation.x = -Math.PI / 2; hl.position.set(0, .05, -2.3 - 8); car.obj.add(hl); } }catch(e){}
     car.scene.add(car.obj); };
   const loadGLB = () => { if(car.st || (cfg.carShape || "tesla") !== "tesla") return; car.st = 1;
     const add = (src, cb) => { if(src === "gltfloader.js" && window.GLTFLoader) return cb(); if(src === "meshopt_decoder.js" && window.MeshoptDecoder) return cb(); const sc = document.createElement("script"); sc.src = src + "?v=r149"; sc.onload = cb; sc.onerror = () => { car.st = 3; carKey = ""; }; document.head.appendChild(sc); };
@@ -265,8 +271,8 @@
       nLamp = LP.length;
       inst(new T.CylinderGeometry(.06, .09, 7, 6).translate(0, 3.5, 0), new T.MeshStandardMaterial({color:0x4a5058, metalness:.4, roughness:.5}), LP, x => { M4.compose(V.set(x.x, 0, x.z), Q.identity(), S.set(1, 1, 1)); });
       inst(new T.BoxGeometry(.26, .12, 1.4).translate(0, 7, .6), new T.MeshStandardMaterial({color:night ? 0xfff2c8 : 0x9aa1a8, emissive:night ? 0xffe2a0 : 0x000000, emissiveIntensity:night ? 1.4 : 0}), LP, x => { M4.compose(V.set(x.x, 0, x.z), Q.setFromAxisAngle(up, x.a), S.set(1, 1, 1)); });
-      if(night){ if(!props.pool){ const c = document.createElement("canvas"); c.width = c.height = 64; const g = c.getContext("2d"), gr = g.createRadialGradient(32, 32, 2, 32, 32, 32); gr.addColorStop(0, "rgba(255,226,170,.38)"); gr.addColorStop(1, "rgba(255,226,170,0)"); g.fillStyle = gr; g.fillRect(0, 0, 64, 64); props.pool = new T.CanvasTexture(c); }
-        inst(new T.PlaneGeometry(11, 11).rotateX(-Math.PI / 2).translate(0, .08, 0), new T.MeshBasicMaterial({map:props.pool, transparent:true, depthWrite:false, blending:T.AdditiveBlending}), LP, x => { M4.compose(V.set(x.x + Math.sin(x.a) * 1.6, 0, x.z + Math.cos(x.a) * 1.6), Q.identity(), S.set(1, 1, 1)); }); } }catch(e){}
+      if(night){ if(!props.pool){ const c = document.createElement("canvas"); c.width = c.height = 64; const g = c.getContext("2d"), gr = g.createRadialGradient(32, 32, 2, 32, 32, 32); gr.addColorStop(0, "rgba(255,226,170,.2)"); gr.addColorStop(1, "rgba(255,226,170,0)"); g.fillStyle = gr; g.fillRect(0, 0, 64, 64); props.pool = new T.CanvasTexture(c); }
+        inst(new T.PlaneGeometry(9, 9).rotateX(-Math.PI / 2).translate(0, .08, 0), new T.MeshBasicMaterial({map:props.pool, transparent:true, depthWrite:false, blending:T.AdditiveBlending}), LP, x => { M4.compose(V.set(x.x + Math.sin(x.a) * 1.6, 0, x.z + Math.cos(x.a) * 1.6), Q.identity(), S.set(1, 1, 1)); }); } }catch(e){}
     /* v780: telhados de telha (de quatro águas) nas moradias até 2 pisos — o mapa vetorial só faz coberturas planas */
     let nRoof = 0; try{ const bGrid0 = bGridOf(D), pos = [];
       /* v783: o telhado só vai para cima de um edifício que o mapa vetorial desenha, e à altura das paredes dele (nem a flutuar nem enterrado) */
@@ -337,7 +343,7 @@
         const mc = ML.MercatorCoordinate.fromLngLat([carLL.lng, carLL.lat], 0), s = mc.meterInMercatorCoordinateUnits(), hr = carHd * Math.PI / 180;
         mc.x += s * LANE * Math.cos(hr); mc.y += s * LANE * Math.sin(hr);   /* na faixa da direita, como o percurso */
         const M = new T.Matrix4().fromArray(args.defaultProjectionData ? args.defaultProjectionData.mainMatrix : args);
-        const K = 1.15, L = new T.Matrix4().makeTranslation(mc.x, mc.y, mc.z).multiply(new T.Matrix4().makeScale(s * K, s * K, s * K))
+        const K = 1.3, L = new T.Matrix4().makeTranslation(mc.x, mc.y, mc.z).multiply(new T.Matrix4().makeScale(s * K, s * K, s * K))
           .multiply(new T.Matrix4().makeRotationZ(carHd * Math.PI / 180)).multiply(new T.Matrix4().makeScale(1, -1, 1)).multiply(new T.Matrix4().makeRotationX(Math.PI / 2));
         car.rend.resetState();
         if(props.g && PO){ const po = ML.MercatorCoordinate.fromLngLat([PO.lon, PO.lat], 0), ps = po.meterInMercatorCoordinateUnits();
@@ -381,12 +387,22 @@
     if(b.dataset.th){ const o = ["auto", "day", "night"], i = o.indexOf(cfg.fsdTheme || "auto"); cfg.fsdTheme = o[(i + 1) % 3]; saveCfg(); setTheme(); try{ toast("Vista 3D: " + ({auto:"dia/noite automático", day:"dia", night:"noite"})[cfg.fsdTheme]); }catch(x){} return; }
     const z = +b.dataset.z; cfg.fsdGlZoom = z ? Math.max(15, Math.min(21.5, (cfg.fsdGlZoom || 20.3) + z * .6)) : 20.3; saveCfg(); });
 
+  /* ---------- visão 360°: um dedo roda a câmara, dois dedos fazem zoom; toque duplo volta ao normal ---------- */
+  const orb = {yaw:0, pitch:0, down:false, x:0, y:0, t:0, id:null, n:0, tap:0};
+  try{ map.dragPan.disable(); map.touchZoomRotate.disableRotation(); }catch(e){}
+  el.addEventListener("pointerdown", e => { orb.n++; if(orb.n > 1){ orb.down = false; return; } orb.down = true; orb.id = e.pointerId; orb.x = e.clientX; orb.y = e.clientY; orb.t = performance.now();
+    if(performance.now() - orb.tap < 320){ orb.yaw = 0; orb.pitch = 0; } orb.tap = performance.now(); });
+  el.addEventListener("pointermove", e => { if(!orb.down || e.pointerId !== orb.id) return; const dx = e.clientX - orb.x, dy = e.clientY - orb.y; orb.x = e.clientX; orb.y = e.clientY;
+    orb.yaw = ((orb.yaw - dx * .35 + 540) % 360) - 180; orb.pitch = Math.max(-40, Math.min(17, orb.pitch + dy * .25)); orb.t = performance.now(); frame.k = ""; });
+  const up = e => { orb.n = Math.max(0, orb.n - 1); if(e.pointerId === orb.id){ orb.down = false; orb.t = performance.now(); } };
+  el.addEventListener("pointerup", up); el.addEventListener("pointercancel", up); el.addEventListener("pointerleave", up);
+
   /* ---------- ciclo: segue o carro ---------- */
   let last = 0, ema = 33, lastLog = 0, wasOn = false;
   const frame = t => { if(window.__fsdGLFail){ try{ map && map.remove(); }catch(e){} map = null; return; } requestAnimationFrame(frame);
     const on = active(); if(on !== wasOn){ wasOn = on; el.style.display = on ? "block" : "none"; if(on && map) map.resize(); }
     document.body.classList.toggle("fsd3d", on); window.__fsd3dOK = on; if(!on || !map) return;
-    if(t - last < 30) return; const dt = last ? Math.min(200, t - last) : 33; last = t; ema = ema * .95 + dt * .05;
+    if(t - last < (ema > 24 ? 30 : 15)) return; const dt = last ? Math.min(200, t - last) : 33; last = t; ema = ema * .95 + dt * .05;
     if(t - lastLog > 120000){ lastLog = t; if(ready) log("vista 3D: fluidez", {ms:Math.round(ema), motor:"maplibre"}); }
     const H = document.body.classList.contains("nvFull") ? box.clientHeight : box.clientHeight - 66;
     if(Math.abs(el.clientHeight - H) > 2){ el.style.height = H + "px"; map.resize(); }
@@ -394,9 +410,11 @@
     const ll = nvCarMk.getLatLng(); if(!ll) return; carLL = ll;
     /* v778: rumo suavizado (sem tremer nas curvas e quando o GPS oscila) e sem redesenhar quando nada mudou (parado no semáforo) */
     const hd = window.__nvHead ? window.__nvHead() : 0; let dh = ((hd - carHd + 540) % 360) - 180; carHd = Math.abs(dh) > 45 || !frame.hd0 ? hd : (carHd + dh * Math.min(1, dt / 160) + 360) % 360; frame.hd0 = 1;   /* v785: viragens grandes vão direto (a câmara não varre por dentro dos prédios) */
-    const z = cfg.fsdGlZoom || 20.3, key = ll.lat.toFixed(7) + ll.lng.toFixed(7) + carHd.toFixed(1) + z + H;
+    /* v789: visão 360° — o deslize com um dedo roda a câmara à volta do carro (e para cima/baixo); volta sozinha 6 s depois */
+    if(!orb.down && performance.now() - orb.t > 6000 && (Math.abs(orb.yaw) > .3 || Math.abs(orb.pitch) > .3)){ orb.yaw *= .9; orb.pitch *= .9; if(Math.abs(orb.yaw) < .3) orb.yaw = 0; if(Math.abs(orb.pitch) < .3) orb.pitch = 0; }
+    const z = cfg.fsdGlZoom || 20.3, key = ll.lat.toFixed(7) + ll.lng.toFixed(7) + carHd.toFixed(1) + z + H + orb.yaw.toFixed(1) + orb.pitch.toFixed(1);
     if(key === frame.k) return; frame.k = key;
-    map.jumpTo({center:[ll.lng, ll.lat], bearing:carHd, zoom:z, pitch:55, padding:{top:Math.round(H * .42), bottom:0, left:0, right:0}});
+    map.jumpTo({center:[ll.lng, ll.lat], bearing:(carHd + orb.yaw + 360) % 360, zoom:z, pitch:Math.max(15, Math.min(72, 55 + orb.pitch)), padding:{top:Math.round(H * .42), bottom:0, left:0, right:0}});
   };
   setInterval(() => { try{ if(map && active()){ setTheme(); setRoute(); setAlerts(); buildProps(); buildArrows(); if(window.__fsdData && window.__fsdData.t !== bKey) checkSoon(); } }catch(e){} }, 2000);
   requestAnimationFrame(frame);
