@@ -3691,7 +3691,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v795";
+const APP_VERSION = "v796";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -9606,9 +9606,9 @@ function dgFit(){
     const scTop = sc && sc !== document.body ? sc.scrollTop : scrollY, cardTop = card.getBoundingClientRect().top + scTop;
     const full = innerHeight - topH - other - 24, fromTop = innerHeight - cardTop - other - 16;
     const availH = Math.max(150, fromTop > full*.6 ? fromTop : full), W = row.clientWidth || card.clientWidth;
-    const ar = stack || DG.st === "futuro" ? 3 : 1;
+    const ar = stack || DG.st === "futuro" ? 3 : DG.st === "oitenta" ? 30 / 13 : 1;   /* v796: «Anos 80» é largo (30:13) */
     let w;
-    if(stack || ar === 3){ const n = two ? 2 : 1; w = Math.min(W, (availH - (n - 1)*14)/n*3, 1100); }
+    if(stack || ar > 1){ const n = two ? 2 : 1; w = Math.min(W, (availH - (n - 1)*14)/n*ar, 1100); }
     else if(two){ const sideBySide = Math.min((W - 18)/2, availH, 620), stacked = Math.min(W, (availH - 14)/2, 620);
       w = sideBySide >= stacked*.8 ? sideBySide : stacked; row.style.flexWrap = sideBySide >= stacked*.8 ? "nowrap" : "wrap"; }
     else w = Math.min(W, availH, 620);
@@ -28280,49 +28280,109 @@ body.nvFull:not(.nvOn) #nvFullInfo{display:none}
       f:`M${x},${y + k} l${t},${k} v${h / 2 - 3 * k} l${-t},${k}z`, e:`M${x},${m + k} l${t},${-k + t / 2} v${h / 2 - 2.5 * k} l${-t},${k}z`,
       b:`M${x + w},${y + k} l${-t},${k} v${h / 2 - 3 * k} l${t},${k}z`, c:`M${x + w},${m + k} l${-t},${-k + t / 2} v${h / 2 - 2.5 * k} l${t},${k}z`}; };
   function gAnos80(el){
-    const lo = GAUGE.min || 0, hi = GAUGE.max || 240, red = GAUGE.red || hi * .8, uid = "a" + Math.random().toString(36).slice(2, 7);
-    const DX = [70, 132, 194], DY = 46, DW = 50, DH = 92, DT = 10;
-    let digits = "";
-    DX.forEach((x, i) => { const P = segPaths(x, DY, DW, DH, DT);
-      digits += Object.keys(P).map(k => `<path class="sg" data-d="${i}" data-s="${k}" d="${P[k]}" fill="${AMB}" opacity=".08"/>`).join(""); });
-    const N = 30, BX0 = 300, BX1 = 566, bw = (BX1 - BX0) / N, base = 150;
-    let bars = "";
-    for(let i = 0; i < N; i++){ const v = lo + (hi - lo) * (i + .5) / N, h = 14 + Math.round(i / (N - 1) * 74), x = BX0 + i * bw;
+    /* v796: mais elementos — luzes de estado, bússola deslizante, conta-quilómetros da viagem, velocidade máxima, barra de aceleração,
+       gráfico da velocidade (osciloscópio), grelha em perspetiva no fundo, parafusos e etiquetas na moldura */
+    const lo = GAUGE.min || 0, hi = GAUGE.max || 240, red = GAUGE.red || hi * .8, uid = "a" + Math.random().toString(36).slice(2, 7), VW = 600, VH = 260;
+    const DIM = .08, txt = (x, y, t, o) => `<text x="${x}" y="${y}" ${o || ""}>${t}</text>`;
+    /* velocidade: 3 dígitos grandes */
+    const big = (xs, y, w, h, t, col, cls) => xs.map((x, i) => { const P = segPaths(x, y, w, h, t); return Object.keys(P).map(k => `<path class="${cls}" data-d="${i}" data-s="${k}" d="${P[k]}" fill="${col}" opacity="${DIM}"/>`).join(""); }).join("");
+    const digits = big([78, 138, 198], 58, 48, 88, 10, AMB, "sg");
+    /* viagem: 5 dígitos pequenos (0000.0) e máxima 3 dígitos */
+    const trip = big([40, 58, 76, 94, 116], 214, 14, 24, 3.4, GRN, "tg"), mx = big([196, 214, 232], 214, 14, 24, 3.4, AMB, "mg");
+    /* barra de potência em escada */
+    const N = 30, BX0 = 306, BX1 = 568, bw = (BX1 - BX0) / N, base = 140; let bars = "";
+    for(let i = 0; i < N; i++){ const v = lo + (hi - lo) * (i + .5) / N, h = 12 + Math.round(i / (N - 1) * 70), x = BX0 + i * bw;
       bars += `<rect class="bb" data-v="${v.toFixed(1)}" x="${(x + 1).toFixed(1)}" y="${base - h}" width="${(bw - 2.6).toFixed(1)}" height="${h}" fill="${v >= red ? AMB : GRN}" opacity=".09"/>`; }
     let lab = "";
     for(let v = lo; v <= hi + .1; v += (GAUGE.step || 20) * 2){ const x = BX0 + (v - lo) / (hi - lo) * (BX1 - BX0);
-      lab += `<text x="${x.toFixed(1)}" y="168" text-anchor="middle" font-size="11" font-weight="700" fill="${v >= red ? AMB : GRN}" fill-opacity=".75">${Math.round(v)}</text>`; }
-    const tag = (x, t, id) => `<g><rect x="${x}" y="176" width="62" height="16" rx="2" fill="none" stroke="${GRN}" stroke-opacity=".35"/><text id="${id}" x="${x + 31}" y="188" text-anchor="middle" font-size="10" font-weight="700" letter-spacing="1.5" fill="${GRN}" fill-opacity=".25">${t}</text></g>`;
-    el.innerHTML = `<svg class="a80" viewBox="0 0 600 200" aria-hidden="true"><defs>
-      <linearGradient id="${uid}c" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f3f5f7"/><stop offset=".18" stop-color="#9aa2aa"/><stop offset=".5" stop-color="#e2e6ea"/><stop offset=".82" stop-color="#6d747c"/><stop offset="1" stop-color="#c9ced3"/></linearGradient>
-      <pattern id="${uid}s" width="4" height="4" patternUnits="userSpaceOnUse"><rect width="4" height="2" fill="#000" fill-opacity=".28"/></pattern>
-      <filter id="${uid}g" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="2.4" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
-      <linearGradient id="${uid}r" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".07"/><stop offset=".4" stop-color="#fff" stop-opacity="0"/></linearGradient></defs>
-      <rect x="1" y="1" width="598" height="198" rx="14" fill="url(#${uid}c)"/>
-      <rect x="9" y="9" width="582" height="182" rx="8" fill="#050605" stroke="#000" stroke-width="2"/>
-      <rect x="9" y="9" width="582" height="182" rx="8" fill="url(#${uid}s)"/>
-      <text x="26" y="34" font-size="11" font-weight="700" letter-spacing="3" fill="${AMB}" fill-opacity=".7">VEL</text>
-      <text x="26" y="104" font-size="30" font-weight="700" fill="${GRN}" filter="url(#${uid}g)" id="a80Gear"></text>
-      <text x="26" y="122" font-size="9" letter-spacing="2" fill="${GRN}" fill-opacity=".6">MUD</text>
+      lab += `<line x1="${x.toFixed(1)}" y1="${base + 3}" x2="${x.toFixed(1)}" y2="${base + 7}" stroke="${GRN}" stroke-opacity=".5"/><text x="${x.toFixed(1)}" y="${base + 18}" text-anchor="middle" font-size="10" font-weight="700" fill="${v >= red ? AMB : GRN}" fill-opacity=".75">${Math.round(v)}</text>`; }
+    /* luzes de estado no topo */
+    const LAMPS = [["GPS", GRN], ["NAV", GRN], ["REDE", GRN], ["SOM", GRN], ["AUTO", GRN], ["ECO", GRN], ["FARÓIS", AMB], ["TRAVÃO", AMB]];
+    const lamps = LAMPS.map(([t, c], i) => { const x = 22 + i * 58; return `<g class="lp" data-i="${i}" opacity=".22"><rect x="${x}" y="20" width="52" height="15" rx="2" fill="${c}" fill-opacity=".12" stroke="${c}" stroke-opacity=".7"/><text x="${x + 26}" y="31" text-anchor="middle" font-size="9" font-weight="700" letter-spacing="1.2" fill="${c}">${t}</text></g>`; }).join("");
+    /* bússola: régua que desliza */
+    let comp = ""; const CP = ["N", "NE", "E", "SE", "S", "SO", "O", "NO"];
+    for(let d = -360; d <= 720; d += 15){ const x = d * 1.1, m = ((d % 360) + 360) % 360;
+      comp += m % 45 === 0 ? `<line x1="${x}" y1="0" x2="${x}" y2="7" stroke="${GRN}" stroke-width="1.4"/><text x="${x}" y="19" text-anchor="middle" font-size="10" font-weight="700" fill="${m % 90 ? GRN : AMB}">${CP[m / 45]}</text>` : `<line x1="${x}" y1="0" x2="${x}" y2="4" stroke="${GRN}" stroke-opacity=".6"/>`; }
+    /* grelha em perspetiva (fundo) */
+    let grid = ""; const HZ = 150, VX = 300;
+    for(let i = -12; i <= 12; i++) grid += `<line x1="${VX + i * 8}" y1="${HZ}" x2="${VX + i * 70}" y2="${VH}" />`;
+    [154, 160, 168, 179, 194, 214, 240].forEach(y => { grid += `<line x1="0" y1="${y}" x2="${VW}" y2="${y}" />`; });
+    /* osciloscópio (velocidade dos últimos 2 min) */
+    const OX = 306, OY = 176, OW = 262, OH = 60; let og = "";
+    for(let i = 1; i < 6; i++) og += `<line x1="${OX + OW * i / 6}" y1="${OY}" x2="${OX + OW * i / 6}" y2="${OY + OH}"/>`;
+    for(let i = 1; i < 3; i++) og += `<line x1="${OX}" y1="${OY + OH * i / 3}" x2="${OX + OW}" y2="${OY + OH * i / 3}"/>`;
+    const screw = (x, y) => `<g><circle cx="${x}" cy="${y}" r="4" fill="#b9c0c6" stroke="#5c636a" stroke-width=".8"/><path d="M${x - 2.6},${y - 1.2} L${x + 2.6},${y + 1.2}" stroke="#4a5056" stroke-width="1"/></g>`;
+    el.innerHTML = `<svg class="a80" viewBox="0 0 ${VW} ${VH}" aria-hidden="true"><defs>
+      <linearGradient id="${uid}c" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f3f5f7"/><stop offset=".12" stop-color="#9aa2aa"/><stop offset=".5" stop-color="#e2e6ea"/><stop offset=".88" stop-color="#6d747c"/><stop offset="1" stop-color="#c9ced3"/></linearGradient>
+      <linearGradient id="${uid}b" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#060a07"/><stop offset=".55" stop-color="#040604"/><stop offset="1" stop-color="#081208"/></linearGradient>
+      <pattern id="${uid}s" width="4" height="3" patternUnits="userSpaceOnUse"><rect width="4" height="1.4" fill="#000" fill-opacity=".3"/></pattern>
+      <filter id="${uid}g" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="2.2" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+      <linearGradient id="${uid}r" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".08"/><stop offset=".35" stop-color="#fff" stop-opacity="0"/></linearGradient>
+      <linearGradient id="${uid}o" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${GRN}" stop-opacity=".35"/><stop offset="1" stop-color="${GRN}" stop-opacity="0"/></linearGradient>
+      <clipPath id="${uid}k"><rect x="22" y="160" width="250" height="26"/></clipPath><clipPath id="${uid}q"><rect x="${OX}" y="${OY}" width="${OW}" height="${OH}"/></clipPath>
+      <clipPath id="${uid}i"><rect x="10" y="10" width="580" height="240" rx="8"/></clipPath></defs>
+      <rect x="1" y="1" width="598" height="258" rx="14" fill="url(#${uid}c)"/>${screw(9, 9)}${screw(591, 9)}${screw(9, 251)}${screw(591, 251)}
+      <rect x="10" y="10" width="580" height="240" rx="8" fill="url(#${uid}b)" stroke="#000" stroke-width="2"/>
+      <g clip-path="url(#${uid}i)" stroke="${GRN}" stroke-opacity=".07" stroke-width="1">${grid}</g>
+      ${lamps}
+      <text x="568" y="31" text-anchor="end" font-size="11" font-weight="700" letter-spacing="2" fill="${AMB}" id="a80Clk"></text>
+      <line x1="22" y1="42" x2="568" y2="42" stroke="${GRN}" stroke-opacity=".18"/>
+      <text x="22" y="58" font-size="10" font-weight="700" letter-spacing="3" fill="${AMB}" fill-opacity=".7">VEL</text>
+      <rect x="22" y="66" width="44" height="50" rx="3" fill="none" stroke="${GRN}" stroke-opacity=".45"/>
+      <text x="44" y="102" text-anchor="middle" font-size="30" font-weight="700" fill="${GRN}" filter="url(#${uid}g)" id="a80Gear"></text>
+      <text x="44" y="128" text-anchor="middle" font-size="8" letter-spacing="2" fill="${GRN}" fill-opacity=".6">MUD.</text>
       <g filter="url(#${uid}g)">${digits}</g>
-      <text x="246" y="154" font-size="12" font-weight="700" letter-spacing="2" fill="${AMB}" fill-opacity=".85">${GAUGE.kmh === false ? "RPM" : "KM/H"}</text>
-      <line x1="284" y1="24" x2="284" y2="168" stroke="${GRN}" stroke-opacity=".2"/>
-      <text x="300" y="34" font-size="11" font-weight="700" letter-spacing="3" fill="${GRN}" fill-opacity=".7">POTÊNCIA</text>
+      <text x="272" y="58" font-size="10" font-weight="700" letter-spacing="2" fill="${AMB}" fill-opacity=".85" text-anchor="end">${GAUGE.kmh === false ? "RPM" : "KM/H"}</text>
+      <rect x="22" y="158" width="250" height="30" rx="3" fill="#000" fill-opacity=".35" stroke="${GRN}" stroke-opacity=".3"/>
+      <g clip-path="url(#${uid}k)"><g id="a80Cmp" transform="translate(147 162)">${comp}</g></g>
+      <path d="M147 158 l-5 -6 h10z" fill="${AMB}"/><text x="22" y="154" font-size="8" letter-spacing="2" fill="${GRN}" fill-opacity=".6">RUMO</text><text x="272" y="154" text-anchor="end" font-size="9" font-weight="700" fill="${AMB}" id="a80Hd"></text>
+      <text x="40" y="208" font-size="8" letter-spacing="2" fill="${GRN}" fill-opacity=".6">VIAGEM</text><rect x="111" y="235" width="3" height="3" fill="${GRN}"/>
+      <g filter="url(#${uid}g)">${trip}${mx}</g><text x="134" y="236" font-size="9" font-weight="700" fill="${GRN}" fill-opacity=".8">km</text>
+      <text x="196" y="208" font-size="8" letter-spacing="2" fill="${AMB}" fill-opacity=".6">MÁX.</text>
+      <text x="270" y="208" text-anchor="end" font-size="8" letter-spacing="2" fill="${GRN}" fill-opacity=".6">ACEL.</text>
+      <rect x="262" y="212" width="8" height="30" fill="none" stroke="${GRN}" stroke-opacity=".4"/><rect id="a80Acc" x="263" y="227" width="6" height="0" fill="${GRN}"/>
+      <line x1="290" y1="50" x2="290" y2="244" stroke="${GRN}" stroke-opacity=".18"/>
+      <text x="306" y="58" font-size="10" font-weight="700" letter-spacing="3" fill="${GRN}" fill-opacity=".7">POTÊNCIA</text>
+      <text x="568" y="58" text-anchor="end" font-size="10" font-weight="700" fill="${GRN}" id="a80Pct"></text>
       <g filter="url(#${uid}g)">${bars}</g>${lab}
-      ${tag(70, "AUTO", "a80T1")}${tag(140, "ECO", "a80T2")}${tag(210, "FARÓIS", "a80T3")}
-      <text x="566" y="34" text-anchor="end" font-size="10" letter-spacing="2" fill="${AMB}" fill-opacity=".5" id="a80Clk"></text>
-      <rect x="9" y="9" width="582" height="182" rx="8" fill="url(#${uid}r)" pointer-events="none"/></svg>`;
-    const sg = [...el.querySelectorAll(".sg")].map(n => ({n, d:+n.dataset.d, s:n.dataset.s})), bb = [...el.querySelectorAll(".bb")].map(n => ({n, v:+n.dataset.v}));
-    const T1 = el.querySelector("#a80T1"), T2 = el.querySelector("#a80T2"), T3 = el.querySelector("#a80T3"), CK = el.querySelector("#a80Clk"), GR = el.querySelector("#a80Gear");
-    let lastTxt = "";
+      <text x="306" y="172" font-size="8" letter-spacing="2" fill="${GRN}" fill-opacity=".6">VELOCIDADE · 2 MIN</text>
+      <rect x="${OX}" y="${OY}" width="${OW}" height="${OH}" fill="#000" fill-opacity=".35" stroke="${GRN}" stroke-opacity=".3"/>
+      <g stroke="${GRN}" stroke-opacity=".12">${og}</g>
+      <g clip-path="url(#${uid}q)"><path id="a80OscF" d="" fill="url(#${uid}o)"/><path id="a80Osc" d="" fill="none" stroke="${GRN}" stroke-width="1.6" filter="url(#${uid}g)"/></g>
+      <rect x="10" y="10" width="580" height="240" rx="8" fill="url(#${uid}s)" pointer-events="none"/>
+      <rect x="10" y="10" width="580" height="240" rx="8" fill="url(#${uid}r)" pointer-events="none"/></svg>`;
+    const Q = s => el.querySelector(s), sel = c => [...el.querySelectorAll("." + c)].map(n => ({n, d:+n.dataset.d, s:n.dataset.s}));
+    const sg = sel("sg"), tg = sel("tg"), mg = sel("mg"), bb = [...el.querySelectorAll(".bb")].map(n => ({n, v:+n.dataset.v})), lp = [...el.querySelectorAll(".lp")];
+    const CK = Q("#a80Clk"), GR = Q("#a80Gear"), CM = Q("#a80Cmp"), HD = Q("#a80Hd"), AC = Q("#a80Acc"), PC = Q("#a80Pct"), OS = Q("#a80Osc"), OF = Q("#a80OscF");
+    const setDig = (L, s, memo) => { if(memo.v === s) return; memo.v = s; L.forEach(o => o.n.setAttribute("opacity", (SEG[s[o.d]] || "").includes(o.s) ? 1 : DIM)); };
+    const mS = {}, mT = {}, mM = {};
+    const st = window.__a80st || (window.__a80st = {km:0, max:0, t:0, v:0, acc:0, hist:[], ht:0});
+    let hdS = null;
     GAUGE.fn = (val, gear, spd) => {
-      const n = Math.max(0, Math.min(999, Math.round(spd || 0))), txt = String(n).padStart(3, " ");
-      if(txt !== lastTxt){ lastTxt = txt; sg.forEach(o => { const on = (SEG[txt[o.d]] || "").includes(o.s); o.n.setAttribute("opacity", on ? 1 : .08); }); }
+      const now = Date.now(), v = Math.max(0, +spd || 0), dt = st.t ? Math.min(2, (now - st.t) / 1000) : 0;
+      if(dt > 0){ st.km += v * dt / 3600; const a = (v - st.v) / dt; st.acc = st.acc * .8 + a * .2; } st.t = now; st.v = v; st.max = Math.max(st.max, v);
+      if(now - st.ht > 1000){ st.ht = now; st.hist.push(v); if(st.hist.length > 120) st.hist.shift();
+        const H = st.hist, top = Math.max(60, ...H) * 1.1; let d = "";
+        H.forEach((h, i) => { const x = OX + OW - (H.length - 1 - i) * OW / 119, y = OY + OH - h / top * OH; d += (i ? "L" : "M") + x.toFixed(1) + "," + y.toFixed(1); });
+        if(OS) OS.setAttribute("d", d); if(OF && H.length > 1) OF.setAttribute("d", d + `L${OX + OW},${OY + OH}L${(OX + OW - (H.length - 1) * OW / 119).toFixed(1)},${OY + OH}Z`); }
+      setDig(sg, String(Math.min(999, Math.round(v))).padStart(3, " "), mS);
+      setDig(tg, String(Math.min(99999, Math.round(st.km * 10))).padStart(5, "0"), mT);
+      setDig(mg, String(Math.min(999, Math.round(st.max))).padStart(3, " "), mM);
       bb.forEach(o => o.n.setAttribute("opacity", o.v <= val ? 1 : .09));
+      if(PC) PC.textContent = Math.round(Math.max(0, Math.min(1, (val - lo) / (hi - lo))) * 100) + "%";
       if(GR) GR.textContent = gear == null ? "" : String(gear);
-      const mv = (spd || 0) > 1, eco = mv && (spd || 0) < 90, night = (() => { const h = new Date().getHours(); return h >= 19 || h < 7; })();
-      if(T1) T1.setAttribute("fill-opacity", mv ? 1 : .25); if(T2) T2.setAttribute("fill-opacity", eco ? 1 : .25); if(T3) T3.setAttribute("fill-opacity", night ? 1 : .25);
-      if(CK){ const d = new Date(), c = String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0"); if(CK.textContent !== c) CK.textContent = c; }
+      if(AC){ const a = Math.max(-1, Math.min(1, st.acc / 8)), h = Math.abs(a) * 14; AC.setAttribute("height", h.toFixed(1)); AC.setAttribute("y", (a >= 0 ? 227 - h : 227).toFixed(1)); AC.setAttribute("fill", a >= 0 ? GRN : AMB); }
+      /* rumo do GPS */
+      let hd = null; try{ const G = RD.gps; if(G && now - (G.t || 0) < 6000 && isFinite(G.hd) && v > 3) hd = +G.hd; }catch(e){}
+      if(hd == null){ try{ if(window.__nvHead && typeof nv !== "undefined" && nv.active) hd = +window.__nvHead(); }catch(e){} }
+      if(hd != null && isFinite(hd)){ if(hdS == null) hdS = hd; let dh = ((hd - hdS + 540) % 360) - 180; hdS = (hdS + dh * .3 + 360) % 360;
+        if(CM) CM.setAttribute("transform", `translate(${(147 - hdS * 1.1).toFixed(1)} 162)`); if(HD) HD.textContent = String(Math.round(hdS)).padStart(3, "0") + "°"; }
+      else if(HD) HD.textContent = "---";
+      /* luzes */
+      let gpsOk = false, navOk = false, snd = false; try{ gpsOk = !!(RD.gps && now - (RD.gps.t || 0) < 6000); }catch(e){} try{ navOk = !!(typeof nv !== "undefined" && nv.active); }catch(e){} try{ snd = !!(E && E.on); }catch(e){}
+      const h = new Date().getHours(), on = [gpsOk, navOk, navigator.onLine !== false, snd, v > 1, v > 1 && v < 90, h >= 19 || h < 7, st.acc < -2.5];
+      lp.forEach((g, i) => { const o = on[i] ? "1" : ".22"; if(g.getAttribute("opacity") !== o) g.setAttribute("opacity", o); });
+      if(CK){ const d = new Date(), c = String(d.getDate()).padStart(2, "0") + "/" + String(d.getMonth() + 1).padStart(2, "0") + "  " + String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0"); if(CK.textContent !== c) CK.textContent = c; }
     };
   }
   window.gAnos80 = gAnos80;
@@ -28354,7 +28414,7 @@ body.nvFull:not(.nvOn) #nvFullInfo{display:none}
       try{ box.innerHTML = ""; gAnos80(box); DG.fn = GAUGE.fn; } finally { gRestore(saved); }
       DG.st = "oitenta"; const nm = $("dgName"); if(nm) nm.textContent = DG_NAMES.oitenta;
       try{ if(cfg.dgTach) dashTachSync(); }catch(e){}
-      box.style.aspectRatio = "3 / 1"; box.style.maxWidth = "1040px";
+      box.style.aspectRatio = "30 / 13"; box.style.maxWidth = "1040px";
       try{ document.querySelectorAll(".dg-row").forEach(r => r.classList.remove("dgStack")); }catch(e){}
       setTimeout(() => { try{ dgFit(); }catch(e){} }, 30); };
     const os = dashGaugeStep;
