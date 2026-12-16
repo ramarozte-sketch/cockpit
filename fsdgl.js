@@ -30,7 +30,8 @@
   /* v775: larguras perto das reais (antes eram mais largas e a estrada aparecia por baixo das casas nas ruas estreitas) */
   const RW = {motorway:15, trunk:13, primary:12, secondary:10.5, tertiary:9, minor:7, service:4.2, track:3, raceway:9, busway:7};   /* v784: um pouco mais largas (as ruas pareciam estreitas) */
   const roadW = ["match", ["get", "class"], ...Object.entries(RW).flat(), 5];
-  const BH = ["max", 6.6, ["min", 60, ["coalesce", ["get", "render_height"], 6.6]]];
+  /* v785: altura real até 16 m (5 pisos) — os prédios altos encostados à rua tapavam o carro e o percurso, como se viu no vídeo */
+  const BH = ["max", 6.6, ["min", 16, ["coalesce", ["get", "render_height"], 6.6]]];
   const styleFor = th => ({
     version:8, name:"cockpit-fsd",
     sources:{
@@ -269,7 +270,7 @@
         if(bGrid0){ const R2 = b.pts; let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9; R2.forEach(p => { x0 = Math.min(x0, p[1]); x1 = Math.max(x1, p[1]); y0 = Math.min(y0, p[0]); y1 = Math.max(y1, p[0]); }); const CS = bGrid0.CS; let hit = false;
           for(let a1 = Math.floor(y0 / CS); a1 <= Math.floor(y1 / CS) && !hit; a1++) for(let b1 = Math.floor(x0 / CS); b1 <= Math.floor(x1 / CS) && !hit; b1++){ const L = bGrid0.get(a1 + "," + b1); if(L) for(const q of L) if(inRing(q[0], q[1], R2.map(p => [p[1], p[0]]))){ hit = true; break; } } if(hit) return; }
         let cla = 0, clo = 0; b.pts.forEach(p => { cla += p[0]; clo += p[1]; }); cla /= b.pts.length; clo /= b.pts.length; const tb = tileOf(cla, clo); if(!tb) return;
-        const wallH = Math.max(6.6, Math.min(60, tb.rh || 6.6)); if(wallH > 7.6) return;
+        const wallH = Math.max(6.6, Math.min(16, tb.rh || 6.6)); if(wallH > 7.6) return;
         const base = wallH + .33, hgt = Math.min(2.6, Math.min(R.x1 - R.x0, R.y1 - R.y0) * .38);
         const W2 = (x, y) => [x * R.cs - y * R.sn, y * R.cs + x * R.sn];   /* do retângulo rodado para x/z */
         const lx = R.x1 - R.x0, ly = R.y1 - R.y0, long = lx >= ly, k = Math.min(lx, ly) / 2, cxr = (R.x0 + R.x1) / 2, cyr = (R.y0 + R.y1) / 2;
@@ -372,10 +373,10 @@
     if(t - (frame.rt || 0) > 900){ frame.rt = t; setRoute(); }
     const ll = nvCarMk.getLatLng(); if(!ll) return; carLL = ll;
     /* v778: rumo suavizado (sem tremer nas curvas e quando o GPS oscila) e sem redesenhar quando nada mudou (parado no semáforo) */
-    const hd = window.__nvHead ? window.__nvHead() : 0; let dh = ((hd - carHd + 540) % 360) - 180; carHd = (carHd + dh * Math.min(1, dt / 160) + 360) % 360;
+    const hd = window.__nvHead ? window.__nvHead() : 0; let dh = ((hd - carHd + 540) % 360) - 180; carHd = Math.abs(dh) > 45 || !frame.hd0 ? hd : (carHd + dh * Math.min(1, dt / 160) + 360) % 360; frame.hd0 = 1;   /* v785: viragens grandes vão direto (a câmara não varre por dentro dos prédios) */
     const z = cfg.fsdGlZoom || 20.3, key = ll.lat.toFixed(7) + ll.lng.toFixed(7) + carHd.toFixed(1) + z + H;
     if(key === frame.k) return; frame.k = key;
-    map.jumpTo({center:[ll.lng, ll.lat], bearing:carHd, zoom:z, pitch:58, padding:{top:Math.round(H * .42), bottom:0, left:0, right:0}});
+    map.jumpTo({center:[ll.lng, ll.lat], bearing:carHd, zoom:z, pitch:55, padding:{top:Math.round(H * .42), bottom:0, left:0, right:0}});
   };
   setInterval(() => { try{ if(map && active()){ setTheme(); setRoute(); setAlerts(); buildProps(); buildArrows(); if(window.__fsdData && window.__fsdData.t !== bKey) checkSoon(); } }catch(e){} }, 2000);
   requestAnimationFrame(frame);
