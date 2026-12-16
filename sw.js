@@ -1,0 +1,79 @@
+/* Cockpit — service worker (v788)
+   Objetivo: arranque rápido no Tesla sem nunca ficar preso numa versão antiga.
+   - Página (index.html): vai SEMPRE primeiro à rede; só usa a cópia guardada se a rede não responder em 4 s ou falhar.
+   - Bibliotecas pesadas do próprio site com "?v=" no endereço (hls, three, MapLibre, vista 3D, app/N.js…):
+     guardadas e servidas logo da cache — cada versão nova tem outro endereço, por isso nunca ficam velhas.
+   - Outros ficheiros do site que valem a pena (ícones, letras, modelos 3D): servidos da cache e atualizados em fundo.
+   - Nunca guarda: outros sites (mapas, APIs, rádio, TV, YouTube), pedidos com Range, vídeo/áudio, jogos e emuladores.
+   - Abrir a página com ?nosw desliga e apaga tudo. */
+"use strict";
+const VER = "v788";
+const PAGE = "cockpit-page-" + VER, LIB = "cockpit-lib", ASSET = "cockpit-asset";
+const SKIP = /\/(emu|games|musica|sons|libav|decoder|voz|proxy|relay|box|tools)\//;
+const ASSET_EXT = /\.(png|svg|jpg|jpeg|webp|ico|woff2?|ttf|glb|webmanifest)$/i;
+const LIB_EXT = /\.(js|css|wasm)$/i;
+
+self.addEventListener("install", e => { self.skipWaiting(); });
+self.addEventListener("activate", e => {
+  e.waitUntil((async () => {
+    const keep = new Set([PAGE, LIB, ASSET]);
+    for(const k of await caches.keys()) if(k.startsWith("cockpit-") && !keep.has(k)) await caches.delete(k);
+    await trimLib();
+    await self.clients.claim();
+  })());
+});
+
+/* a cache das bibliotecas não cresce para sempre: guarda as 60 entradas mais recentes */
+async function trimLib(){ try{ const c = await caches.open(LIB), ks = await c.keys(); for(let i = 0; i < ks.length - 60; i++) await c.delete(ks[i]); }catch(e){} }
+
+const timeout = (p, ms) => new Promise((ok, no) => { const t = setTimeout(() => no(new Error("tempo")), ms); p.then(r => { clearTimeout(t); ok(r); }, x => { clearTimeout(t); no(x); }); });
+
+self.addEventListener("fetch", e => {
+  const r = e.request;
+  if(r.method !== "GET" || r.headers.has("range")) return;
+  const u = new URL(r.url);
+  if(u.origin !== self.location.origin) return;
+  if(SKIP.test(u.pathname)) return;
+
+  /* a página */
+  if(r.mode === "navigate"){
+    e.respondWith((async () => {
+      try{
+        const net = await timeout(fetch(r, {cache:"no-store"}), 4000);
+        if(net && net.ok){ const c = await caches.open(PAGE); c.put("./", net.clone()); }
+        return net;
+      }catch(x){
+        const c = await caches.open(PAGE), hit = await c.match("./");
+        if(hit) return hit;
+        return fetch(r);
+      }
+    })());
+    return;
+  }
+
+  /* bibliotecas com versão no endereço */
+  if(LIB_EXT.test(u.pathname) && u.searchParams.has("v")){
+    e.respondWith((async () => {
+      const c = await caches.open(LIB), hit = await c.match(r);
+      if(hit) return hit;
+      const net = await fetch(r);
+      if(net && net.ok && net.type === "basic") c.put(r, net.clone());
+      return net;
+    })());
+    return;
+  }
+
+  /* ícones, letras, modelos e bibliotecas sem versão no endereço (hls, mpegts…): da cache e atualiza em fundo para a próxima vez */
+  if(ASSET_EXT.test(u.pathname) || LIB_EXT.test(u.pathname)){
+    e.respondWith((async () => {
+      const c = await caches.open(ASSET), hit = await c.match(r);
+      const upd = fetch(r).then(net => { if(net && net.ok && net.type === "basic") c.put(r, net.clone()); return net; }).catch(() => null);
+      if(hit){ e.waitUntil(upd); return hit; }
+      const net = await upd; return net || fetch(r);
+    })());
+  }
+});
+
+self.addEventListener("message", e => {
+  if(e.data === "limpar") e.waitUntil((async () => { for(const k of await caches.keys()) if(k.startsWith("cockpit-")) await caches.delete(k); })());
+});

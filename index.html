@@ -6,6 +6,7 @@
 <title>Cockpit</title>
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-180.png">
+<link rel="manifest" href="manifest.webmanifest">
 <meta name="description" content="Cockpit: TV, rádio, jogos, energia solar e o teu Tesla no ecrã do carro.">
 <meta property="og:type" content="website">
 <meta property="og:title" content="Cockpit">
@@ -2258,7 +2259,7 @@ body.layout-atv .rail{display:none}
       <div class="panel setcard">
           <h2>Diagnóstico e informação</h2>
           <p class="small muted setsub" style="margin:0">Versão, listas, memória e erros recentes.</p>
-          <div class="row"><button class="btn" id="tsDgRef">Atualizar</button><button class="btn" id="tsDgCp">Copiar</button></div>
+          <div class="row"><button class="btn" id="tsDgRef">Atualizar</button><button class="btn" id="tsDgCp">Copiar</button><button class="btn" id="tsSwClr" title="Apaga as bibliotecas guardadas e recarrega a página com a versão mais recente">Limpar cache da app</button></div>
           <pre id="tsDgOut" class="mono small" style="white-space:pre-wrap;max-height:46vh;overflow:auto;user-select:text">(toca em Atualizar)</pre>
         </div>
       </div>
@@ -3690,7 +3691,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v787";
+const APP_VERSION = "v788";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -28237,6 +28238,21 @@ body.nvFull:not(.nvOn) #nvFullInfo{display:none}
       + " Imagem em andamento: " + (native ? "WebCodecs do browser (rápido)." : ok ? "descodificador por software (WASM, h264soft.js)." : "indisponível neste browser.");
   }catch(e){} };
   paint(); setTimeout(paint, 3000);
+})();
+</script>
+<script>/* v788: service worker — arranque rápido no Tesla (bibliotecas pesadas guardadas), a página vem sempre primeiro da rede.
+   ?nosw no endereço desliga-o e apaga a cache; window.__swLimpar() faz o mesmo sem desligar. */
+(function(){
+  try{
+    if(!("serviceWorker" in navigator) || location.protocol !== "https:") return;
+    if(/[?&]nosw\b/.test(location.search)){ navigator.serviceWorker.getRegistrations().then(rs => rs.forEach(r => r.unregister())); if(window.caches) caches.keys().then(ks => ks.forEach(k => /^cockpit-/.test(k) && caches.delete(k))); try{ LZ.log("app: service worker desligado (?nosw)"); }catch(e){} return; }
+    document.addEventListener("click", e => { if(e.target && e.target.id === "tsSwClr"){ window.__swLimpar(); try{ toast("Cache da app limpa — a recarregar…"); }catch(x){} setTimeout(() => location.reload(), 900); } });
+    window.__swLimpar = () => { try{ navigator.serviceWorker.controller && navigator.serviceWorker.controller.postMessage("limpar"); }catch(e){} try{ caches.keys().then(ks => ks.forEach(k => /^cockpit-/.test(k) && caches.delete(k))); }catch(e){} };
+    window.addEventListener("load", () => setTimeout(() => {
+      navigator.serviceWorker.register("sw.js", {scope:"./"}).then(r => { try{ LZ.log("app: service worker ativo", {estado:r.active ? "ativo" : "a instalar"}); }catch(e){} try{ r.update(); }catch(e){} })
+        .catch(e => { try{ LZ.log("app: service worker falhou", {erro:String(e && e.message || e).slice(0, 120)}); }catch(x){} });
+    }, 3000));
+  }catch(e){}
 })();
 </script>
 </body>
