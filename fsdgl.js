@@ -48,16 +48,16 @@
       {id:"park", type:"fill", source:"omt", "source-layer":"park", paint:{"fill-pattern":"grass"}},
       {id:"lugrass", type:"fill", source:"omt", "source-layer":"landuse", filter:["in", ["get", "class"], ["literal", ["grass", "cemetery", "pitch", "playground", "garden"]]], paint:{"fill-pattern":"grass"}},
       {id:"water", type:"fill", source:"omt", "source-layer":"water", paint:{"fill-color":pick("water", th)}},
-      {id:"walk", type:"line", source:"omt", "source-layer":"transportation", filter:["==", ["get", "class"], "path"], layout:{"line-cap":"round", "line-join":"round"}, paint:{"line-pattern":"calc", "line-width":W(2.2)}},
+      {id:"walk", type:"line", source:"omt", "source-layer":"transportation", filter:["all", ["==", ["get", "class"], "path"], ["!=", ["get", "brunnel"], "tunnel"]], layout:{"line-cap":"round", "line-join":"round"}, paint:{"line-pattern":"calc", "line-width":W(2.2)}},
       {id:"islG", type:"fill", source:"isl", paint:{"fill-pattern":"grass"}},
-      {id:"rail", type:"line", source:"omt", "source-layer":"transportation", filter:["in", ["get", "class"], ["literal", ["rail", "transit"]]], paint:{"line-color":pick("rail", th), "line-width":W(1.6)}},
-      {id:"kerb", type:"line", source:"omt", "source-layer":"transportation", filter:["in", ["get", "class"], ["literal", Object.keys(RW)]], layout:{"line-cap":"round", "line-join":"round"},
+      {id:"rail", type:"line", source:"omt", "source-layer":"transportation", filter:["all", ["==", ["get", "class"], "rail"], ["!=", ["get", "brunnel"], "tunnel"]], paint:{"line-color":pick("rail", th), "line-width":W(1.6)}},
+      {id:"kerb", type:"line", source:"omt", "source-layer":"transportation", filter:["all", ["in", ["get", "class"], ["literal", Object.keys(RW)]], ["!=", ["get", "brunnel"], "tunnel"]], layout:{"line-cap":"round", "line-join":"round"},
         paint:{"line-color":pick("kerb", th), "line-width":["interpolate", ["exponential", 2], ["zoom"], 12, ["*", roadW, .53 / 16 * 1.25], 20, ["*", roadW, .53 * 16 * 1.06]]}},
-      {id:"road", type:"line", source:"omt", "source-layer":"transportation", filter:["in", ["get", "class"], ["literal", Object.keys(RW)]], layout:{"line-cap":"round", "line-join":"round"},
+      {id:"road", type:"line", source:"omt", "source-layer":"transportation", filter:["all", ["in", ["get", "class"], ["literal", Object.keys(RW)]], ["!=", ["get", "brunnel"], "tunnel"]], layout:{"line-cap":"round", "line-join":"round"},
         paint:{"line-pattern":"asph", "line-width":["interpolate", ["exponential", 2], ["zoom"], 12, ["*", roadW, .53 / 16], 20, ["*", roadW, .53 * 16]]}},
-      {id:"center", type:"line", source:"omt", "source-layer":"transportation", minzoom:15, filter:["all", ["in", ["get", "class"], ["literal", ["motorway", "trunk", "primary", "secondary", "tertiary"]]], ["!=", ["get", "oneway"], 1]],
+      {id:"center", type:"line", source:"omt", "source-layer":"transportation", minzoom:15, filter:["all", ["in", ["get", "class"], ["literal", ["motorway", "trunk", "primary", "secondary", "tertiary"]]], ["!=", ["get", "oneway"], 1], ["!=", ["get", "brunnel"], "tunnel"]],
         paint:{"line-color":pick("line", th), "line-width":W(.22), "line-dasharray":[1, 0]}},
-      {id:"dash", type:"line", source:"omt", "source-layer":"transportation", minzoom:15, filter:["in", ["get", "class"], ["literal", ["minor", "tertiary", "secondary"]]],
+      {id:"dash", type:"line", source:"omt", "source-layer":"transportation", minzoom:15, filter:["all", ["in", ["get", "class"], ["literal", ["minor", "tertiary", "secondary"]]], ["!=", ["get", "brunnel"], "tunnel"]],
         paint:{"line-color":pick("dash", th), "line-width":W(.16), "line-opacity":.8, "line-dasharray":[8, 10]}},
       {id:"islK", type:"line", source:"isl", paint:{"line-color":pick("kerb", th), "line-width":W(.8)}},
       {id:"routeGlow", type:"line", source:"route", layout:{"line-cap":"round", "line-join":"round"}, paint:{"line-color":pick("routeGlow", th), "line-width":W(4.8), "line-blur":W(2.4), "line-opacity":.45}},
@@ -115,10 +115,13 @@
 
   /* ---------- percurso ---------- */
   let routeR = null;
-  const setRoute = force => { if(!ready || (!force && nv.r === routeR)) return; routeR = nv.r;
+  let routeS = -1;
+  const setRoute = force => { const sNow = Math.max(0, (nv.s || 0) - 8); if(!ready || (!force && nv.r === routeR && Math.abs(sNow - routeS) < 12)) return; routeR = nv.r; routeS = sNow;
     const src = map.getSource("route"); if(!src) return;
     /* v776: o percurso é deslocado 1,75 m para a direita na própria geometria (o line-offset do mapa não coincidia com o carro, que ficava ao lado da linha) */
-    const P = nv.r && nv.r.pts || [], out = [];
+    /* v776: como no FSD, só o que falta percorrer (o troço já feito deixa de aparecer atrás do carro) */
+    let P = nv.r && nv.r.pts || []; const C = nv.r && nv.r.cum; if(C && sNow > 0){ let i = 0; while(i < C.length - 1 && C[i + 1] < sNow) i++; if(i < P.length - 1){ const t = (sNow - C[i]) / ((C[i + 1] - C[i]) || 1), a0 = P[i], b0 = P[i + 1]; P = [[a0[0] + (b0[0] - a0[0]) * t, a0[1] + (b0[1] - a0[1]) * t]].concat(P.slice(i + 1)); } }
+    const out = [];
     for(let i = 0; i < P.length; i++){ const a = P[Math.max(0, i - 1)], c = P[Math.min(P.length - 1, i + 1)], k = Math.cos(P[i][0] * Math.PI / 180);
       let dx = (c[1] - a[1]) * k, dy = c[0] - a[0]; const n = Math.hypot(dx, dy) || 1; dx /= n; dy /= n;
       out.push([P[i][1] + dy * LANE / 111320 / k, P[i][0] - dx * LANE / 110540]); }
@@ -256,7 +259,7 @@
     if(Math.abs(el.clientHeight - H) > 2){ el.style.height = H + "px"; map.resize(); }
     const ll = nvCarMk.getLatLng(); if(!ll) return; carLL = ll; carHd = window.__nvHead ? window.__nvHead() : 0;
     map.jumpTo({center:[ll.lng, ll.lat], bearing:carHd, zoom:cfg.fsdGlZoom || 20.3, pitch:64, padding:{top:Math.round(H * .42), bottom:0, left:0, right:0}});
-    if(t % 2000 < 40){ setTheme(); setRoute(); setAlerts(); }
+    if(t - (frame.rt || 0) > 900){ frame.rt = t; setRoute(); }
   };
   setInterval(() => { try{ if(map && active()){ setTheme(); setRoute(); setAlerts(); buildProps(); if(window.__fsdData && window.__fsdData.t !== bKey) checkSoon(); } }catch(e){} }, 2000);
   requestAnimationFrame(frame);
