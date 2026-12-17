@@ -523,7 +523,7 @@
     (car.tl || []).forEach(x => { x.emissiveIntensity = brake ? (n ? 7 : 5) : (x.userData.e0 || 1); });
     let side = 0; try{ if(nv.r && nv.r.steps){ const s0 = nv.s || 0, st = nv.r.steps.find(q => q.at > s0 - 8); if(st && st.at - s0 < 55){ const m = (st.maneuver && st.maneuver.modifier || "") + " " + (st.arrow || ""), ty = st.maneuver && st.maneuver.type || "";
         if(!/roundabout|rotary|arrive|depart/.test(ty) && !/straight/.test(m)){ if(/left|↰|←|↖/.test(m)) side = -1; else if(/right|↱|→|↗/.test(m)) side = 1; } } } }catch(e){}
-    const on = side && (Date.now() % 760) < 380;
+    const on = false;   /* v800: piscas desligados (o Rui não os quer) */ side = 0;
     if(car.sig){ car.sig.L.forEach(sp => { sp.visible = on && side < 0; }); car.sig.R.forEach(sp => { sp.visible = on && side > 0; }); }
     if((side || anim.v > .5) && !anim.rp){ anim.rp = setTimeout(() => { anim.rp = 0; try{ map.triggerRepaint(); }catch(e){} }, side ? 90 : 60); } };
   const addCar = () => { if(!T || map.getLayer("car")) return;
