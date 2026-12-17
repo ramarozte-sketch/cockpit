@@ -14,7 +14,7 @@ Usa só a biblioteca padrão do Python. Configuração em /etc/cockpit-yt.conf:
 import base64, collections, hashlib, json, math, os, random, re, socket, ssl, struct, sys, threading, time
 import urllib.error, urllib.parse, urllib.request
 
-VERSION = "1.33"
+VERSION = "1.34"
 CONF = os.environ.get("COCKPIT_YT_CONF", "/etc/cockpit-yt.conf")
 ALPH = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 MAXH = 480
@@ -1452,7 +1452,7 @@ def _osm_parse(j):
         t = e.get("tags") or {}
         if e.get("type") == "node":
             p = [R(e["lat"]), R(e["lon"])]
-            if t.get("natural") == "tree": trees.append(p)
+            if t.get("natural") == "tree": trees.append(p + [_osm_tree(t)])
             elif t.get("highway") == "crossing": cross.append(p)
             elif t.get("highway") == "street_lamp": lamps.append(p)
             else: sig.append({"lat": p[0], "lon": p[1], "k": t.get("highway", "")})
@@ -1467,15 +1467,28 @@ def _osm_parse(j):
             try: lv = float(t.get("building:levels", "0"))
             except Exception: lv = 0
             if not h > 0: h = lv * 3.1 + 1 if lv > 0 else 7 + (e.get("id", 0) % 5) * 1.3
-            bld.append({"pts": pts, "h": min(120, h), "lv": lv, "kind": t.get("building", ""), "roof": t.get("roof:shape", ""), "col": t.get("building:colour", ""), "id": e.get("id", 0)})
+            bld.append({"pts": pts, "h": min(120, h), "lv": lv, "kind": t.get("building", ""), "roof": t.get("roof:shape", ""), "col": t.get("building:colour", ""), "rcol": t.get("roof:colour", ""), "rel": 1 if (t.get("amenity") == "place_of_worship" or re.search("church|chapel|cathedral", t.get("building", ""))) else 0, "id": e.get("id", 0)})
         elif t.get("highway"):
             hw = t["highway"]; w = OSM_ROADW.get(hw, 6)
             try: ln = int(t.get("lanes", "0"))
             except Exception: ln = 0
             if ln > 0: w = max(w, ln * 3.3 + (0 if t.get("oneway") == "yes" else .5))
             roads.append({"pts": pts, "w": w, "main": bool(re.search("motorway|trunk|primary", hw)), "oneway": t.get("oneway") == "yes" or t.get("junction") == "roundabout",
-                          "lanes": ln, "round": t.get("junction") == "roundabout", "hw": hw, "sw": _osm_sw(t)})
+                          "lanes": ln, "round": t.get("junction") == "roundabout", "hw": hw, "sw": _osm_sw(t), "ms": _int0(t.get("maxspeed")), "nm": t.get("name", ""), "br": 1 if t.get("bridge") not in (None, "", "no") else 0})
     return {"roads": roads, "bld": bld, "sig": sig, "trees": trees, "green": green, "cross": cross, "lamps": lamps}
+
+def _int0(v):
+    try: return int(re.match(r"\d+", str(v)).group(0))
+    except Exception: return 0
+
+def _osm_tree(t):
+    """v1.34: espécie da árvore (para o modelo 3D)"""
+    g = " ".join([t.get("genus", ""), t.get("species", ""), t.get("taxon", "")])
+    if re.search("Pinus", g, re.I) or t.get("leaf_type") == "needleleaved": return "pine"
+    if re.search("Phoenix|Washingtonia|Trachycarpus|Chamaerops|palm", g, re.I): return "palm"
+    if re.search("Olea", g, re.I): return "olive"
+    if re.search("Cupressus|Juniperus", g, re.I): return "cypress"
+    return ""
 
 def _osm_sw(t):
     """v1.33: passeios (etiquetas sidewalk do OSM) -> both/left/right/no/separate ou vazio"""
