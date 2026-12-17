@@ -179,12 +179,39 @@
       if(r.ok){ const j = await r.json(), c = j.current || {}; const k0 = wxKind(); WX.code = +c.weather_code; WX.cloud = +c.cloud_cover; WX.t = Date.now(); WX.lat = carLL.lat; WX.lon = carLL.lng;
         if(wxKind() !== k0 || !wxPoll.lg){ wxPoll.lg = 1; try{ map.setSky(skyFor(th)); }catch(e){} skyFx.key = ""; log("vista 3D: céu", {tempo:wxKind(), codigo:WX.code, nuvens:WX.cloud}); } } }catch(e){} finally{ WX.busy = false; } };
   /* estrelas e nuvens por cima do horizonte; chuva por cima do mapa */
+  /* v806: chuva realista — gotas em 3 camadas de profundidade (perto: compridas, rápidas e nítidas; longe: curtas e ténues), vento a inclinar,
+     salpicos no chão, ar mais cinzento e, na trovoada, relâmpagos de vez em quando. Intensidade pelo código do tempo (chuvisco, chuva, aguaceiros, trovoada).
+     Corre a ~30 imagens/s em meia resolução e pára quando não chove ou a página está escondida. */
+  const rainFx = {cv:null, mist:null, on:false, lvl:0, P:[], S:[], raf:0, lt:0, flash:0, nextFlash:0,
+    mk(){ const c = this.cv = document.createElement("canvas"); c.style.cssText = "position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:3;display:none"; el.appendChild(c);
+      const m = this.mist = document.createElement("div"); m.style.cssText = "position:absolute;inset:0;pointer-events:none;z-index:2;display:none;transition:opacity 1s"; el.appendChild(m); return c; },
+    set(kind){ const c = WX.code, lvl = kind === "storm" ? 3 : kind !== "rain" ? 0 : c <= 55 || c === 80 ? 1 : c >= 63 && c !== 80 ? (c === 65 || c === 82 ? 3 : 2) : 1.5;
+      if(lvl === this.lvl && this.on === lvl > 0 && this.th === th) return; this.lvl = lvl; this.th = th; this.on = lvl > 0; this.cv.style.display = this.mist.style.display = this.on ? "block" : "none";
+      const n = th === "night"; this.mist.style.background = n ? `rgba(10,14,20,${.12 + lvl * .05})` : `linear-gradient(rgba(150,160,172,${.18 + lvl * .06}),rgba(120,130,142,${.08 + lvl * .04}))`;
+      if(this.on && !this.raf) this.loop(); },
+    loop(){ const f = t => { this.raf = 0; if(!this.on) return; if(document.visibilityState === "visible" && t - this.lt > 32){ this.draw(Math.min(.06, (t - (this.lt || t)) / 1000)); this.lt = t; } this.raf = requestAnimationFrame(f); }; this.raf = requestAnimationFrame(f); },
+    draw(dt){ const c = this.cv, W = Math.round(el.clientWidth / 2), H = Math.round(el.clientHeight / 2); if(!W || !H) return; if(c.width !== W || c.height !== H){ c.width = W; c.height = H; }
+      const g = c.getContext("2d"), n = th === "night", N = Math.round(W * H / 900 * this.lvl), wind = -.18 - this.lvl * .04; g.clearRect(0, 0, W, H);
+      while(this.P.length < N){ const z = Math.random(); this.P.push({x:Math.random() * W * 1.2, y:Math.random() * H, z}); } if(this.P.length > N) this.P.length = N;
+      /* gotas */
+      for(const p of this.P){ const sp = (420 + p.z * 900) * (H / 360), L = 5 + p.z * 22; p.y += sp * dt; p.x += sp * wind * dt;
+        if(p.y > H || p.x < -20){ if(p.z > .55 && p.y > H * .45 && this.S.length < 90) this.S.push({x:p.x, y:Math.min(H - 2, H * (.55 + Math.random() * .45)), r:0, a:1});
+          p.y = -L - Math.random() * 40; p.x = Math.random() * W * 1.2; p.z = Math.random(); continue; }
+        const a = (n ? .16 : .22) + p.z * (n ? .3 : .38); g.strokeStyle = n ? `rgba(190,205,225,${a})` : `rgba(235,240,248,${a})`; g.lineWidth = .5 + p.z * 1.1;
+        g.beginPath(); g.moveTo(p.x, p.y); g.lineTo(p.x - wind * L, p.y - L); g.stroke(); }
+      /* salpicos no chão */
+      for(let i = this.S.length - 1; i >= 0; i--){ const s = this.S[i]; s.r += dt * 28; s.a -= dt * 3.2; if(s.a <= 0){ this.S.splice(i, 1); continue; }
+        g.strokeStyle = n ? `rgba(200,210,230,${s.a * .35})` : `rgba(255,255,255,${s.a * .5})`; g.lineWidth = .7; g.beginPath(); g.ellipse(s.x, s.y, s.r, s.r * .32, 0, 0, 7); g.stroke(); }
+      /* relâmpago (trovoada) */
+      if(this.lvl >= 3 && WX.code >= 95){ const now = performance.now(); if(!this.nextFlash) this.nextFlash = now + 8000 + Math.random() * 15000;
+        if(now > this.nextFlash){ this.flash = 1; this.nextFlash = now + 9000 + Math.random() * 20000; }
+        if(this.flash > 0){ g.fillStyle = `rgba(235,240,255,${this.flash * .55})`; g.fillRect(0, 0, W, H); this.flash -= dt * (this.flash > .6 ? 2.5 : 4); } } } };
   const skyFx = {key:"", cv:null, rain:null, hz:-1};
   const skyDraw = () => { const k = th + wxKind(), W = el.clientWidth, Hh = Math.round(skyFx.hz); if(!skyFx.cv){ const c = skyFx.cv = document.createElement("canvas"); c.style.cssText = "position:absolute;left:0;top:0;width:100%;pointer-events:none;z-index:2;-webkit-mask-image:linear-gradient(#000 55%,transparent);mask-image:linear-gradient(#000 55%,transparent)"; el.appendChild(c);
-      const rn = skyFx.rain = document.createElement("div"); rn.style.cssText = "position:absolute;inset:0;pointer-events:none;z-index:3;display:none;opacity:.35;background-image:repeating-linear-gradient(104deg,transparent 0 9px,rgba(200,215,235,.55) 9px 10px,transparent 10px 23px);background-size:46px 46px;animation:fsdRain .45s linear infinite"; el.appendChild(rn);
+      skyFx.rain = rainFx.mk();
       const st = document.createElement("style"); st.textContent = "@keyframes fsdRain{from{background-position:0 0}to{background-position:-10px 46px}}"; document.head.appendChild(st); }
-    const cv = skyFx.cv; cv.style.display = Hh > 6 ? "block" : "none"; skyFx.rain.style.display = /rain|storm/.test(wxKind()) ? "block" : "none";
-    try{ const S = skyFor(th); el.style.background = S["fog-color"]; skyFx.rain.style.backgroundImage = `repeating-linear-gradient(104deg,transparent 0 9px,${th === "night" ? "rgba(200,215,235,.55)" : "rgba(95,110,130,.55)"} 9px 10px,transparent 10px 23px)`; }catch(e){}   /* longe, onde ainda não há mapa, vê-se a cor do nevoeiro e não branco */
+    const cv = skyFx.cv; cv.style.display = Hh > 6 ? "block" : "none"; rainFx.set(wxKind());
+    try{ const S = skyFor(th); el.style.background = S["fog-color"]; }catch(e){}   /* longe, onde ainda não há mapa, vê-se a cor do nevoeiro e não branco */
     if(Hh <= 6) return; const key = k + W + ":" + Hh; if(key === skyFx.key) return; skyFx.key = key;
     cv.width = Math.min(1600, W); cv.height = Hh; cv.style.height = Hh + "px"; const g = cv.getContext("2d"), r = (a => () => (a = (a * 16807) % 2147483647) / 2147483647)(42), kind = wxKind(), night = th === "night"; g.clearRect(0, 0, cv.width, Hh);
     if(night && /clear|part/.test(kind)){ const n = kind === "clear" ? cv.width * Hh / 2600 : cv.width * Hh / 9000; for(let i = 0; i < n; i++){ const x = r() * cv.width, y = r() * Hh, b = r(); g.fillStyle = `rgba(255,${235 + b * 20 | 0},${210 + b * 45 | 0},${.35 + b * .6})`; g.fillRect(x, y, b > .93 ? 2 : 1.2, b > .93 ? 2 : 1.2); } }
