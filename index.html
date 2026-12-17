@@ -3691,7 +3691,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v807";
+const APP_VERSION = "v808";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -9605,13 +9605,14 @@ function dgFit(){
     let sc = card.parentElement; while(sc && sc !== document.body && !(sc.scrollHeight > sc.clientHeight + 4 && /auto|scroll/.test(getComputedStyle(sc).overflowY))) sc = sc.parentElement;
     const scTop = sc && sc !== document.body ? sc.scrollTop : scrollY, cardTop = card.getBoundingClientRect().top + scTop;
     const full = innerHeight - topH - other - 24, fromTop = innerHeight - cardTop - other - 16;
-    const availH = Math.max(150, fromTop > full*.6 ? fromTop : full), W = row.clientWidth || card.clientWidth;
+    const FS = document.body.classList.contains("dgFull"), CAP = FS ? 4000 : 620;   /* v808: em ecrã total os mostradores usam o ecrã inteiro */
+    const availH = FS ? innerHeight - 36 : Math.max(150, fromTop > full*.6 ? fromTop : full), W = row.clientWidth || card.clientWidth;
     const ar = stack || DG.st === "futuro" ? 3 : DG.st === "oitenta" ? 30 / 13 : DG.st === "classico80" ? 16 / 9 : 1;   /* v796: «Anos 80» é largo (30:13) */
     let w;
-    if(stack || ar > 1){ const n = two ? 2 : 1; w = Math.min(W, (availH - (n - 1)*14)/n*ar, DG.st === "classico80" ? 1500 : 1100); }
-    else if(two){ const sideBySide = Math.min((W - 18)/2, availH, 620), stacked = Math.min(W, (availH - 14)/2, 620);
+    if(stack || ar > 1){ const n = two ? 2 : 1; w = Math.min(W, (availH - (n - 1)*14)/n*ar, FS ? 4000 : DG.st === "classico80" ? 1500 : 1100); }
+    else if(two){ const sideBySide = Math.min((W - 18)/2, availH, CAP), stacked = Math.min(W, (availH - 14)/2, CAP);
       w = sideBySide >= stacked*.8 ? sideBySide : stacked; row.style.flexWrap = sideBySide >= stacked*.8 ? "nowrap" : "wrap"; }
-    else w = Math.min(W, availH, 620);
+    else w = Math.min(W, availH, CAP);
     w = Math.max(100, Math.floor(w));
     [g, t].forEach(el => { if(!el) return; el.style.setProperty("max-width", w + "px", "important"); el.style.setProperty("width", w + "px", "important"); el.style.flex = "0 0 auto"; });
   }catch(e){}
@@ -10460,7 +10461,9 @@ try{ if(window.isSecureContext && navigator.geolocation) navigator.geolocation.w
   const rep0 = (c.speed != null && isFinite(c.speed)) ? c.speed : null;
   RDV.hist.push(pt); RDV.hist = RDV.hist.filter(x => ts - x.ts <= 12000);
   let der = null; const old = RDV.hist.find(x => ts - x.ts >= 2000);
-  if(old){ const d = rdDist(old, pt), dt = (ts - old.ts) / 1000, noise = Math.max(old.acc, pt.acc) * 0.6; der = d < noise ? 0 : d / dt; }
+  if(old){ const d = rdDist(old, pt), dt = (ts - old.ts) / 1000, noise = Math.max(old.acc, pt.acc) * 0.6; der = d < noise ? 0 : d / dt;
+    /* v808: posição por Wi-Fi/IP (precisão > 150 m) ou saltos impossíveis (> 260 km/h) não dão velocidade — viam-se 3763 km/h no portátil */
+    if(Math.max(old.acc, pt.acc) > 150 || der * 3.6 > 260) der = null; }
   /* v679: o browser do Tesla dá às vezes uma velocidade do GPS quase a zero com o carro a andar (visto: 1 km/h a 31 km/h);
      se a calculada pela posição discorda claramente, vale a calculada */
   let spd = rep0, how = "gps";
@@ -26829,6 +26832,11 @@ body.dgFull header.top,body.dgFull nav.rail,body.dgFull #tsPanel{display:none !i
 body.dgFull #dashSpeedCard{position:fixed !important;inset:0 !important;z-index:9000 !important;margin:0 !important;border-radius:0 !important;max-width:none !important;width:100vw !important;height:100vh !important;padding:56px 16px 12px !important;justify-content:center;overflow:hidden}
 body.dgFull #dgFullX{display:inline-flex;align-items:center;position:absolute !important;top:10px;right:12px;left:auto;width:auto;z-index:5 !important}
 body.dgFull #dgFullBtn{display:none}
+/* v808: em ecrã total só ficam os mostradores e o botão de sair */
+body.dgFull #dashSpeedCard > .row,body.dgFull #dgCredit{display:none !important}
+body.dgFull #dashSpeedCard{padding:10px 12px !important}
+body.dgFull #dgFullX{top:10px;right:12px;opacity:.75;background:rgba(10,14,20,.7);backdrop-filter:blur(6px)}
+body.dgFull #dgFullX:hover,body.dgFull #dgFullX:active{opacity:1}
 </style>
 <script>/* v738:
    · velocímetros: botão «⛶ Ecrã total» e botão «✕ Sair do ecrã total» (também sai com Esc);
@@ -26949,10 +26957,10 @@ body.layout-tesla .view.navview{height:calc(100vh - 160px)}
       if(!document.body.classList.contains("dgFull")) return _fit.apply(this, arguments);
       try{ const row = document.querySelector("#dashSpeedCard .dg-row"); if(!row) return;
         const g = $("dashGauge"), t = $("dashTach"), two = t && !t.hidden;
-        const W = row.clientWidth - 28, H = row.clientHeight - 8; if(W < 50 || H < 50) return;
-        const wide = row.classList.contains("dgStack") || DG.st === "futuro";
+        const W = row.clientWidth - 28, H = innerHeight - 44; if(W < 50 || H < 50) return;   /* v808: altura do ecrã (a da linha dependia do próprio mostrador) */
+        const AR = row.classList.contains("dgStack") || DG.st === "futuro" ? 3 : DG.st === "oitenta" ? 30 / 13 : DG.st === "classico80" ? 16 / 9 : 0, wide = AR > 0;
         let w, stack = false;
-        if(wide){ const n = two ? 2 : 1; w = Math.min(W, (H - (n - 1) * 12) / n * 3); stack = two; }
+        if(wide){ const n = two ? 2 : 1; w = Math.min(W, (H - (n - 1) * 12) / n * AR); stack = two; }
         else if(two){ const side = Math.min((W - 24) / 2, H), st = Math.min(W, (H - 12) / 2); if(side >= st * .8) w = side; else { w = st; stack = true; } }
         else w = Math.min(W, H);
         w = Math.max(100, Math.floor(w)); row.classList.toggle("dgFullStack", stack);
@@ -28542,7 +28550,7 @@ body.nvFull .navmapbox .nvbanner #nvNextText{font-size:14px !important}
 .c80 .lamp.on{color:#d8cdb2}.c80 .lamp.on i{background:#2bff88;box-shadow:0 0 1.2cqw #2bff88}
 .c80 .lamp.amb.on i{background:#ffb300;box-shadow:0 0 1.2cqw #ffb300}.c80 .lamp.red.on i{background:#ff3b2f;box-shadow:0 0 1.2cqw #ff3b2f}
 .c80 .clk{font-size:2.4cqw;font-weight:700;color:#ffd9a0;text-shadow:0 0 1cqw rgba(255,150,30,.55);letter-spacing:.08em}
-.c80 .mid{display:grid;grid-template-columns:1fr 1.7fr 1fr;gap:1.1cqw;min-height:0}
+.c80 .mid{display:grid;grid-template-columns:1fr 2.3fr 1fr;gap:1.1cqw;min-height:0}
 .c80 .pn{position:relative;border:.25cqw solid transparent;border-radius:1.2cqw;padding:1cqw;min-height:0;display:flex;flex-direction:column;
   background:linear-gradient(180deg,#191309,#0d0a06) padding-box,linear-gradient(160deg,#4f4129,#221a12 40%,#6b5a3a 55%,#1c150d) border-box}
 .c80 h4{margin:0 0 .6cqw;font:700 1.3cqw/1.2 "Courier New",monospace;letter-spacing:.3em;color:#a08c66;display:flex;justify-content:space-between;align-items:center}
@@ -28564,8 +28572,8 @@ body.nvFull .navmapbox .nvbanner #nvNextText{font-size:14px !important}
 .c80 .bar::after{content:"";position:absolute;inset:0;background:repeating-linear-gradient(180deg,transparent 0 .9cqw,rgba(0,0,0,.6) .9cqw 1.1cqw)}
 .c80 .bl{display:flex;gap:1.3cqw;justify-content:center;margin-top:.5cqw}.c80 .bl span{width:2.6cqw;text-align:center;font-size:1.1cqw;color:#8a7a5e}
 .c80 .bot{display:grid;grid-template-columns:1fr 1fr 1fr;gap:1.1cqw}
-.c80 .bot .pn{height:17.5cqw}
-.c80 .tl{font-size:1.35cqw;line-height:1.36;color:#a99a7c}
+.c80 .bot .pn{height:13.6cqw}
+.c80 .tl{font-size:1.15cqw;line-height:1.24;color:#a99a7c}
 .c80 .tl div{display:flex;justify-content:space-between;border-bottom:1px dashed #241c12;padding:.15cqw 0;letter-spacing:.05em}
 .c80 .tl b{color:#ffd9a0;font-weight:700}.c80 .tl b.ok{color:#2bff88}.c80 .tl b.wn{color:#ffb300}.c80 .tl b.rd{color:#ff5b4d}
 </style>
@@ -28599,7 +28607,7 @@ body.nvFull .navmapbox .nvbanner #nvNextText{font-size:14px !important}
     const Q = s => el.querySelector(s), C = {}; el.querySelectorAll("canvas[data-g]").forEach(c => C[c.dataset.g] = c);
     const fit = c => { const r = c.getBoundingClientRect(), d = Math.min(2, window.devicePixelRatio || 1), w = Math.max(10, Math.round(r.width * d)), h = Math.max(10, Math.round(r.height * d)); if(c.width !== w || c.height !== h){ c.width = w; c.height = h; } return c.getContext("2d"); };
     /* velocímetro analógico */
-    const drawSpd = v => { const c = C.spd, g = fit(c), W = c.width, H = c.height, cx = W / 2, R = Math.min(W * .44, H / 1.9), cy = R * 1.07 + (H - R * 1.9) / 2; g.clearRect(0, 0, W, H);
+    const drawSpd = v => { const c = C.spd, g = fit(c), W = c.width, H = c.height, cx = W / 2, R = Math.min(W * .46, H / 1.86), cy = R * 1.07 + (H - R * 1.9) / 2; g.clearRect(0, 0, W, H);
       const s0 = Math.PI * .75, s1 = Math.PI * 2.25, A = x => s0 + Math.max(0, Math.min(1, (x - lo) / (hi - lo))) * (s1 - s0), k = R / 400;
       const bg = g.createRadialGradient(cx, cy - R * .3, R * .2, cx, cy, R + 30 * k); bg.addColorStop(0, "#1a140c"); bg.addColorStop(1, "#0b0805");
       g.beginPath(); g.arc(cx, cy, R + 26 * k, 0, 7); g.fillStyle = bg; g.fill();
