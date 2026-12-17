@@ -716,18 +716,27 @@
     if(!props.scene || !PO || !nv.r || !nv.r.steps) return; const key = nv.r.total + ":" + PO.lat + ":" + th + ":" + drV; if(key === arrKey) return; arrKey = key;
     if(props.arr){ props.root.remove(props.arr); props.arr.traverse(o => { if(o.geometry) o.geometry.dispose(); }); } const G = props.arr = new T.Group(); props.root.add(G);
     const turnOf = st => { const a = st.arrow || "", m = st.maneuver && st.maneuver.modifier || ""; if(/↰|←|left/.test(a + m) && !/slight/.test(m)) return -2; if(/↱|→|right/.test(a + m) && !/slight/.test(m)) return 2; if(/↖|slight left/.test(a + m)) return -1; if(/↗|slight right/.test(a + m)) return 1; if(/↶|uturn/.test(a + m)) return 9; if(st.maneuver && /roundabout|rotary/.test(st.maneuver.type || "")) return 1; return 0; };   /* v783: rotunda: entrar pela direita */
+    /* v804: setas como as pintadas na estrada — haste fina e comprida, curva suave e ponta larga (medidas em metros; a frente é −y, a esquerda −x) */
+    const ribbon = (C, w, hw, hl) => { const L = [], R = [], n = C.length; for(let i = 0; i < n; i++){ const a = C[Math.max(0, i - 1)], b = C[Math.min(n - 1, i + 1)], dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1, nx = -dy / l, ny = dx / l;
+        L.push([C[i][0] + nx * w / 2, C[i][1] + ny * w / 2]); R.push([C[i][0] - nx * w / 2, C[i][1] - ny * w / 2]); }
+      const e = C[n - 1], f = C[n - 2], dx = e[0] - f[0], dy = e[1] - f[1], l = Math.hypot(dx, dy) || 1, ux = dx / l, uy = dy / l, nx = -uy, ny = ux, s = new T.Shape();
+      const pts = [...L, [e[0] + nx * hw, e[1] + ny * hw], [e[0] + ux * hl, e[1] + uy * hl], [e[0] - nx * hw, e[1] - ny * hw], ...R.reverse()];
+      s.moveTo(pts[0][0], pts[0][1]); pts.slice(1).forEach(p => s.lineTo(p[0], p[1])); s.closePath(); return s; };
     const shape = k => { const s = new T.Shape();
       if(k === 9){ /* v783: inversão de marcha — U com a ponta a voltar para trás */ s.moveTo(.55, 1.6); s.lineTo(.9, 1.6); s.lineTo(.9, -.3); s.absarc(0, -.3, .9, 0, Math.PI, true); s.lineTo(-.9, .4); s.lineTo(-1.3, .4); s.lineTo(-.72, 1.3); s.lineTo(-.14, .4); s.lineTo(-.55, .4); s.lineTo(-.55, -.3); s.absarc(0, -.3, .55, Math.PI, 0, false); s.closePath(); return s; }
-      if(!k){ s.moveTo(-.18, 1.6); s.lineTo(.18, 1.6); s.lineTo(.18, -.6); s.lineTo(.55, -.6); s.lineTo(0, -1.6); s.lineTo(-.55, -.6); s.lineTo(-.18, -.6); s.closePath(); return s; }
-      const g = Math.sign(k); s.moveTo(-.18 * g, 1.6); s.lineTo(.18 * g, 1.6); s.lineTo(.18 * g, -.2); s.lineTo(.6 * g, -.2); s.lineTo(.6 * g, -.55); s.lineTo(1.1 * g, 0); s.lineTo(.6 * g, -.55 - .55); s.lineTo(.6 * g, -.95); s.lineTo(-.18 * g, -.95); s.closePath(); return s; };
-    const mat = new T.MeshBasicMaterial({color:th === "night" ? 0xd8e0ea : 0xffffff, transparent:true, opacity:.9, depthWrite:false, side:T.DoubleSide});
+      const W = .45, HW = .85, HL = 1.9;
+      if(!k) return ribbon([[0, 2.6], [0, -1.1]], W, HW, HL);
+      const g = Math.sign(k), C = [[0, 2.6], [0, .2]];
+      if(Math.abs(k) === 1){ const a = 38 * Math.PI / 180; for(let i = 1; i <= 6; i++){ const t = i / 6 * a; C.push([g * (1.2 - 1.2 * Math.cos(t)), .2 - 1.2 * Math.sin(t)]); } C.push([C[C.length - 1][0] + g * Math.sin(a) * .5, C[C.length - 1][1] - Math.cos(a) * .5]); return ribbon(C, W, HW, HL); }
+      const Rr = 1.05; for(let i = 1; i <= 10; i++){ const t = i / 10 * Math.PI / 2; C.push([g * (Rr - Rr * Math.cos(t)), .2 - Rr * Math.sin(t)]); } C.push([g * (Rr + .35), .2 - Rr]); return ribbon(C, W, HW, HL * .9); };
+    const mat = new T.MeshBasicMaterial({color:th === "night" ? 0xd8e0ea : 0xffffff, transparent:true, opacity:.88, depthWrite:false, side:T.DoubleSide, polygonOffset:true, polygonOffsetFactor:-2});
     const c = nv.r.cum, P = nv.r.pts;
     nv.r.steps.forEach(st => { if(!st.maneuver || /depart|arrive/.test(st.maneuver.type)) return; const k = turnOf(st);
       [25, 60].forEach(back => { const sAt = st.at - back; if(sAt < 5) return; let i = 0; while(i < c.length - 2 && c[i + 1] < sAt) i++; const t = c[i + 1] > c[i] ? (sAt - c[i]) / (c[i + 1] - c[i]) : 0;
         const la = P[i][0] + (P[i + 1][0] - P[i][0]) * t, lo = P[i][1] + (P[i + 1][1] - P[i][1]) * t; if(Math.abs(la - PO.lat) * 110540 > 1500 || Math.abs(lo - PO.lon) * 87000 > 1500) return;
         const a0 = mx(P[i][0], P[i][1]), b0 = mx(P[i + 1][0], P[i + 1][1]), q = mx(la, lo), dx = b0.x - a0.x, dz = b0.z - a0.z, n = Math.hypot(dx, dz) || 1; let ux = dx / n, uz = dz / n, OX = -uz * LANE, OZ = ux * LANE;
         const dp = drAt(sAt); if(dp){ const q2 = mx(dp.la, dp.lo); OX = q2.x - q.x; OZ = q2.z - q.z; ux = dp.e; uz = -dp.n; }   /* v793: na linha colada à rua */
-        const g = new T.ShapeGeometry(shape(k)); g.rotateX(-Math.PI / 2); g.scale(1.1, 1, -1.55);   /* v786: tamanho real de uma seta pintada (~5 m × 1,2 m); ponta para a frente */
+        const g = new T.ShapeGeometry(shape(k)); g.rotateX(-Math.PI / 2); g.scale(1, 1, -1);   /* v804: já em metros (≈ 5 m de comprimento); ponta para a frente */
         const m = new T.Mesh(g, mat); m.position.set(q.x + OX, .07, q.z + OZ); m.rotation.y = Math.atan2(-ux, -uz); m.userData.s = sAt; G.add(m);
         /* v787: nas rotundas, o número da saída pintado ao lado da seta */
         const ex = st.maneuver && /roundabout|rotary/.test(st.maneuver.type || "") && st.maneuver.exit; if(ex && back === 25){
