@@ -3691,7 +3691,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v804";
+const APP_VERSION = "v805";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -28513,5 +28513,21 @@ body.nvFull .navmapbox .nvbanner #nvNextText{font-size:14px !important}
 .fsdMk2.near.radar .lim{animation:fsdLim 1s ease-in-out infinite alternate}
 @keyframes fsdLim{to{transform:scale(1.12)}}
 </style>
+<style>
+/* v805: no mapa Waze, botão para abrir o percurso escolhido no mapa ao vivo oficial do Waze */
+#nvWazeRoute{position:absolute;left:50%;bottom:92px;transform:translateX(-50%);z-index:1100;display:none;align-items:center;gap:8px;min-height:52px;padding:0 18px;border-radius:26px;border:1px solid #ffffff2a;background:rgba(12,17,26,.92);color:#fff;font:700 16px var(--f-display,system-ui);box-shadow:0 10px 26px #0008;cursor:pointer}
+.navmapbox.nvWazeOn #nvWazeRoute.on{display:flex}
+</style>
+<script>/* v805: o mapa embutido do Waze (embed.waze.com) só aceita centro, zoom e pino — não desenha percursos, e as regras do Waze não deixam
+   sobrepor outro mapa. Com um percurso escolhido, este botão abre o mesmo percurso (origem → destino) no mapa ao vivo oficial do Waze,
+   com o trânsito e os alertas de agora. */
+(function(){
+  const box = document.querySelector(".navmapbox"); if(!box) return;
+  const b = document.createElement("button"); b.id = "nvWazeRoute"; b.type = "button"; b.setAttribute("data-testid", "waze-open-route"); b.innerHTML = "🚦 Ver este percurso no Waze"; box.appendChild(b);
+  b.onclick = () => { try{ if(!nv.dest) return; const f = nv.pos || (typeof carPos === "function" ? carPos() : null);
+      openExt("https://www.waze.com/live-map/directions?to=ll." + nv.dest.lat + "%2C" + nv.dest.lon + (f && isFinite(f.lat) ? "&from=ll." + f.lat + "%2C" + f.lon : "")); }catch(e){} };
+  setInterval(() => { try{ b.classList.toggle("on", !!(typeof nv !== "undefined" && nv.dest && (cfg.nvMapSrc || "osm") === "waze")); }catch(e){} }, 1000);
+})();
+</script>
 </body>
 </html>
