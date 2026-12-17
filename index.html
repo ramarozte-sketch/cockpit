@@ -3691,7 +3691,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v810";
+const APP_VERSION = "v811";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -28725,17 +28725,25 @@ body.dgFull #dashSpeedCard .dg-row{top:54px !important;bottom:10px !important}
     const setW = (els, w) => els.forEach(el => { if(!el) return; el.style.setProperty("max-width", w + "px", "important"); el.style.setProperty("width", w + "px", "important"); el.style.flex = "0 0 auto"; });
     let busy = false;
     dgFit = function(){
+      /* v811: «Anos 80» e «Clássico anos 80» não desenham conta-rotações (já têm a potência no próprio mostrador): o bloco vazio
+         contava como segundo mostrador e o principal ficava a metade do tamanho, em cima */
+      try{ const t0 = $("dashTach"); if(t0){ const empty = !t0.childElementCount;
+        if(empty && !t0.hidden){ t0.hidden = true; t0.dataset.autoHid = "1"; }
+        else if(!empty && t0.dataset.autoHid){ delete t0.dataset.autoHid; t0.hidden = cfg.dgTach === false || cfg.dgTach === undefined ? t0.hidden : false; } } }catch(e){}
       _f.apply(this, arguments); if(busy) return; busy = true;
       try{
         const card = $("dashSpeedCard"), row = card && card.querySelector(".dg-row"), g = $("dashGauge"), t = $("dashTach"); if(!row || !g || !card.getClientRects().length) return;   /* em ecrã total o cartão é «fixed»: offsetParent é null */
         const two = t && !t.hidden, FS = document.body.classList.contains("dgFull"), vh = (window.visualViewport && visualViewport.height) || innerHeight;
         const AR = row.classList.contains("dgStack") || DG.st === "futuro" ? 3 : DG.st === "oitenta" ? 30 / 13 : DG.st === "classico80" ? 16 / 9 : 1;
         let maxW, maxH;
-        if(FS){ const rr = row.getBoundingClientRect(); maxW = rr.width - 24; maxH = Math.min(rr.height, vh - Math.max(0, rr.top) - 8) - 4; }
+        if(FS){ row.style.flexWrap = ""; const rr = row.getBoundingClientRect(); maxW = rr.width - 24; maxH = Math.min(rr.height, vh - Math.max(0, rr.top) - 8) - 4; }
         else { const top = document.querySelector(".top"), topH = top ? top.getBoundingClientRect().height : 60; maxW = row.clientWidth || card.clientWidth - 32; maxH = vh - topH - 34; }
         if(maxW < 80 || maxH < 80) return;
         const els = [g, t];
         if(!two){ setW(els, Math.max(100, Math.floor(Math.min(maxW, maxH * AR)))); }   /* um só: o maior que cabe */
+        else if(!FS){   /* v811: com conta-rotações, fora do ecrã total também crescem (lado a lado os redondos, um por cima do outro os largos) */
+          if(AR > 1){ row.style.flexWrap = "wrap"; setW(els, Math.max(100, Math.floor(Math.min(maxW, (maxH - 14) / 2 * AR)))); }
+          else { const side = Math.min((maxW - 18) / 2, maxH), st2 = Math.min(maxW, (maxH - 14) / 2); const sbs = side >= st2 * .8; row.style.flexWrap = sbs ? "nowrap" : "wrap"; setW(els, Math.max(100, Math.floor(sbs ? side : st2))); } }
         /* corrige pelo que ficou desenhado: se for mais alto do que o espaço, encolhe na mesma proporção */
         for(let k = 0; k < 3; k++){ const B = [realBox(g)].concat(two ? [realBox(t)] : []);
           const T = Math.min(...B.map(x => x.t)), Bo = Math.max(...B.map(x => x.b)), L = Math.min(...B.map(x => x.l)), R = Math.max(...B.map(x => x.r));
