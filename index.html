@@ -3691,7 +3691,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v796";
+const APP_VERSION = "v798";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -10481,7 +10481,7 @@ function rdProject(p){ const v = Math.max(0, (p.kmh || 0) / 3.6), hd = p.hd != n
   const dt = Math.min(4, Math.max(0, (Date.now() - (p.t || Date.now())) / 1000) + (RD.gps && p === RD.gps ? RD_LAG : 2.0)), d = v * dt, r = Math.PI / 180, R = 6371000;
   const la = p.lat * r, lo = p.lon * r, a = hd * r, dr = d / R; const la2 = Math.asin(Math.sin(la) * Math.cos(dr) + Math.cos(la) * Math.sin(dr) * Math.cos(a)); const lo2 = lo + Math.atan2(Math.sin(a) * Math.sin(dr) * Math.cos(la), Math.cos(dr) - Math.sin(la) * Math.sin(la2));
   return Object.assign({}, p, {lat:la2 / r, lon:lo2 / r, hd}); }
-function rdBeep(n){ try{ const C = rdBeep.c || (rdBeep.c = new (window.AudioContext || window.webkitAudioContext)()); if(C.state === "suspended") C.resume(); const t0 = C.currentTime;
+function rdBeep(n){ try{ const C = rdBeep.c || (rdBeep.c = (window.__nvVolCtx || (x => x))(new (window.AudioContext || window.webkitAudioContext)())); if(C.state === "suspended") C.resume(); const t0 = C.currentTime;
   for(let i = 0; i < (n || 1); i++){ const o = C.createOscillator(), g = C.createGain(); o.type = "sine"; o.frequency.value = i % 2 ? 1320 : 880; g.gain.setValueAtTime(0, t0 + i * .18); g.gain.linearRampToValueAtTime(.35, t0 + i * .18 + .02); g.gain.linearRampToValueAtTime(0, t0 + i * .18 + .15); o.connect(g).connect(C.destination); o.start(t0 + i * .18); o.stop(t0 + i * .18 + .16); } }catch(e){} }
 function rdFast(){
   if(!cfg.radarOn) return; const p0 = rdPos(); if(!p0){ $("rdBanner").hidden = true; return; }
@@ -21429,7 +21429,7 @@ select option,select optgroup{background:#fff;color:#111}
         const t = ttsQ.shift(); if(!t){ onEnd && onEnd(); return; }
         const u = "https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=" + lang + "&q=" + encodeURIComponent(t);
         try{ if(ttsA){ ttsA.onended = ttsA.onerror = null; ttsA.pause(); ttsA.removeAttribute("src"); } }catch(e){}   /* v451: nunca duas vozes ao mesmo tempo */
-        const a = ttsA = new Audio(viaPx && typeof px === "function" ? px(u) : u); a._noAmp = true; a.playbackRate = Math.max(0.7, Math.min(1.5, rate || 1));
+        const a = ttsA = new Audio(viaPx && typeof px === "function" ? px(u) : u); a._noAmp = true; try{ a.volume = window.__nvVolV ? window.__nvVolV() : 1; }catch(e){} a.playbackRate = Math.max(0.7, Math.min(1.5, rate || 1));
         /* voz grave sem proxy: toca mais devagar sem manter o tom (fica mais grave e um pouco mais lenta) */
         if(deep){ try{ a.preservesPitch = false; a.mozPreservesPitch = false; a.webkitPreservesPitch = false; }catch(e){} a.playbackRate = Math.max(.7, .84 * (rate || 1)); }
         /* v451: o erro do áudio e a recusa do play() chegavam os dois e cada um lançava a voz pelo proxy: duas vozes desfasadas (eco na navegação). Agora a troca acontece uma só vez */
@@ -21502,7 +21502,7 @@ select option,select optgroup{background:#fff;color:#111}
     };
     const playUrl = (url, rate, onEnd, onFail) => {
       try{ if(ttsA){ ttsA.onended = ttsA.onerror = null; ttsA.pause(); } }catch(e){}
-      const a = ttsA = new Audio(url); a._noAmp = true; a.playbackRate = Math.max(0.7, Math.min(1.5, rate || 1));
+      const a = ttsA = new Audio(url); a._noAmp = true; try{ a.volume = window.__nvVolV ? window.__nvVolV() : 1; }catch(e){} a.playbackRate = Math.max(0.7, Math.min(1.5, rate || 1));
       a.onended = () => { if(ttsA === a){ onEnd && onEnd(); } URL.revokeObjectURL(url); };
       a.onerror = () => { if(ttsA === a) onFail(); };
       a.play().catch(e => { if(e && e.name === "AbortError") return; if(ttsA === a) onFail(); });
@@ -27473,7 +27473,7 @@ body.nvOn:not(.nvFull) .nvmapbtns{left:auto}
   const ttRoute = () => { const T = window.__TT; return T && T.routes && T.routes[T.sel || 0] || null; };
   const idxOn = p => { try{ if(typeof nv === "undefined" || !nv.r || !nv.r.pts) return null; const pr = nvProject(p.lat, p.lon); return pr && pr.d < 40 ? pr : null; }catch(e){ return null; } };
   let lim = null, overSince = 0, lastChime = 0;
-  const chime = () => { try{ const AC = window.AudioContext || window.webkitAudioContext; const c = chime.c || (chime.c = new AC()); const t = c.currentTime;
+  const chime = () => { try{ const AC = window.AudioContext || window.webkitAudioContext; const c = chime.c || (chime.c = (window.__nvVolCtx || (x => x))(new AC())); const t = c.currentTime;
       [0, .18].forEach(d => { const o = c.createOscillator(), g = c.createGain(); o.type = "sine"; o.frequency.value = 1320; g.gain.setValueAtTime(0, t + d); g.gain.linearRampToValueAtTime(.25, t + d + .02); g.gain.linearRampToValueAtTime(0, t + d + .14); o.connect(g).connect(c.destination); o.start(t + d); o.stop(t + d + .16); }); }catch(e){} };
   const tick = async () => { try{
     if(!document.body.classList.contains("nvOn")) return; const p = pos(); if(!p) return;
@@ -27792,6 +27792,8 @@ body.fsdOn .navmapbox .leaflet-control-zoom{display:none}
     const tx = (m, f) => db().then(d => new Promise((ok, no) => { const t = d.transaction("osm", m), st = t.objectStore("osm"), r = f(st); t.oncomplete = () => ok(r && r.result); t.onerror = () => no(t.error); }));
     return {get:k => tx("readonly", s => s.get(k)).catch(() => null), put:(k, v) => tx("readwrite", s => s.put(v, k)).catch(() => null),
       trim:() => db().then(d => new Promise(ok => { const t = d.transaction("osm", "readwrite"), st = t.objectStore("osm"), all = []; st.openCursor().onsuccess = e => { const c = e.target.result; if(c){ all.push([c.key, c.value && c.value.t || 0]); c.continue(); } else { all.sort((a, b) => a[1] - b[1]).slice(0, Math.max(0, all.length - 150)).forEach(x => st.delete(x[0])); } }; t.oncomplete = ok; })).catch(() => null)}; })();
+  /* v798: passeios (etiquetas sidewalk do OSM) */
+  const swOf = t => { const v = t.sidewalk || t["sidewalk:both"] && (t["sidewalk:both"] === "no" ? "no" : "both") || ""; if(v) return v; const l = t["sidewalk:left"], r = t["sidewalk:right"]; if(l || r){ const L = l && l !== "no" && l !== "separate", R = r && r !== "no" && r !== "separate"; return L && R ? "both" : L ? "left" : R ? "right" : "no"; } return ""; };
   const parse = j => {
       const roads = [], bld = [], sig = [], trees = [], green = [], cross = [], lamps = [];
       (j.elements || []).forEach(e => { const t = e.tags || {};
@@ -27799,7 +27801,7 @@ body.fsdOn .navmapbox .leaflet-control-zoom{display:none}
         if(!e.geometry || e.geometry.length < 2) return; const pts = e.geometry.map(g => [g.lat, g.lon]);
         if(t.leisure || t.landuse){ green.push(pts); return; }
         if(t.building){ let h = parseFloat(t.height); if(!(h > 0)){ const lv = parseFloat(t["building:levels"]); h = lv > 0 ? lv * 3.1 + 1 : 7 + ((e.id % 5) * 1.3); } bld.push({pts, h:Math.min(120, h), lv:parseFloat(t["building:levels"]) || 0, kind:t.building, roof:t["roof:shape"] || "", col:t["building:colour"] || "", id:e.id}); }
-        else if(t.highway){ const ln = parseInt(t.lanes, 10); let w = ROADW[t.highway] || 6; if(ln > 0) w = Math.max(w, ln * 3.3 + (t.oneway === "yes" ? 0 : .5)); roads.push({pts, w, main:/motorway|trunk|primary/.test(t.highway), oneway:t.oneway === "yes" || t.junction === "roundabout", lanes:ln || 0, round:t.junction === "roundabout"}); } });
+        else if(t.highway){ const ln = parseInt(t.lanes, 10); let w = ROADW[t.highway] || 6; if(ln > 0) w = Math.max(w, ln * 3.3 + (t.oneway === "yes" ? 0 : .5)); roads.push({pts, w, main:/motorway|trunk|primary/.test(t.highway), oneway:t.oneway === "yes" || t.junction === "roundabout", lanes:ln || 0, round:t.junction === "roundabout", hw:t.highway, sw:swOf(t)}); } });
       return {roads, bld, sig, trees, green, cross, lamps}; };
   /* v764: a box faz o trabalho pesado — vai ao OpenStreetMap, simplifica e guarda; o carro só recebe o essencial */
   const boxB = () => { try{ const b = (typeof castBases === "function" ? castBases() : []).find(x => x.nome === "box"); return b && b.base ? {u:String(b.base).replace(/\/+$/, "") + "/osm3d?k=" + encodeURIComponent(b.key || ""), } : null; }catch(e){ return null; } };
@@ -28211,7 +28213,7 @@ body.nvFull:not(.nvOn) #nvFullInfo{display:none}
 <script>/* v772: som próprio por tipo de alerta + indicador de modo (Direto/Proxy e descodificador) no topo */
 (function(){
   let C = null;
-  const ctx = () => { C = C || new (window.AudioContext || window.webkitAudioContext)(); if(C.state === "suspended") C.resume(); return C; };
+  const ctx = () => { C = C || (window.__nvVolCtx || (x => x))(new (window.AudioContext || window.webkitAudioContext)()); if(C.state === "suspended") C.resume(); return C; };
   const tone = (t0, f, d, type, vol, f2) => { const c = ctx(), o = c.createOscillator(), g = c.createGain(); o.type = type || "sine";
     o.frequency.setValueAtTime(f, t0); if(f2) o.frequency.linearRampToValueAtTime(f2, t0 + d);
     g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(vol || .35, t0 + .02); g.gain.setValueAtTime(vol || .35, t0 + d - .04); g.gain.linearRampToValueAtTime(0, t0 + d);
@@ -28428,6 +28430,47 @@ body.nvFull:not(.nvOn) #nvFullInfo{display:none}
       try{ LZ.log("dashboard: tema Anos 80", {on:now === "oitenta"}); }catch(e){} };
     if(typeof currentView !== "undefined" && currentView === "dash" && dashStyle() === "oitenta") dashGaugeBuild();
   }catch(e){}
+})();
+</script>
+<style>
+/* v797: volume das vozes e dos alertas durante a viagem */
+#nvVolPop{position:fixed;left:50%;bottom:96px;transform:translateX(-50%);z-index:1200;display:flex;align-items:center;gap:10px;padding:10px 14px;border-radius:18px;background:rgba(12,17,26,.94);border:1px solid #ffffff22;box-shadow:0 10px 30px #0008;color:#fff;font:600 15px system-ui}
+#nvVolPop[hidden]{display:none}
+#nvVolPop button{width:48px;height:48px;border-radius:50%;border:none;background:#ffffff18;color:#fff;font-size:24px;cursor:pointer}
+#nvVolPop input{width:220px;accent-color:#4fc3f7}
+#nvVolPop .v{min-width:52px;text-align:right;font-variant-numeric:tabular-nums}
+#nvVolPop .t{font-size:12px;opacity:.7;max-width:70px;line-height:1.1}
+</style>
+<script>/* v797: volume das vozes (instruções, avisos) e dos sons de alerta — botão 🎚️ na barra do mapa, com − / + durante a viagem */
+(function(){
+  try{
+    const V = () => { const v = cfg.nvVol; return v == null || v === "" ? 1 : Math.max(0, Math.min(1, +v / 100)); };
+    window.__nvVolV = V;
+    const ctxs = [];
+    /* os sons de alerta passam por um controlo de volume próprio (o resto do Cockpit não muda) */
+    window.__nvVolCtx = c => { try{ if(!c || c.__nvVol) return c; const g = c.createGain(); g.gain.value = V(); g.connect(c.destination);
+        Object.defineProperty(c, "destination", {value:g, configurable:true}); c.__nvVol = g; ctxs.push(c); }catch(e){} return c; };
+    const sp = speechSynthesis && speechSynthesis.speak && speechSynthesis.speak.bind(speechSynthesis);
+    if(sp) speechSynthesis.speak = u => { try{ u.volume = V(); }catch(e){} return sp(u); };
+    const apply = () => { ctxs.forEach(c => { try{ c.__nvVol.gain.setTargetAtTime(V(), c.currentTime, .05); }catch(e){} }); try{ if(typeof ttsA !== "undefined" && ttsA) ttsA.volume = V(); }catch(e){} };
+    const set = v => { cfg.nvVol = Math.max(0, Math.min(100, Math.round(v / 10) * 10)); saveCfg(); apply(); paint(); };
+    const bx = document.querySelector(".nvmapbtns"); if(!bx) return;
+    const b = document.createElement("button"); b.className = "btn"; b.id = "nvVolBtn";
+    const paint = () => { const p = Math.round(V() * 100); b.innerHTML = '<b class="nfI" style="font-weight:400">' + (p === 0 ? "🔈" : "🎚️") + '</b><span class="nfL">Volume ' + p + "%</span>"; b.setAttribute("aria-label", "Volume das vozes e alertas: " + p + "%"); b.title = b.getAttribute("aria-label"); b._v752 = b.textContent.trim();
+      const pv = document.querySelector("#nvVolPop .v"), r = document.querySelector("#nvVolPop input"); if(pv) pv.textContent = p + "%"; if(r && document.activeElement !== r) r.value = p; };
+    const pop = document.createElement("div"); pop.id = "nvVolPop"; pop.hidden = true;
+    pop.innerHTML = '<span class="t">Voz e alertas</span><button type="button" data-d="-10" aria-label="Baixar o volume">−</button><input type="range" min="0" max="100" step="10" aria-label="Volume das vozes e alertas"><button type="button" data-d="10" aria-label="Subir o volume">+</button><span class="v"></span><button type="button" data-t="1" aria-label="Ouvir o volume">▶</button>';
+    document.body.appendChild(pop);
+    let tm = 0; const keep = () => { clearTimeout(tm); tm = setTimeout(() => { pop.hidden = true; }, 6000); };
+    const test = () => { try{ const p = Math.round(V() * 100); if(p > 0){ rdBeep && rdBeep(1); setTimeout(() => { try{ (typeof ckTTS === "function" ? ckTTS : speak)("Volume a " + p + " por cento"); }catch(e){} }, 350); } }catch(e){} };
+    pop.addEventListener("click", e => { const t = e.target.closest("button"); keep(); if(!t) return; if(t.dataset.t){ test(); return; } set(Math.round(V() * 100) + (+t.dataset.d)); clearTimeout(pop._tt); pop._tt = setTimeout(test, 500); });
+    pop.querySelector("input").addEventListener("input", e => { keep(); set(+e.target.value); });
+    pop.querySelector("input").addEventListener("change", () => test());
+    b.onclick = e => { e.stopPropagation(); pop.hidden = !pop.hidden; if(!pop.hidden){ paint(); keep(); } };
+    document.addEventListener("pointerdown", e => { if(!pop.hidden && !pop.contains(e.target) && e.target !== b && !b.contains(e.target)) pop.hidden = true; }, true);
+    const s0 = document.getElementById("nvSound"); if(s0 && s0.nextSibling) bx.insertBefore(b, s0.nextSibling); else bx.appendChild(b);
+    paint(); apply();
+  }catch(e){ console.log("v797", e); }
 })();
 </script>
 </body>

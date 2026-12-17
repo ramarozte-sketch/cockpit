@@ -14,7 +14,7 @@ Usa só a biblioteca padrão do Python. Configuração em /etc/cockpit-yt.conf:
 import base64, collections, hashlib, json, math, os, random, re, socket, ssl, struct, sys, threading, time
 import urllib.error, urllib.parse, urllib.request
 
-VERSION = "1.32"
+VERSION = "1.33"
 CONF = os.environ.get("COCKPIT_YT_CONF", "/etc/cockpit-yt.conf")
 ALPH = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 MAXH = 480
@@ -1474,8 +1474,18 @@ def _osm_parse(j):
             except Exception: ln = 0
             if ln > 0: w = max(w, ln * 3.3 + (0 if t.get("oneway") == "yes" else .5))
             roads.append({"pts": pts, "w": w, "main": bool(re.search("motorway|trunk|primary", hw)), "oneway": t.get("oneway") == "yes" or t.get("junction") == "roundabout",
-                          "lanes": ln, "round": t.get("junction") == "roundabout"})
+                          "lanes": ln, "round": t.get("junction") == "roundabout", "hw": hw, "sw": _osm_sw(t)})
     return {"roads": roads, "bld": bld, "sig": sig, "trees": trees, "green": green, "cross": cross, "lamps": lamps}
+
+def _osm_sw(t):
+    """v1.33: passeios (etiquetas sidewalk do OSM) -> both/left/right/no/separate ou vazio"""
+    v = t.get("sidewalk") or ("" if not t.get("sidewalk:both") else ("no" if t.get("sidewalk:both") == "no" else "both"))
+    if v: return v
+    l, r = t.get("sidewalk:left"), t.get("sidewalk:right")
+    if l or r:
+        L = bool(l) and l not in ("no", "separate"); R = bool(r) and r not in ("no", "separate")
+        return "both" if L and R else "left" if L else "right" if R else "no"
+    return ""
 
 def _osm_split(A, key):
     la, lo = [float(x) for x in key.split(",")]; kl = math.cos(la * math.pi / 180)
