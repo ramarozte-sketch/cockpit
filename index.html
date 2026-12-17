@@ -3691,7 +3691,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v809";
+const APP_VERSION = "v810";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -27424,7 +27424,7 @@ body.nvFull:has(#trBanner:not([hidden])) #rdBanner{bottom:150px !important}
   const box = document.querySelector(".navmapbox");
   setInterval(() => { try{
     if(!document.body.classList.contains("nvOn") || document.body.classList.contains("nvFull")) return;
-    const ban = document.getElementById("nvBanner"); if(box && ban) box.style.setProperty("--nfTop", (ban.hidden ? 16 : ban.offsetTop + ban.offsetHeight + 10) + "px");
+    /* v810: a posição (--nfTop) passou a ser medida noutro sítio, com as faixas incluídas */
     if(window.__nfAlerts) window.__nfAlerts();
   }catch(e){} }, 1000);
 })();
@@ -28689,6 +28689,65 @@ body.nvFull .navmapbox .nvbanner #nvNextText{font-size:14px !important}
       try{ TACH.prof = ""; dashTachSync(); }catch(e){} try{ dashPhotoSync(); }catch(e){} try{ dashSoundSync(); }catch(e){} try{ engUi(); }catch(e){} };
     if(typeof currentView !== "undefined" && currentView === "dash" && dashStyle() === "classico80") dashGaugeBuild();
   }catch(e){}
+})();
+</script>
+<style>
+/* v810: marcadores sobrepostos escondidos; alertas sempre por baixo do cartão da rua (também em ecrã total) */
+.fsdMk2.mkHid{visibility:hidden !important}
+body.nvFull #nfAlerts{top:var(--nfTop,122px) !important;transition:top .2s}
+</style>
+<script>/* v810: mede o fundo real do cartão da rua (texto, faixas e «Depois») e põe os alertas logo abaixo */
+(function(){
+  const box = document.querySelector(".navmapbox"); if(!box) return;
+  const place = () => { try{
+    if(!document.body.classList.contains("nvOn") && !document.body.classList.contains("nvFull")) return;
+    const ban = document.getElementById("nvBanner"), br = box.getBoundingClientRect(); let bot = 16;
+    if(ban && !ban.hidden){ let b = ban.getBoundingClientRect().bottom; ban.querySelectorAll("*").forEach(c => { const r = c.getBoundingClientRect(); if(r.height && r.bottom > b && r.bottom - b < 200) b = r.bottom; }); bot = b - br.top + 10; }
+    const v = Math.round(bot) + "px"; if(box.style.getPropertyValue("--nfTop") !== v) box.style.setProperty("--nfTop", v);
+  }catch(e){} };
+  setInterval(place, 300);
+  try{ const b = document.getElementById("nvBanner"); if(b && window.ResizeObserver) new ResizeObserver(place).observe(b); }catch(e){}
+})();
+</script>
+<style>
+/* v810: em ecrã total os comandos estão escondidos — a linha dos mostradores usa a altura toda (só fica espaço para «Sair») */
+body.dgFull #dashSpeedCard .dg-row{top:54px !important;bottom:10px !important}
+</style>
+<script>/* v810: os mostradores ocupam quase toda a área, normal e ecrã total, e nunca saem dela.
+   Mede o tamanho real desenhado (não só a proporção esperada) e encolhe se passar dos limites — no browser do Tesla
+   a janela é pequena (≈ 970×650) e o «Anos 80»/«Clássico» saíam cortados em cima. */
+(function(){
+  try{
+    const _f = dgFit;
+    const realBox = el => { const r = el.getBoundingClientRect(); let t = r.top, b = r.bottom, l = r.left, rt = r.right;
+      el.querySelectorAll(":scope > *").forEach(c => { const q = c.getBoundingClientRect(); if(q.width && q.height){ t = Math.min(t, q.top); b = Math.max(b, q.bottom); l = Math.min(l, q.left); rt = Math.max(rt, q.right); } });
+      return {t, b, l, r:rt}; };
+    const setW = (els, w) => els.forEach(el => { if(!el) return; el.style.setProperty("max-width", w + "px", "important"); el.style.setProperty("width", w + "px", "important"); el.style.flex = "0 0 auto"; });
+    let busy = false;
+    dgFit = function(){
+      _f.apply(this, arguments); if(busy) return; busy = true;
+      try{
+        const card = $("dashSpeedCard"), row = card && card.querySelector(".dg-row"), g = $("dashGauge"), t = $("dashTach"); if(!row || !g || !card.getClientRects().length) return;   /* em ecrã total o cartão é «fixed»: offsetParent é null */
+        const two = t && !t.hidden, FS = document.body.classList.contains("dgFull"), vh = (window.visualViewport && visualViewport.height) || innerHeight;
+        const AR = row.classList.contains("dgStack") || DG.st === "futuro" ? 3 : DG.st === "oitenta" ? 30 / 13 : DG.st === "classico80" ? 16 / 9 : 1;
+        let maxW, maxH;
+        if(FS){ const rr = row.getBoundingClientRect(); maxW = rr.width - 24; maxH = Math.min(rr.height, vh - Math.max(0, rr.top) - 8) - 4; }
+        else { const top = document.querySelector(".top"), topH = top ? top.getBoundingClientRect().height : 60; maxW = row.clientWidth || card.clientWidth - 32; maxH = vh - topH - 34; }
+        if(maxW < 80 || maxH < 80) return;
+        const els = [g, t];
+        if(!two){ setW(els, Math.max(100, Math.floor(Math.min(maxW, maxH * AR)))); }   /* um só: o maior que cabe */
+        /* corrige pelo que ficou desenhado: se for mais alto do que o espaço, encolhe na mesma proporção */
+        for(let k = 0; k < 3; k++){ const B = [realBox(g)].concat(two ? [realBox(t)] : []);
+          const T = Math.min(...B.map(x => x.t)), Bo = Math.max(...B.map(x => x.b)), L = Math.min(...B.map(x => x.l)), R = Math.max(...B.map(x => x.r));
+          const f = Math.min(maxH / (Bo - T), (maxW + (two ? 24 : 0)) / (R - L)); if(!(f < .99)) break;
+          setW(els, Math.max(100, Math.floor(parseFloat(g.style.width) * f))); }
+      }catch(e){} finally{ busy = false; }
+    };
+    /* ao entrar/sair do ecrã total e quando a janela muda, volta a medir (o layout do Tesla assenta tarde) */
+    let last = "";
+    setInterval(() => { try{ const k = document.body.classList.contains("dgFull") + ":" + innerWidth + "x" + innerHeight + ":" + (window.visualViewport ? Math.round(visualViewport.height) : 0) + ":" + (DG && DG.st);
+      const card = $("dashSpeedCard"); if(!card || !card.getClientRects().length) { last = ""; return; } if(k !== last){ last = k; dgFit(); setTimeout(dgFit, 250); } }catch(e){} }, 500);
+  }catch(e){ console.log("v810 dgFit", e); }
 })();
 </script>
 </body>

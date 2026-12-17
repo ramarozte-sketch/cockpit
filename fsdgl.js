@@ -268,17 +268,40 @@
     if(!DR || DR.r !== nv.r || DR.t !== SGt || sN > DR.s0 + 1500 || sN < DR.s0 - 50){ try{ DR = buildDR(sN); drV++; if(DR && !drCheck.lg){ drCheck.lg = 1; log("vista 3D: percurso colado às ruas", {colado:Math.round(DR.snap * 100) + "%"}); } }catch(e){ DR = null; } } };
   /* trânsito no percurso: troços [s1, s2] lentos (laranja) ou parados (vermelho), das filas da TomTom/Waze */
   let jamKey = "", JR = [];
-  const jamRanges = () => { const TR = window.__TR, J = cfg.trafficOn === false ? [] : (TR && TR.jams || []); const k = (nv.r && nv.r.total) + ":" + J.length + ":" + (J[0] && J[0].id) + ":" + (J.length && J[J.length - 1].id);
+  /* v810: correspondência tolerante — cada ponto da fila (amostrado a ~15 m) é projetado no percurso; conta o troço coberto
+     se a maioria dos pontos ficar a ≤ 45 m e a fila andar no nosso sentido. Junta também os alertas de fila (início/fim)
+     e a própria velocidade: parado > 40 s = vermelho, lento (< 15 km/h) durante 60 s = laranja, 200 m à frente. */
+  const own = {t0:0, slow0:0, lv:0, at:0};
+  const ownJam = () => { const G = typeof RD !== "undefined" && RD.gps || null, now = Date.now(); if(!G || now - (G.t || 0) > 5000 || !isFinite(G.kmh) || !(typeof nv !== "undefined" && nv.active)){ own.t0 = own.slow0 = 0; own.lv = 0; return 0; }
+    const v = +G.kmh, left = nv.r && nv.r.total ? nv.r.total - (nv.s || 0) : 1e9;
+    if(v < 4){ if(!own.t0) own.t0 = now; } else own.t0 = 0;
+    if(v < 15){ if(!own.slow0) own.slow0 = now; } else own.slow0 = 0;
+    const lv = left < 60 ? 0 : own.t0 && now - own.t0 > 40000 ? 2 : own.slow0 && now - own.slow0 > 60000 ? 1 : 0;
+    if(lv !== own.lv){ own.lv = lv; own.at = nv.s || 0; try{ log("vista 3D: trânsito pela tua velocidade", {nivel:lv ? (lv === 2 ? "parado" : "lento") : "livre"}); }catch(e){} }
+    return lv; };
+  const jamRanges = () => { const TR = window.__TR, off = cfg.trafficOn === false, J = off ? [] : (TR && TR.jams || []), A = off ? [] : (TR && TR.alerts || []).filter(a => a.jam), ol = ownJam();
+    const k = (nv.r && nv.r.total) + ":" + J.length + ":" + (J[0] && J[0].id) + ":" + (J.length && J[J.length - 1].id) + ":" + A.length + ":" + ol + ":" + (ol ? Math.round((nv.s || 0) / 25) : 0);
     if(k === jamKey) return JR; jamKey = k; JR = []; const P = nv.r.pts, C = nv.r.cum; if(!P) return JR;
     let s0 = 90, n0 = -90, w0 = 180, e0 = -180; P.forEach(p => { s0 = Math.min(s0, p[0]); n0 = Math.max(n0, p[0]); w0 = Math.min(w0, p[1]); e0 = Math.max(e0, p[1]); });
-    const proj = (la, lo) => { const kx = KX(la); let b = null; for(let i = 0; i < P.length - 1; i++){ const ax = (P[i][1] - lo) * kx, ay = (P[i][0] - la) * KY, dx = (P[i + 1][1] - P[i][1]) * kx, dy = (P[i + 1][0] - P[i][0]) * KY, L2 = dx * dx + dy * dy;
-        const t = L2 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / L2)) : 0, d = Math.hypot(ax + dx * t, ay + dy * t); if(!b || d < b.d) b = {d, s:C[i] + (C[i + 1] - C[i]) * t}; } return b; };
-    J.forEach(j => { const pts = j.pts; if(!pts || pts.length < 2 || !(j.level >= 2)) return; const a = pts[0], z = pts[pts.length - 1];
-      if(a[0] < s0 - .01 || a[0] > n0 + .01 || a[1] < w0 - .012 || a[1] > e0 + .012) return;
-      const pa = proj(a[0], a[1]), pz = proj(z[0], z[1]); if(!pa || !pz || pa.d > 30 || pz.d > 30 || pz.s < pa.s + 15) return;   /* fim depois do início = o nosso sentido */
-      const mid = pts[pts.length >> 1], pm = proj(mid[0], mid[1]); if(pm && pm.d > 40) return;
-      JR.push([pa.s, pz.s, j.level >= 4 ? 2 : 1]); });
+    const inBox = q => !(q[0] < s0 - .01 || q[0] > n0 + .01 || q[1] < w0 - .012 || q[1] > e0 + .012);
+    const proj = (la, lo, near) => { const kx = KX(la); let b = null; for(let i = 0; i < P.length - 1; i++){ const ax = (P[i][1] - lo) * kx, ay = (P[i][0] - la) * KY, dx = (P[i + 1][1] - P[i][1]) * kx, dy = (P[i + 1][0] - P[i][0]) * KY, L2 = dx * dx + dy * dy;
+        const t = L2 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / L2)) : 0, d = Math.hypot(ax + dx * t, ay + dy * t), sv = C[i] + (C[i + 1] - C[i]) * t;
+        if(!b || d < b.d - .5 || (Math.abs(d - b.d) <= .5 && near != null && Math.abs(sv - near) < Math.abs(b.s - near))) b = {d, s:sv}; } return b; };
+    const dens = pts => { const o = []; for(let i = 0; i < pts.length; i++){ o.push(pts[i]); if(i < pts.length - 1){ const a = pts[i], z = pts[i + 1], L = Math.hypot((z[0] - a[0]) * KY, (z[1] - a[1]) * KX(a[0])), n = Math.min(40, Math.floor(L / 15)); for(let q = 1; q < n; q++) o.push([a[0] + (z[0] - a[0]) * q / n, a[1] + (z[1] - a[1]) * q / n]); } } return o.length > 120 ? o.filter((_, i) => i % Math.ceil(o.length / 120) === 0 || i === o.length - 1) : o; };
+    const seen = new Set();
+    J.forEach(j => { const pts = j.pts; if(!pts || pts.length < 2 || !(j.level >= 2) || !pts.some(inBox)) return;
+      const D = dens(pts), S = []; let prev = null; D.forEach(q => { const r = proj(q[0], q[1], prev); if(r && r.d <= 45){ S.push(r.s); prev = r.s; } });
+      if(S.length < 2 || S.length < D.length * .55) return;
+      let up = 0, dn = 0; for(let i = 1; i < S.length; i++){ if(S[i] > S[i - 1] + .5) up++; else if(S[i] < S[i - 1] - .5) dn++; }
+      if(dn > up) return;   /* fila no outro sentido */
+      const a = Math.min(...S), z = Math.max(...S); if(z - a < 10) return; JR.push([a, z, j.level >= 4 ? 2 : 1]); seen.add(j.id); });
+    /* alertas de fila (o cartão vermelho/laranja): do início ao fim quando há, senão 150 m */
+    A.forEach(x => { if(seen.has(x.id) || !inBox([x.lat, x.lon])) return; const pa = proj(x.lat, x.lon); if(!pa || pa.d > 45) return;
+      let z = pa.s + 150; if(isFinite(x.lat2)){ const pz = proj(x.lat2, x.lon2, pa.s); if(pz && pz.d <= 45 && pz.s > pa.s + 10) z = pz.s; else if(pz && pz.d <= 45 && pz.s < pa.s - 10) return; }
+      JR.push([pa.s, z, /parado/i.test(x.txt || "") ? 2 : 1]); });
+    if(ol){ const sN = nv.s || 0; JR.push([sN - 20, sN + 200, ol]); }
     return JR; };
+  window.__fsdJR = () => JR.map(r => r.map(v => Math.round(v)));
   const jamAt = s => { let c = 0; for(const r of JR) if(s >= r[0] && s <= r[1] && r[2] > c) c = r[2]; return c; };
   let routeR = null;
   let routeS = -1, routeDV = -1, routeJK = "";
@@ -872,7 +895,13 @@
     for(const [, mk] of marks){ const x = mk._x, el2 = mk.getElement(), dm = Math.hypot((x.lat - carLL.lat) * 110540, (x.lon - carLL.lng) * kx);
       if(dm > 2500){ if(el2.style.display !== "none") el2.style.display = "none"; continue; } if(el2.style.display === "none") el2.style.display = "";
       const sc = Math.max(.62, Math.min(1.08, 1.12 - dm / 1800)), op = Math.max(.55, Math.min(1, 1.15 - dm / 2200)); el2.style.setProperty("--s", sc.toFixed(2)); el2.style.setProperty("--o", op.toFixed(2));
-      el2.classList.toggle("near", dm < 300); const t = dm < 1000 ? Math.round(dm / 10) * 10 + " m" : (dm / 1000).toFixed(1).replace(".", ",") + " km", sp = el2.querySelector(".dst"); if(sp && sp.textContent !== t) sp.textContent = t; } };
+      el2.classList.toggle("near", dm < 300); const t = dm < 1000 ? Math.round(dm / 10) * 10 + " m" : (dm / 1000).toFixed(1).replace(".", ",") + " km", sp = el2.querySelector(".dst"); if(sp && sp.textContent !== t) sp.textContent = t; }
+    /* v810: sem sobreposições — o mais perto fica; os que tocam num já posto, no cartão da rua ou nos alertas ficam escondidos */
+    try{ const vis = []; for(const [, mk] of marks){ const e2 = mk.getElement(); if(e2.style.display !== "none") vis.push({e:e2, d:Math.hypot((mk._x.lat - carLL.lat) * 110540, (mk._x.lon - carLL.lng) * kx)}); }
+      vis.sort((a, b) => a.d - b.d); const pad = 6, hit = (a, b) => a.left < b.right + pad && a.right > b.left - pad && a.top < b.bottom + pad && a.bottom > b.top - pad;
+      const obs = [...document.querySelectorAll("#nvBanner:not([hidden]), #nfAlerts .al, #nfAlerts .more, #trBanner:not([hidden]), #rdBanner:not([hidden]), #fsdZoomUi")].map(o => o.getBoundingClientRect()).filter(r => r.width > 0);
+      const kept = []; vis.forEach(v => { v.e.classList.remove("mkHid"); const r = v.e.getBoundingClientRect(); const bad = r.width > 0 && (kept.some(k => hit(r, k)) || obs.some(o => hit(r, o)));
+        v.e.classList.toggle("mkHid", bad); if(!bad && r.width > 0) kept.push(r); }); }catch(e){} };
 
   /* ---------- botões ---------- */
   /* v793: ângulos de câmara — atrás (normal), perto, alto, por cima */
