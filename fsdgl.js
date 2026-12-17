@@ -806,15 +806,37 @@
     if(bHid && !checkBld.logged){ checkBld.logged = 1; log("vista 3D: edifícios em cima da estrada escondidos", {n:bHid}); } };
   const checkSoon = () => { clearTimeout(bTm); bTm = setTimeout(() => { try{ checkBld(); }catch(e){} if(props.roofWait){ props.roofWait = false; propKey = ""; } }, 700); };
 
-  /* ---------- alertas e radares ---------- */
+  /* ---------- alertas e radares (v803: marcadores modernos — cartão de vidro escuro com ícone vetorial, sinal de limite, distância,
+     haste e ponto no chão com pulso; ficam mais pequenos e esbatidos com a distância) ---------- */
+  const SVG = {
+    radar:'<path d="M4 8.5A2.5 2.5 0 0 1 6.5 6h1.7l1.2-1.8c.3-.4.7-.7 1.2-.7h2.8c.5 0 .9.3 1.2.7L15.8 6h1.7A2.5 2.5 0 0 1 20 8.5v8a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 16.5z" fill="currentColor"/><circle cx="12" cy="12.4" r="3.6" style="fill:var(--c)"/><circle cx="12" cy="12.4" r="2" fill="currentColor"/><circle cx="17.3" cy="8.8" r=".9" style="fill:var(--c)"/>',
+    police:'<path d="M12 2.8 19 5.5v5.6c0 4.6-3 8.2-7 10.1-4-1.9-7-5.5-7-10.1V5.5z" fill="currentColor"/><path d="m12 7.6 1.3 2.7 2.9.4-2.1 2 .5 2.9-2.6-1.4-2.6 1.4.5-2.9-2.1-2 2.9-.4z" style="fill:var(--c)"/>',
+    crash:'<path d="M5 14.5 6.6 10a2 2 0 0 1 1.9-1.3h7a2 2 0 0 1 1.9 1.3l1.6 4.5v3.3a1 1 0 0 1-1 1h-1.2a1 1 0 0 1-1-1V17H8.2v.8a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1z" fill="currentColor"/><path d="M12 2.5l.9 2.6 2.4-1.3-.6 2.4" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round"/><circle cx="8" cy="14.3" r="1.1" style="fill:var(--c)"/><circle cx="16" cy="14.3" r="1.1" style="fill:var(--c)"/>',
+    hazard:'<path d="M10.3 3.9a2 2 0 0 1 3.4 0l7.6 13.2a2 2 0 0 1-1.7 3H4.4a2 2 0 0 1-1.7-3z" fill="currentColor"/><rect x="11" y="8.4" width="2" height="6" rx="1" style="fill:var(--c)"/><circle cx="12" cy="17" r="1.2" style="fill:var(--c)"/>',
+    closed:'<circle cx="12" cy="12" r="9" fill="currentColor"/><rect x="6.5" y="10.6" width="11" height="2.8" rx="1.4" style="fill:var(--c)"/>',
+    works:'<path d="M10.6 3.5h2.8l5 15h-12.8z" fill="currentColor"/><path d="M8.8 9h6.4l.8 2.6H8z M7.4 13.6h9.2l.8 2.6H6.6z" style="fill:var(--c)"/><rect x="4" y="18.5" width="16" height="2.4" rx="1.2" fill="currentColor"/>',
+    jam:'<path d="M4.5 15 6.3 9.6A2.2 2.2 0 0 1 8.4 8h7.2a2.2 2.2 0 0 1 2.1 1.6L19.5 15v3.4a1 1 0 0 1-1 1h-1.3a1 1 0 0 1-1-1v-.9H7.8v.9a1 1 0 0 1-1 1H5.5a1 1 0 0 1-1-1z" fill="currentColor"/><circle cx="7.9" cy="14.6" r="1.2" style="fill:var(--c)"/><circle cx="16.1" cy="14.6" r="1.2" style="fill:var(--c)"/>'};
+  const KIND = {"👮":"police", "💥":"crash", "⚠️":"hazard", "⚠":"hazard", "⛔":"closed", "🚫":"closed", "🚧":"works", "🚗":"jam", "📷":"radar"};
   const marks = new Map(); let alertSig = "";
   const setAlerts = () => { if(!ready) return; const L = [];
-    (window.__TR && window.__TR.alerts || []).forEach(a => { if(!a.jam) L.push({k:"a" + a.id, lat:a.lat, lon:a.lon, ico:a.ico || "⚠️", bad:a.bad}); });
-    if(cfg.radarOn !== false && typeof RD !== "undefined") (RD.cams || []).forEach((c, i) => L.push({k:"r" + c.lat.toFixed(5) + c.lon.toFixed(5), lat:c.lat, lon:c.lon, ico:"📷", txt:c.max ? String(c.max) : ""}));
+    (window.__TR && window.__TR.alerts || []).forEach(a => { if(!a.jam) L.push({k:"a" + a.id, lat:a.lat, lon:a.lon, ico:a.ico || "⚠️", bad:a.bad, t:a.txt || ""}); });
+    if(cfg.radarOn !== false && typeof RD !== "undefined") (RD.cams || []).forEach(c => L.push({k:"r" + c.lat.toFixed(5) + c.lon.toFixed(5), lat:c.lat, lon:c.lon, ico:"📷", lim:c.max || 0, radar:1}));
     const sg = L.map(x => x.k).join("|"); if(sg === alertSig) return; alertSig = sg; const keep = new Set(L.map(x => x.k));
     for(const [k, mk] of marks) if(!keep.has(k)){ mk.remove(); marks.delete(k); }
-    L.forEach(x => { if(marks.has(x.k)) return; const d = document.createElement("div"); d.className = "fsdMk" + (x.bad ? " bad" : ""); d.innerHTML = "<b>" + x.ico + "</b>" + (x.txt ? "<i>" + x.txt + "</i>" : "");
-      marks.set(x.k, new ML.Marker({element:d, anchor:"bottom", pitchAlignment:"viewport", rotationAlignment:"viewport"}).setLngLat([x.lon, x.lat]).addTo(map)); }); };
+    L.forEach(x => { if(marks.has(x.k)) return; const kind = KIND[x.ico] || "", d = document.createElement("div");
+      d.className = "fsdMk2 " + (x.radar ? "radar" : kind || "other") + (x.bad ? " bad" : "");
+      d.innerHTML = '<div class="sc"><div class="card"><span class="ic">' + (SVG[kind] ? '<svg viewBox="0 0 24 24" aria-hidden="true">' + SVG[kind] + "</svg>" : "<em>" + x.ico + "</em>") + "</span>" +
+        (x.lim ? '<span class="lim"><b>' + x.lim + "</b></span>" : "") + '<span class="dst"></span></div><div class="stem"></div><div class="dot"></div></div>';
+      if(x.t) d.title = x.t;
+      const mk = new ML.Marker({element:d, anchor:"bottom", pitchAlignment:"viewport", rotationAlignment:"viewport"}).setLngLat([x.lon, x.lat]).addTo(map); mk._x = x; marks.set(x.k, mk); });
+    mkTick(true); };
+  /* distância, tamanho e opacidade (a cada 0,4 s) */
+  let mkT = 0;
+  const mkTick = force => { const now = Date.now(); if(!force && now - mkT < 400) return; mkT = now; if(!carLL) return; const kx = 111320 * Math.cos(carLL.lat * Math.PI / 180);
+    for(const [, mk] of marks){ const x = mk._x, el2 = mk.getElement(), dm = Math.hypot((x.lat - carLL.lat) * 110540, (x.lon - carLL.lng) * kx);
+      if(dm > 2500){ if(el2.style.display !== "none") el2.style.display = "none"; continue; } if(el2.style.display === "none") el2.style.display = "";
+      const sc = Math.max(.62, Math.min(1.08, 1.12 - dm / 1800)), op = Math.max(.55, Math.min(1, 1.15 - dm / 2200)); el2.style.setProperty("--s", sc.toFixed(2)); el2.style.setProperty("--o", op.toFixed(2));
+      el2.classList.toggle("near", dm < 300); const t = dm < 1000 ? Math.round(dm / 10) * 10 + " m" : (dm / 1000).toFixed(1).replace(".", ",") + " km", sp = el2.querySelector(".dst"); if(sp && sp.textContent !== t) sp.textContent = t; } };
 
   /* ---------- botões ---------- */
   /* v793: ângulos de câmara — atrás (normal), perto, alto, por cima */
@@ -864,7 +886,7 @@
     if(!orb.down && performance.now() - orb.t > 6000 && (Math.abs(orb.yaw) > .3 || Math.abs(orb.pitch) > .3)){ orb.yaw *= .9; orb.pitch *= .9; if(Math.abs(orb.yaw) < .3) orb.yaw = 0; if(Math.abs(orb.pitch) < .3) orb.pitch = 0; }
     const VW = VIEWS[cfg.fsdView | 0] || VIEWS[0], z = (cfg.fsdGlZoom || 20.7) + VW.z, key = ll.lat.toFixed(7) + ll.lng.toFixed(7) + carHd.toFixed(1) + z + H + orb.yaw.toFixed(1) + orb.pitch.toFixed(1) + (cfg.fsdView | 0);
     if(key === frame.k) return; frame.k = key;
-    map.jumpTo({center:[ll.lng, ll.lat], bearing:(carHd + orb.yaw + 360) % 360, zoom:z, pitch:Math.max(0, Math.min(72, 55 + VW.p + orb.pitch)), padding:{top:Math.round(H * VW.top), bottom:0, left:0, right:0}}); if(t - (frame.sk || 0) > 250){ frame.sk = t; skyTick(); }
+    map.jumpTo({center:[ll.lng, ll.lat], bearing:(carHd + orb.yaw + 360) % 360, zoom:z, pitch:Math.max(0, Math.min(72, 55 + VW.p + orb.pitch)), padding:{top:Math.round(H * VW.top), bottom:0, left:0, right:0}}); if(t - (frame.sk || 0) > 250){ frame.sk = t; skyTick(); } try{ mkTick(); }catch(e){}
   };
   setInterval(() => { try{ if(map && active()){ setTheme(); setRoute(); setAlerts(); buildProps(); buildArrows(); wxPoll(); skyTick(); sunTick(); wetTick(); if(window.__fsdData && window.__fsdData.t !== bKey) checkSoon(); } }catch(e){} }, 2000);
   requestAnimationFrame(frame);
