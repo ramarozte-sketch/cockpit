@@ -38,6 +38,12 @@
   /* v785: altura real até 16 m (5 pisos) — os prédios altos encostados à rua tapavam o carro e o percurso, como se viu no vídeo */
   const APTP = ["match", ["%", ["to-number", ["id"], 0], 5], 0, "pre0", 1, "pre1", 2, "pre2", 3, "pre3", "pre4"];
   const BH = ["max", 6.6, ["min", 25, ["coalesce", ["feature-state", "h"], ["get", "render_height"], 6.6]]];   /* v793: "h" = altura estimada pela área (prédios sem nº de pisos no OSM) */   /* v787: até 25 m (8 pisos) */
+  /* v799: céu conforme o tempo (Open-Meteo no sítio do carro): limpo, pouco nublado, nublado, nevoeiro, chuva, trovoada — de dia e de noite */
+  const WX = {code:null, cloud:null, t:0, busy:false, lat:null, lon:null};
+  const wxKind = () => { const c = WX.code, cl = WX.cloud; if(c == null) return "clear"; if(c >= 95) return "storm"; if(c >= 51) return "rain"; if(c >= 45) return "fog"; if(c === 3 || cl >= 80) return "over"; if(c === 2 || cl >= 35) return "part"; return "clear"; };
+  const SKY = {day:{clear:["#4f93d6", "#d9e9f6", "#e2ebf2", .5], part:["#6f9fcc", "#e1e9ef", "#e0e6eb", .55], over:["#9ea8b2", "#cfd5da", "#cdd2d7", .75], rain:["#737d87", "#a5adb5", "#a3abb2", .85], fog:["#bfc5ca", "#d4d8db", "#d2d6d9", 1], storm:["#4b535d", "#828b94", "#858d94", .9]},
+    night:{clear:["#02050b", "#13203a", "#0b1017", .5], part:["#060a11", "#192333", "#0d1219", .6], over:["#0e1218", "#20262e", "#141920", .8], rain:["#0b0e13", "#1b2027", "#12161c", .9], fog:["#171b20", "#262b31", "#1c2026", 1], storm:["#08090c", "#161a20", "#0f1216", .9]}};
+  const skyFor = th => { const S = (SKY[th] || SKY.day)[wxKind()] || SKY.day.clear; return {"sky-color":S[0], "horizon-color":S[1], "fog-color":S[2], "fog-ground-blend":S[3], "horizon-fog-blend":.6, "sky-horizon-blend":.65, "atmosphere-blend":0}; };
   const styleFor = th => ({
     version:8, name:"cockpit-fsd",
     sources:{
@@ -47,8 +53,7 @@
       lanes:{type:"geojson", data:{type:"FeatureCollection", features:[]}},
       swk:{type:"geojson", data:{type:"FeatureCollection", features:[]}}
     },
-    sky:th === "night" ? {"sky-color":"#05080d", "horizon-color":"#1a2534", "fog-color":"#0b1017", "fog-ground-blend":.6, "horizon-fog-blend":.6, "sky-horizon-blend":.6, "atmosphere-blend":0}
-                       : {"sky-color":"#86b3dc", "horizon-color":"#e7eef4", "fog-color":"#dfe4e8", "fog-ground-blend":.6, "horizon-fog-blend":.5, "sky-horizon-blend":.7, "atmosphere-blend":0},
+    sky:skyFor(th),
     light:{anchor:"map", position:[1.4, 210, 40], intensity:th === "night" ? .35 : .5, color:th === "night" ? "#bcd2ff" : "#ffffff"},
     layers:[
       {id:"bg", type:"background", paint:{"background-color":pick("bg", th)}},
@@ -161,7 +166,27 @@
 
   const setTheme = () => { const n = themeName(); if(n === th || !ready) return; th = n;
     try{ const s = styleFor(th); s.layers.forEach(L => { Object.entries(L.paint || {}).forEach(([k, v]) => { if(/color/.test(k)) map.setPaintProperty(L.id, k, v); }); });
-      map.setSky(s.sky); map.setLight(s.light); putImgs(th, 1); carKey = ""; propKey = ""; }catch(e){} };
+      map.setSky(s.sky); map.setLight(s.light); putImgs(th, 1); carKey = ""; propKey = ""; }catch(e){} skyFx.key = ""; };
+  /* tempo: de 15 em 15 min, ou quando o carro anda mais de 15 km */
+  const wxPoll = async () => { if(WX.busy || !carLL) return; const far = WX.lat == null || Math.hypot((carLL.lat - WX.lat) * 111, (carLL.lng - WX.lon) * 87) > 15; if(!far && Date.now() - WX.t < 15 * 60000) return;
+    WX.busy = true; try{ const r = await fetch("https://api.open-meteo.com/v1/forecast?latitude=" + carLL.lat.toFixed(3) + "&longitude=" + carLL.lng.toFixed(3) + "&current=weather_code,cloud_cover&timezone=auto");
+      if(r.ok){ const j = await r.json(), c = j.current || {}; const k0 = wxKind(); WX.code = +c.weather_code; WX.cloud = +c.cloud_cover; WX.t = Date.now(); WX.lat = carLL.lat; WX.lon = carLL.lng;
+        if(wxKind() !== k0 || !wxPoll.lg){ wxPoll.lg = 1; try{ map.setSky(skyFor(th)); }catch(e){} skyFx.key = ""; log("vista 3D: céu", {tempo:wxKind(), codigo:WX.code, nuvens:WX.cloud}); } } }catch(e){} finally{ WX.busy = false; } };
+  /* estrelas e nuvens por cima do horizonte; chuva por cima do mapa */
+  const skyFx = {key:"", cv:null, rain:null, hz:-1};
+  const skyDraw = () => { const k = th + wxKind(), W = el.clientWidth, Hh = Math.round(skyFx.hz); if(!skyFx.cv){ const c = skyFx.cv = document.createElement("canvas"); c.style.cssText = "position:absolute;left:0;top:0;width:100%;pointer-events:none;z-index:2;-webkit-mask-image:linear-gradient(#000 55%,transparent);mask-image:linear-gradient(#000 55%,transparent)"; el.appendChild(c);
+      const rn = skyFx.rain = document.createElement("div"); rn.style.cssText = "position:absolute;inset:0;pointer-events:none;z-index:3;display:none;opacity:.35;background-image:repeating-linear-gradient(104deg,transparent 0 9px,rgba(200,215,235,.55) 9px 10px,transparent 10px 23px);background-size:46px 46px;animation:fsdRain .45s linear infinite"; el.appendChild(rn);
+      const st = document.createElement("style"); st.textContent = "@keyframes fsdRain{from{background-position:0 0}to{background-position:-10px 46px}}"; document.head.appendChild(st); }
+    const cv = skyFx.cv; cv.style.display = Hh > 6 ? "block" : "none"; skyFx.rain.style.display = /rain|storm/.test(wxKind()) ? "block" : "none";
+    try{ const S = skyFor(th); el.style.background = S["fog-color"]; skyFx.rain.style.backgroundImage = `repeating-linear-gradient(104deg,transparent 0 9px,${th === "night" ? "rgba(200,215,235,.55)" : "rgba(95,110,130,.55)"} 9px 10px,transparent 10px 23px)`; }catch(e){}   /* longe, onde ainda não há mapa, vê-se a cor do nevoeiro e não branco */
+    if(Hh <= 6) return; const key = k + W + ":" + Hh; if(key === skyFx.key) return; skyFx.key = key;
+    cv.width = Math.min(1600, W); cv.height = Hh; cv.style.height = Hh + "px"; const g = cv.getContext("2d"), r = (a => () => (a = (a * 16807) % 2147483647) / 2147483647)(42), kind = wxKind(), night = th === "night"; g.clearRect(0, 0, cv.width, Hh);
+    if(night && /clear|part/.test(kind)){ const n = kind === "clear" ? cv.width * Hh / 2600 : cv.width * Hh / 9000; for(let i = 0; i < n; i++){ const x = r() * cv.width, y = r() * Hh, b = r(); g.fillStyle = `rgba(255,${235 + b * 20 | 0},${210 + b * 45 | 0},${.35 + b * .6})`; g.fillRect(x, y, b > .93 ? 2 : 1.2, b > .93 ? 2 : 1.2); } }
+    if(kind !== "clear"){ const n = kind === "part" ? 7 : 16, col = night ? "rgba(60,68,80," : kind === "part" ? "rgba(255,255,255," : "rgba(215,220,226,";
+      for(let i = 0; i < n; i++){ const cx = r() * cv.width, cy = Hh * (.25 + r() * .7), w = 90 + r() * 220; for(let k2 = 0; k2 < 6; k2++){ const gx = cx + (r() - .5) * w, gy = cy + (r() - .5) * w * .18, rr = w * (.18 + r() * .2), gr = g.createRadialGradient(gx, gy, 0, gx, gy, rr); gr.addColorStop(0, col + (kind === "part" ? .55 : .5) + ")"); gr.addColorStop(1, col + "0)"); g.fillStyle = gr; g.fillRect(gx - rr, gy - rr, rr * 2, rr * 2); } } } };
+  const skyTick = () => { try{ const H = el.clientHeight, pd = map.getPadding ? map.getPadding() : {top:0, bottom:0}, P = map.getPitch(), fov = 36.87 * Math.PI / 180;
+      const cy = H / 2 + ((pd.top || 0) - (pd.bottom || 0)) / 2, y = cy - Math.tan((90 - P) * Math.PI / 180) * (H / 2) / Math.tan(fov / 2);
+      if(Math.abs(y - skyFx.hz) > 3 || !skyFx.cv){ skyFx.hz = y; } skyDraw(); }catch(e){} };
 
   /* ---------- percurso ---------- */
   /* ---------- v793: percurso colado às ruas desenhadas (OSM), na faixa certa, e carro a andar por cima dele sem saltos ---------- */
@@ -608,9 +633,9 @@
     if(!orb.down && performance.now() - orb.t > 6000 && (Math.abs(orb.yaw) > .3 || Math.abs(orb.pitch) > .3)){ orb.yaw *= .9; orb.pitch *= .9; if(Math.abs(orb.yaw) < .3) orb.yaw = 0; if(Math.abs(orb.pitch) < .3) orb.pitch = 0; }
     const VW = VIEWS[cfg.fsdView | 0] || VIEWS[0], z = (cfg.fsdGlZoom || 20.7) + VW.z, key = ll.lat.toFixed(7) + ll.lng.toFixed(7) + carHd.toFixed(1) + z + H + orb.yaw.toFixed(1) + orb.pitch.toFixed(1) + (cfg.fsdView | 0);
     if(key === frame.k) return; frame.k = key;
-    map.jumpTo({center:[ll.lng, ll.lat], bearing:(carHd + orb.yaw + 360) % 360, zoom:z, pitch:Math.max(0, Math.min(72, 55 + VW.p + orb.pitch)), padding:{top:Math.round(H * VW.top), bottom:0, left:0, right:0}});
+    map.jumpTo({center:[ll.lng, ll.lat], bearing:(carHd + orb.yaw + 360) % 360, zoom:z, pitch:Math.max(0, Math.min(72, 55 + VW.p + orb.pitch)), padding:{top:Math.round(H * VW.top), bottom:0, left:0, right:0}}); if(t - (frame.sk || 0) > 250){ frame.sk = t; skyTick(); }
   };
-  setInterval(() => { try{ if(map && active()){ setTheme(); setRoute(); setAlerts(); buildProps(); buildArrows(); if(window.__fsdData && window.__fsdData.t !== bKey) checkSoon(); } }catch(e){} }, 2000);
+  setInterval(() => { try{ if(map && active()){ setTheme(); setRoute(); setAlerts(); buildProps(); buildArrows(); wxPoll(); skyTick(); if(window.__fsdData && window.__fsdData.t !== bKey) checkSoon(); } }catch(e){} }, 2000);
   requestAnimationFrame(frame);
   log("vista 3D: motor MapLibre ativo", {v:ML.getVersion ? ML.getVersion() : "5"});
 })();
