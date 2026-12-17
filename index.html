@@ -3691,7 +3691,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v806";
+const APP_VERSION = "v807";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -9606,9 +9606,9 @@ function dgFit(){
     const scTop = sc && sc !== document.body ? sc.scrollTop : scrollY, cardTop = card.getBoundingClientRect().top + scTop;
     const full = innerHeight - topH - other - 24, fromTop = innerHeight - cardTop - other - 16;
     const availH = Math.max(150, fromTop > full*.6 ? fromTop : full), W = row.clientWidth || card.clientWidth;
-    const ar = stack || DG.st === "futuro" ? 3 : DG.st === "oitenta" ? 30 / 13 : 1;   /* v796: «Anos 80» é largo (30:13) */
+    const ar = stack || DG.st === "futuro" ? 3 : DG.st === "oitenta" ? 30 / 13 : DG.st === "classico80" ? 16 / 9 : 1;   /* v796: «Anos 80» é largo (30:13) */
     let w;
-    if(stack || ar > 1){ const n = two ? 2 : 1; w = Math.min(W, (availH - (n - 1)*14)/n*ar, 1100); }
+    if(stack || ar > 1){ const n = two ? 2 : 1; w = Math.min(W, (availH - (n - 1)*14)/n*ar, DG.st === "classico80" ? 1500 : 1100); }
     else if(two){ const sideBySide = Math.min((W - 18)/2, availH, 620), stacked = Math.min(W, (availH - 14)/2, 620);
       w = sideBySide >= stacked*.8 ? sideBySide : stacked; row.style.flexWrap = sideBySide >= stacked*.8 ? "nowrap" : "wrap"; }
     else w = Math.min(W, availH, 620);
@@ -28527,6 +28527,160 @@ body.nvFull .navmapbox .nvbanner #nvNextText{font-size:14px !important}
   b.onclick = () => { try{ if(!nv.dest) return; const f = nv.pos || (typeof carPos === "function" ? carPos() : null);
       openExt("https://www.waze.com/live-map/directions?to=ll." + nv.dest.lat + "%2C" + nv.dest.lon + (f && isFinite(f.lat) ? "&from=ll." + f.lat + "%2C" + f.lon : "")); }catch(e){} };
   setInterval(() => { try{ b.classList.toggle("on", !!(typeof nv !== "undefined" && nv.dest && (cfg.nvMapSrc || "osm") === "waze")); }catch(e){} }, 1000);
+})();
+</script>
+<style>
+/* v807: tema «Clássico anos 80» do Dashboard — painel analógico retro com moldura de madeira e cromado, a ocupar o espaço disponível */
+#dashGauge .c80{container-type:inline-size;width:100%;height:100%;box-sizing:border-box;position:relative;border-radius:2.2cqw;padding:1.4cqw;
+  background:linear-gradient(180deg,#191309,#0d0a06) padding-box,linear-gradient(160deg,#6b5a3a,#2b2118 30%,#8a744a 50%,#241c12 70%,#5e4d31) border-box;border:.45cqw solid transparent;
+  box-shadow:0 1.4cqw 3.6cqw rgba(0,0,0,.65),inset 0 1px 0 rgba(255,255,255,.06);color:#e8dcc0;font-family:"Courier New",ui-monospace,monospace;display:grid;grid-template-rows:auto 1fr auto;gap:1.1cqw;overflow:hidden}
+#dashGauge .c80::after{content:"";position:absolute;inset:0;pointer-events:none;border-radius:inherit;background:repeating-linear-gradient(180deg,transparent 0 3px,rgba(0,0,0,.13) 3px 4px),radial-gradient(closest-side at 50% 45%,transparent 60%,rgba(0,0,0,.45))}
+.c80 .top{display:flex;align-items:center;justify-content:space-between;gap:1cqw}
+.c80 .lamps{display:flex;gap:.8cqw;flex-wrap:wrap}
+.c80 .lamp{display:flex;align-items:center;gap:.6cqw;font-size:1.3cqw;letter-spacing:.18em;color:#8a7a5e;padding:.5cqw 1cqw;border:1px solid #2b2118;border-radius:.4cqw;background:linear-gradient(180deg,#191309,#0d0906)}
+.c80 .lamp i{width:.95cqw;height:.95cqw;border-radius:50%;background:#241a10;box-shadow:inset 0 1px 2px #000}
+.c80 .lamp.on{color:#d8cdb2}.c80 .lamp.on i{background:#2bff88;box-shadow:0 0 1.2cqw #2bff88}
+.c80 .lamp.amb.on i{background:#ffb300;box-shadow:0 0 1.2cqw #ffb300}.c80 .lamp.red.on i{background:#ff3b2f;box-shadow:0 0 1.2cqw #ff3b2f}
+.c80 .clk{font-size:2.4cqw;font-weight:700;color:#ffd9a0;text-shadow:0 0 1cqw rgba(255,150,30,.55);letter-spacing:.08em}
+.c80 .mid{display:grid;grid-template-columns:1fr 1.7fr 1fr;gap:1.1cqw;min-height:0}
+.c80 .pn{position:relative;border:.25cqw solid transparent;border-radius:1.2cqw;padding:1cqw;min-height:0;display:flex;flex-direction:column;
+  background:linear-gradient(180deg,#191309,#0d0a06) padding-box,linear-gradient(160deg,#4f4129,#221a12 40%,#6b5a3a 55%,#1c150d) border-box}
+.c80 h4{margin:0 0 .6cqw;font:700 1.3cqw/1.2 "Courier New",monospace;letter-spacing:.3em;color:#a08c66;display:flex;justify-content:space-between;align-items:center}
+.c80 h4 b{width:.7cqw;height:.7cqw;border-radius:50%;background:#ff3b2f;box-shadow:0 0 .9cqw #ff3b2f;animation:c80p 2s infinite}
+@keyframes c80p{50%{opacity:.3}}
+.c80 .cw{position:relative;flex:1;min-height:0;width:100%}.c80 .cw canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.c80 .mini{display:flex;flex-direction:column;align-items:center;flex:1;min-height:0}
+.c80 .mini .v{font:700 2.3cqw/1 "Courier New",monospace;color:#ffd9a0;text-shadow:0 0 1cqw rgba(255,150,30,.5);margin-top:.3cqw}
+.c80 .mini .l{font-size:1.2cqw;letter-spacing:.25em;color:#8a7a5e;margin-top:.35cqw;text-align:center}
+.c80 .spd{position:relative;display:flex;flex-direction:column;min-height:0}
+.c80 .spd .dg{position:absolute;left:0;right:0;top:60%;display:flex;flex-direction:column;align-items:center;pointer-events:none}
+.c80 .spd .num{font:700 5.4cqw/1 "Courier New",monospace;color:#ffd9a0;text-shadow:0 0 .5cqw #ffb300,0 0 2cqw rgba(255,120,20,.8),0 0 5cqw rgba(255,60,10,.4);font-variant-numeric:tabular-nums}
+.c80 .spd .un{font-size:1.3cqw;letter-spacing:.45em;color:#8a7a5e;margin-top:.6cqw}
+.c80 .spd .md{margin-top:.8cqw;font:700 1.25cqw/1 "Courier New",monospace;letter-spacing:.3em;padding:.45cqw 1.3cqw;border-radius:.3cqw;border:1px solid #6b3a14;color:#ffb35b;background:rgba(255,140,30,.08);box-shadow:0 0 1.2cqw rgba(255,140,30,.25)}
+.c80 .bars{display:flex;gap:1.3cqw;justify-content:center;align-items:flex-end;flex:1;min-height:0;padding:.4cqw 0}
+.c80 .bar{width:2.6cqw;height:100%;border-radius:.4cqw;border:1px solid #2b2118;background:#0c0805;position:relative;overflow:hidden;box-shadow:inset 0 2px 6px #000}
+.c80 .bar i{position:absolute;left:0;right:0;bottom:0;height:6%;background:linear-gradient(180deg,#ffd23e,#ff7a00 55%,#ff1a1a);box-shadow:0 0 1.5cqw rgba(255,110,0,.6);transition:height .25s linear}
+.c80 .bar.rg i{background:linear-gradient(0deg,#1fd27a,#7dffb6)}
+.c80 .bar::after{content:"";position:absolute;inset:0;background:repeating-linear-gradient(180deg,transparent 0 .9cqw,rgba(0,0,0,.6) .9cqw 1.1cqw)}
+.c80 .bl{display:flex;gap:1.3cqw;justify-content:center;margin-top:.5cqw}.c80 .bl span{width:2.6cqw;text-align:center;font-size:1.1cqw;color:#8a7a5e}
+.c80 .bot{display:grid;grid-template-columns:1fr 1fr 1fr;gap:1.1cqw}
+.c80 .bot .pn{height:17.5cqw}
+.c80 .tl{font-size:1.35cqw;line-height:1.36;color:#a99a7c}
+.c80 .tl div{display:flex;justify-content:space-between;border-bottom:1px dashed #241c12;padding:.15cqw 0;letter-spacing:.05em}
+.c80 .tl b{color:#ffd9a0;font-weight:700}.c80 .tl b.ok{color:#2bff88}.c80 .tl b.wn{color:#ffb300}.c80 .tl b.rd{color:#ff5b4d}
+</style>
+<script>/* v807: tema «Clássico anos 80» — estilo de painel analógico retro (madeira e cromado, agulha laranja, mostradores pequenos, barras,
+   osciloscópio, telemetria e registo de viagem) com os dados reais do Tesla: velocidade, mudança, bateria, autonomia, potência (com regeneração),
+   temperaturas, máxima, média, distância, tempo, força G e consumo em Wh/km. Ajusta-se ao tamanho do ecrã (tudo em proporção da largura). */
+(function(){
+  try{
+    if(typeof DG_ORDER === "undefined" || DG_ORDER.includes("classico80")) return;
+    const ia = DG_ORDER.indexOf("oitenta"); DG_ORDER.splice(ia >= 0 ? ia + 1 : DG_ORDER.length, 0, "classico80");
+    DG_NAMES.classico80 = "Clássico anos 80 (analógico)";
+  }catch(e){ return; }
+  const ST = window.__c80st || (window.__c80st = {t0:Date.now(), t:0, v:0, km:0, max:0, mov:0, acc:0, hist:[], ht:0, wh:0});
+  const num = (x, d) => { const n = +x; return isFinite(n) ? n : d; };
+  function gC80(el){
+    const lo = GAUGE.min || 0, hi = GAUGE.max || 240, red = GAUGE.red || hi * .75;
+    el.innerHTML = `<div class="c80">
+      <div class="top"><div class="lamps"><div class="lamp on"><i></i>SISTEMA</div><div class="lamp" data-l="gps"><i></i>GPS</div><div class="lamp" data-l="rg"><i></i>REGEN</div><div class="lamp amb" data-l="pw"><i></i>POTÊNCIA</div><div class="lamp red" data-l="al"><i></i>ALERTA</div></div><div class="clk"></div></div>
+      <div class="mid">
+        <div class="pn"><h4>BATERIA <b></b></h4><div class="mini"><div class="cw"><canvas data-g="bat"></canvas></div><div class="v" data-v="bat">--</div><div class="l" data-v="rng">AUTONOMIA -- KM</div></div>
+          <h4 style="margin-top:.8cqw">TEMPERATURA <b></b></h4><div class="mini"><div class="cw"><canvas data-g="tmp"></canvas></div><div class="v" data-v="tmp">--</div><div class="l" data-v="tin">INTERIOR --</div></div></div>
+        <div class="pn spd"><h4>VELOCÍMETRO <span style="letter-spacing:.1em">KM/H · ESC. ${hi}</span></h4><div class="cw"><canvas data-g="spd"></canvas></div><div class="dg"><div class="num">0</div><div class="un">KM / H</div><div class="md">EM REPOUSO</div></div></div>
+        <div class="pn"><h4>POTÊNCIA <b></b></h4><div class="mini"><div class="cw"><canvas data-g="pw"></canvas></div><div class="v" data-v="pw">--</div><div class="l">KW · REGENERAÇÃO A VERDE</div></div>
+          <h4 style="margin-top:.8cqw">CARGA <b></b></h4><div class="bars"><div class="bar"><i></i></div><div class="bar"><i></i></div><div class="bar"><i></i></div><div class="bar"><i></i></div></div><div class="bl"><span>I</span><span>II</span><span>III</span><span>IV</span></div></div>
+      </div>
+      <div class="bot">
+        <div class="pn"><h4>ANÁLISE DE ESTRADA <b></b></h4><div class="cw"><canvas data-g="osc"></canvas></div></div>
+        <div class="pn"><h4>TELEMETRIA <b></b></h4><div class="tl" data-t="tel"></div></div>
+        <div class="pn"><h4>REGISTO DE VIAGEM <b></b></h4><div class="tl" data-t="trip"></div></div>
+      </div></div>`;
+    const Q = s => el.querySelector(s), C = {}; el.querySelectorAll("canvas[data-g]").forEach(c => C[c.dataset.g] = c);
+    const fit = c => { const r = c.getBoundingClientRect(), d = Math.min(2, window.devicePixelRatio || 1), w = Math.max(10, Math.round(r.width * d)), h = Math.max(10, Math.round(r.height * d)); if(c.width !== w || c.height !== h){ c.width = w; c.height = h; } return c.getContext("2d"); };
+    /* velocímetro analógico */
+    const drawSpd = v => { const c = C.spd, g = fit(c), W = c.width, H = c.height, cx = W / 2, R = Math.min(W * .44, H / 1.9), cy = R * 1.07 + (H - R * 1.9) / 2; g.clearRect(0, 0, W, H);
+      const s0 = Math.PI * .75, s1 = Math.PI * 2.25, A = x => s0 + Math.max(0, Math.min(1, (x - lo) / (hi - lo))) * (s1 - s0), k = R / 400;
+      const bg = g.createRadialGradient(cx, cy - R * .3, R * .2, cx, cy, R + 30 * k); bg.addColorStop(0, "#1a140c"); bg.addColorStop(1, "#0b0805");
+      g.beginPath(); g.arc(cx, cy, R + 26 * k, 0, 7); g.fillStyle = bg; g.fill();
+      g.lineWidth = 6 * k; g.strokeStyle = "#3a2d1e"; g.beginPath(); g.arc(cx, cy, R + 24 * k, s0, s1); g.stroke(); g.lineWidth = 2 * k; g.strokeStyle = "#8a744a"; g.beginPath(); g.arc(cx, cy, R + 19 * k, s0, s1); g.stroke();
+      g.lineWidth = 12 * k; g.shadowColor = "rgba(255,26,26,.55)"; g.shadowBlur = 14 * k; g.strokeStyle = "rgba(255,40,30,.85)"; g.beginPath(); g.arc(cx, cy, R + 6 * k, A(red), s1); g.stroke(); g.shadowBlur = 0;
+      g.strokeStyle = "rgba(255,179,0,.65)"; g.beginPath(); g.arc(cx, cy, R + 6 * k, A(red - (hi - lo) * .16), A(red)); g.stroke();
+      const step = (hi - lo) <= 160 ? 5 : 10, maj = (hi - lo) <= 160 ? 20 : 40;
+      for(let x = lo; x <= hi + .1; x += step){ const a = A(x), M = x % maj === 0, mi = x % (maj / 2) === 0, r1 = R - 8 * k, r2 = R - (M ? 36 : mi ? 26 : 16) * k;
+        g.strokeStyle = M ? "#e8dcc0" : "#6e5f45"; g.lineWidth = (M ? 4 : 2) * k; g.beginPath(); g.moveTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1); g.lineTo(cx + Math.cos(a) * r2, cy + Math.sin(a) * r2); g.stroke();
+        if(M){ g.fillStyle = x >= red ? "#ff5a48" : "#e8dcc0"; g.font = `700 ${Math.round(R * .11)}px "Courier New",monospace`; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(String(x), cx + Math.cos(a) * (R * .76), cy + Math.sin(a) * (R * .76)); } }
+      const av = A(v); g.lineWidth = 7 * k; g.strokeStyle = "rgba(255,122,0,.85)"; g.shadowColor = "rgba(255,122,0,.7)"; g.shadowBlur = 15 * k; g.beginPath(); g.arc(cx, cy, R - 46 * k, s0, av); g.stroke(); g.shadowBlur = 0;
+      g.save(); g.translate(cx, cy); g.rotate(av); g.shadowColor = "rgba(255,140,20,.9)"; g.shadowBlur = 20 * k; const ag = g.createLinearGradient(0, 0, R - 90 * k, 0); ag.addColorStop(0, "#ff7a00"); ag.addColorStop(1, "#ffb300"); g.fillStyle = ag;
+      g.beginPath(); g.moveTo(-16 * k, -8 * k); g.lineTo(R - 95 * k, -2.5 * k); g.lineTo(R - 80 * k, 0); g.lineTo(R - 95 * k, 2.5 * k); g.lineTo(-16 * k, 8 * k); g.closePath(); g.fill(); g.restore(); g.shadowBlur = 0;
+      const cg = g.createRadialGradient(cx - 10 * k, cy - 10 * k, 5 * k, cx, cy, 30 * k); cg.addColorStop(0, "#d8cdb2"); cg.addColorStop(.5, "#6e5f45"); cg.addColorStop(1, "#14100b"); g.beginPath(); g.arc(cx, cy, 30 * k, 0, 7); g.fillStyle = cg; g.fill(); };
+    /* mostradores pequenos em arco */
+    const arc = (c, f, o) => { const g = fit(c), W = c.width, H = c.height, R = Math.min(W * .62, H * 1.25), cx = W / 2, cy = H * .12 + R, s0 = Math.PI * 1.22, s1 = Math.PI * 1.78, k = R / 200; g.clearRect(0, 0, W, H);
+      g.lineCap = "round"; g.lineWidth = 10 * k; g.strokeStyle = "#241c12"; g.beginPath(); g.arc(cx, cy, R * .86, s0, s1); g.stroke();
+      if(o.dz != null){ g.strokeStyle = o.dc || "rgba(255,26,26,.7)"; g.beginPath(); o.dz < 0 ? g.arc(cx, cy, R * .86, s0, s0 + -o.dz * (s1 - s0)) : g.arc(cx, cy, R * .86, s0 + o.dz * (s1 - s0), s1); g.stroke(); }
+      if(f != null){ const a = s0 + Math.max(0, Math.min(1, f)) * (s1 - s0), a0 = o.from != null ? s0 + o.from * (s1 - s0) : s0, gr = g.createLinearGradient(0, 0, W, 0); gr.addColorStop(0, o.c1); gr.addColorStop(1, o.c2);
+        g.strokeStyle = o.col || gr; g.shadowColor = o.col || o.c2; g.shadowBlur = 10 * k; g.beginPath(); a < a0 ? g.arc(cx, cy, R * .86, a, a0) : g.arc(cx, cy, R * .86, a0, a); g.stroke(); g.shadowBlur = 0;
+        g.save(); g.translate(cx, cy); g.rotate(a); g.fillStyle = "#e8dcc0"; g.shadowColor = "rgba(255,220,160,.8)"; g.shadowBlur = 7 * k; g.fillRect(R * .62, -2 * k, R * .3, 4 * k); g.restore(); g.shadowBlur = 0; }
+      for(let i = 0; i <= 10; i++){ const a = s0 + i / 10 * (s1 - s0); g.strokeStyle = "#4a3d2a"; g.lineWidth = 2 * k; g.beginPath(); g.moveTo(cx + Math.cos(a) * R * .76, cy + Math.sin(a) * R * .76); g.lineTo(cx + Math.cos(a) * R * .7, cy + Math.sin(a) * R * .7); g.stroke(); } };
+    /* osciloscópio com a velocidade dos últimos 2 minutos */
+    const drawOsc = t => { const c = C.osc, g = fit(c), W = c.width, H = c.height; g.clearRect(0, 0, W, H); g.fillStyle = "#0b0704"; g.fillRect(0, 0, W, H);
+      g.strokeStyle = "rgba(255,122,0,.1)"; g.lineWidth = 1; for(let y = H / 5; y < H; y += H / 5){ g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke(); }
+      const Hs = ST.hist, top = Math.max(60, ...Hs, 1) * 1.1; g.strokeStyle = "#ff7a00"; g.lineWidth = 2; g.shadowColor = "rgba(255,122,0,.7)"; g.shadowBlur = 7; g.beginPath();
+      Hs.forEach((h, i) => { const x = W - (Hs.length - 1 - i) * W / 119, y = H - 4 - h / top * (H - 10); i ? g.lineTo(x, y) : g.moveTo(x, y); }); g.stroke(); g.shadowBlur = 0;
+      const sw = (t / 1400 % 1) * W, gr = g.createLinearGradient(sw - 60, 0, sw, 0); gr.addColorStop(0, "rgba(255,122,0,0)"); gr.addColorStop(1, "rgba(255,122,0,.2)"); g.fillStyle = gr; g.fillRect(sw - 60, 0, 60, H); g.fillStyle = "rgba(255,160,60,.9)"; g.fillRect(sw, 0, 2, H); };
+    const BARS = [...el.querySelectorAll(".bar")], LAMP = k => Q(`[data-l="${k}"]`), V = k => Q(`[data-v="${k}"]`);
+    let lastDraw = 0, lastTxt = 0;
+    GAUGE.fn = (val, gear, spd) => {
+      const now = Date.now(), v = Math.max(0, num(spd, 0)), dt = ST.t ? Math.min(2, (now - ST.t) / 1000) : 0;
+      let cs = {}, cl = {}, ds = {}; try{ cs = car && car.charge_state || {}; cl = car && car.climate_state || {}; ds = car && car.drive_state || {}; }catch(e){}
+      const pw = num(ds.power, null), bat = num(cs.battery_level, null), rng = cs.battery_range != null ? num(cs.battery_range, null) * MI : null, to = num(cl.outside_temp, null), ti = num(cl.inside_temp, null);
+      if(dt > 0){ ST.km += v * dt / 3600; if(v > 1) ST.mov += dt; const a = (v - ST.v) / 3.6 / dt; ST.acc = ST.acc * .8 + a * .2; if(pw != null && pw > 0) ST.wh += pw * 1000 * dt / 3600; } ST.t = now; ST.v = v; ST.max = Math.max(ST.max, v);
+      if(now - ST.ht > 1000){ ST.ht = now; ST.hist.push(v); if(ST.hist.length > 120) ST.hist.shift(); }
+      const t = performance.now(); if(t - lastDraw < 33) return; lastDraw = t;
+      drawSpd(v); drawOsc(t);
+      arc(C.bat, bat == null ? null : bat / 100, {c1:"#ff7a00", c2:"#2bff88", dz:-.15, col:bat != null && bat < 15 ? "#ff3b2f" : null});
+      arc(C.tmp, to == null ? null : (to + 10) / 55, {c1:"#4da3ff", c2:"#ffb300", dz:.8});
+      arc(C.pw, pw == null ? null : (pw + 60) / 310, {c1:"#ffb300", c2:"#ff1a1a", dz:.82, from:60 / 310, col:pw != null && pw < 0 ? "#2bff88" : null});
+      const q = el.querySelector(".num"); q.textContent = Math.round(v);
+      if(t - lastTxt < 400) return; lastTxt = t;
+      el.querySelector(".md").textContent = v < 1 ? "EM REPOUSO" : v > red ? "VELOCIDADE ALTA" : pw != null && pw < -5 ? "A REGENERAR" : "EM ANDAMENTO";
+      V("bat").textContent = bat == null ? "--" : Math.round(bat) + " %"; V("rng").textContent = "AUTONOMIA " + (rng == null ? "--" : Math.round(rng)) + " KM";
+      V("tmp").textContent = to == null ? "--" : to.toFixed(0) + " °C"; V("tin").textContent = "INTERIOR " + (ti == null ? "--" : ti.toFixed(0) + " °C");
+      V("pw").textContent = pw == null ? "--" : Math.round(pw) + " KW";
+      const pf = pw == null ? 0 : Math.max(-1, Math.min(1, pw / 150)); BARS.forEach((b, i) => { const f = Math.max(0, Math.min(1, Math.abs(pf) * 4 - i * .9)); b.classList.toggle("rg", pf < 0); b.firstChild.style.height = (6 + f * 94) + "%"; });
+      let gpsOk = false; try{ gpsOk = !!(RD.gps && now - (RD.gps.t || 0) < 6000); }catch(e){}
+      LAMP("gps").classList.toggle("on", gpsOk); LAMP("rg").classList.toggle("on", pw != null && pw < -3); LAMP("pw").classList.toggle("on", pw != null && pw > 60); LAMP("al").classList.toggle("on", (bat != null && bat < 15) || v > red);
+      const d = new Date(); Q(".clk").textContent = String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
+      const el2 = (now - ST.t0) / 1000, mm = String(Math.floor(el2 / 3600)).padStart(2, "0") + ":" + String(Math.floor(el2 / 60) % 60).padStart(2, "0"), G = Math.abs(ST.acc) / 9.81;
+      Q('[data-t="tel"]').innerHTML = `<div><span>MUDANÇA</span><b class="ok">${gear == null || gear === "" ? "—" : gear}</b></div><div><span>POTÊNCIA</span><b class="${pw != null && pw < 0 ? "ok" : pw > 100 ? "wn" : ""}">${pw == null ? "--" : Math.round(pw) + " KW"}</b></div>` +
+        `<div><span>BATERIA</span><b class="${bat != null && bat < 15 ? "rd" : "ok"}">${bat == null ? "--" : Math.round(bat) + " %"}</b></div><div><span>AUTONOMIA</span><b>${rng == null ? "--" : Math.round(rng) + " KM"}</b></div>` +
+        `<div><span>EXTERIOR</span><b>${to == null ? "--" : to.toFixed(1) + " °C"}</b></div><div><span>INTERIOR</span><b>${ti == null ? "--" : ti.toFixed(1) + " °C"}</b></div>`;
+      Q('[data-t="trip"]').innerHTML = `<div><span>MÁX. ATINGIDA</span><b>${Math.round(ST.max)} KM/H</b></div><div><span>MÉDIA</span><b>${ST.mov > 5 ? Math.round(ST.km / (ST.mov / 3600)) : 0} KM/H</b></div>` +
+        `<div><span>DISTÂNCIA</span><b>${ST.km.toFixed(1).replace(".", ",")} KM</b></div><div><span>TEMPO</span><b>${mm}</b></div>` +
+        `<div><span>FORÇA G</span><b class="${G > .3 ? "wn" : ""}">${G.toFixed(2).replace(".", ",")} G</b></div><div><span>CONSUMO</span><b>${ST.km > .2 && ST.wh > 0 ? Math.round(ST.wh / ST.km) + " WH/KM" : "--"}</b></div>`;
+    };
+  }
+  window.gC80 = gC80;
+  try{
+    const ob = dashGaugeBuild;
+    dashGaugeBuild = function(){ if(dashStyle() !== "classico80") return ob.apply(this, arguments);
+      const box = $("dashGauge"); if(!box) return; const saved = gSnap(); Object.assign(GAUGE, DG_RANGE, {key:""});
+      try{ box.innerHTML = ""; gC80(box); DG.fn = GAUGE.fn; } finally { gRestore(saved); }
+      DG.st = "classico80"; const nm = $("dgName"); if(nm) nm.textContent = DG_NAMES.classico80;
+      try{ if(cfg.dgTach) dashTachSync(); }catch(e){}
+      box.style.aspectRatio = "16 / 9"; box.style.maxWidth = "1500px";
+      try{ document.querySelectorAll(".dg-row").forEach(r => r.classList.remove("dgStack")); }catch(e){}
+      setTimeout(() => { try{ dgFit(); }catch(e){} }, 30); };
+    /* o som e a foto deste tema são os do «Anos 80» (V8 com arranque eletrónico, Camaro) */
+    const os = dashGaugeStep;
+    dashGaugeStep = function(d){ const before = dashStyle(); os.apply(this, arguments); const now = dashStyle(); if(now === before) return; let ch = false;
+      if(now === "classico80" && cfg.engProf !== "oitenta"){ cfg.engProfPrev80 = cfg.engProf || "v8"; cfg.engProf = "oitenta"; ch = true; }
+      else if(before === "classico80" && now !== "oitenta" && cfg.engProf === "oitenta"){ cfg.engProf = ENG_PROFILES[cfg.engProfPrev80] ? cfg.engProfPrev80 : "v8"; ch = true; }
+      if(!ch) return; saveCfg();
+      try{ if(E.on){ E.gear = 0; engBuild(); if(now === "classico80" && window.a80Chime) a80Chime(); } }catch(e){}
+      try{ TACH.prof = ""; dashTachSync(); }catch(e){} try{ dashPhotoSync(); }catch(e){} try{ dashSoundSync(); }catch(e){} try{ engUi(); }catch(e){} };
+    if(typeof currentView !== "undefined" && currentView === "dash" && dashStyle() === "classico80") dashGaugeBuild();
+  }catch(e){}
 })();
 </script>
 </body>
