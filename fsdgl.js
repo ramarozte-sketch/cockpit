@@ -368,6 +368,97 @@
   /* ---------- objetos 3D à volta: árvores, semáforos, sinais STOP, passadeiras e ilhas das rotundas (dados OpenStreetMap via box/Overpass) ---------- */
   let propKey = "", PO = null; const props = {scene:null, g:null};
   const mx = (la, lo) => ({x:(lo - PO.lon) * 111320 * Math.cos(PO.lat * Math.PI / 180), z:-(la - PO.lat) * 110540});
+  /* ---------- v801: moradias e prédios em 3D a sério (three.js), a partir das plantas completas do OpenStreetMap ----------
+     Moradias: 2 pisos, paredes de reboco com janelas à escala, beiral e telhado de quatro águas em telha (ou cobertura plana com platibanda nas modernas).
+     Prédios: rés-do-chão de lojas (nalguns), andares com varandas salientes e guardas de vidro, platibanda, cobertura em terraço e casa das máquinas.
+     As texturas repetem-se ao metro (as janelas não esticam). Os edifícios do mapa vetorial que ficam por baixo destes são escondidos. */
+  const H3 = {tex:{}, th:"", ids:new Set(), polys:[], n:0, grid:null};
+  const texOf = (k, rep) => { const key = H3.th + k; if(H3.tex[key]) return H3.tex[key];
+    let img = null; if(k === "shop" || k === "tile" || k === "conc"){ const c = document.createElement("canvas"); c.width = c.height = 128; const g = c.getContext("2d"), n = H3.th === "night";
+        if(k === "tile"){ g.fillStyle = n ? "#3a1a14" : "#b4553a"; g.fillRect(0, 0, 128, 128); for(let y = 0; y < 128; y += 16){ g.fillStyle = n ? "rgba(0,0,0,.35)" : "rgba(80,25,10,.45)"; g.fillRect(0, y + 13, 128, 3); for(let x = (y / 16 % 2) * 8; x < 128; x += 16){ g.fillStyle = `rgba(${n ? 30 : 255},${n ? 10 : 160},${n ? 5 : 120},${.08 + Math.random() * .14})`; g.fillRect(x + 1, y, 14, 13); g.fillStyle = "rgba(0,0,0,.18)"; g.fillRect(x, y, 1, 13); } } }
+        else if(k === "conc"){ g.fillStyle = n ? "#2a2e33" : "#b9bcbd"; g.fillRect(0, 0, 128, 128); for(let i = 0; i < 900; i++){ g.fillStyle = Math.random() > .5 ? "rgba(255,255,255,.06)" : "rgba(0,0,0,.06)"; g.fillRect(Math.random() * 128, Math.random() * 128, 2, 2); } }
+        else { g.fillStyle = n ? "#22262c" : "#d8d4cb"; g.fillRect(0, 0, 128, 128); g.fillStyle = n ? "#3b2f22" : "#2e3a46"; g.fillRect(0, 0, 128, 22);   /* reclamo */
+          g.fillStyle = n ? "#ffd58a" : "#e8eef3"; for(let x = 10; x < 118; x += 18) g.fillRect(x, 8, 10, 5);
+          g.fillStyle = n ? "#4a3a1e" : "#7f98ae"; g.fillRect(6, 30, 116, 90); g.fillStyle = n ? "rgba(255,210,140,.75)" : "rgba(255,255,255,.28)"; g.fillRect(6, 30, 116, n ? 90 : 26);
+          g.fillStyle = n ? "#1b1e22" : "#5f666d"; for(let x = 6; x <= 122; x += 29) g.fillRect(x - 1.5, 30, 3, 90); g.fillRect(6, 118, 116, 4); }
+        img = c; }
+    else { if(H3.imgTh !== H3.th){ H3.img = IMG(H3.th); H3.imgTh = H3.th; } const I = H3.img[k]; if(!I) return null; const c = document.createElement("canvas"); c.width = I.width; c.height = I.height; c.getContext("2d").putImageData(I, 0, 0); img = c; }
+    const t = new T.CanvasTexture(img); t.wrapS = t.wrapT = T.RepeatWrapping; t.encoding = T.sRGBEncoding; t.anisotropy = 4; H3.tex[key] = t; return t; };
+  const MATS = {};
+  const matOf = (k, opt) => { const key = H3.th + k + JSON.stringify(opt || {}); if(MATS[key]) return MATS[key]; const n = H3.th === "night", map = texOf(k);
+    const m = new T.MeshLambertMaterial(Object.assign({map, color:0xffffff}, opt || {}));
+    if(n && /^(cas|pre|shop)/.test(k)){ m.emissive = new T.Color(0xffffff); m.emissiveMap = map; m.emissiveIntensity = k === "shop" ? .55 : .3; }
+    MATS[key] = m; return m; };
+  /* acumula triângulos por material (um desenho por material) */
+  const Bk = () => ({p:[], u:[]});
+  const tri = (B, a, b, c, ua, ub, uc, nrm) => {   /* garante a face virada para nrm */
+    const e1 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], e2 = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+    const cx = e1[1] * e2[2] - e1[2] * e2[1], cy = e1[2] * e2[0] - e1[0] * e2[2], cz = e1[0] * e2[1] - e1[1] * e2[0];
+    /* o mapa desenha estes objetos espelhados (eixo y do Mercator para sul): a face exterior fica com a ordem inversa e a normal é virada em flush */
+    if(cx * nrm[0] + cy * nrm[1] + cz * nrm[2] > 0){ const t = b; b = c; c = t; const tu = ub; ub = uc; uc = tu; }
+    B.p.push(...a, ...b, ...c); B.u.push(...ua, ...ub, ...uc); };
+  const quad = (B, a, b, c, d, ua, ub, uc, ud, nrm) => { tri(B, a, b, c, ua, ub, uc, nrm); tri(B, a, c, d, ua, uc, ud, nrm); };
+  const ringArea = R => { let A = 0; for(let i = 0; i < R.length; i++){ const p = R[i], q = R[(i + 1) % R.length]; A += p[0] * q[1] - q[0] * p[1]; } return A / 2; };
+  /* paredes: R = [[x,z]...] (sem repetir o 1.º), y0→y1, textura com tw metros de largura e th2 metros de altura */
+  const walls = (B, R, y0, y1, tw, th2, vOff) => { const A = ringArea(R); let acc = 0;
+    for(let i = 0; i < R.length; i++){ const a = R[i], b = R[(i + 1) % R.length], dx = b[0] - a[0], dz = b[1] - a[1], L = Math.hypot(dx, dz); if(L < .05) continue;
+      const nrm = A > 0 ? [dz / L, 0, -dx / L] : [-dz / L, 0, dx / L], u0 = acc / tw, u1 = (acc + L) / tw, v0 = (y0 + (vOff || 0)) / th2, v1 = (y1 + (vOff || 0)) / th2; acc += L;
+      quad(B, [a[0], y0, a[1]], [b[0], y0, b[1]], [b[0], y1, b[1]], [a[0], y1, a[1]], [u0, v0], [u1, v0], [u1, v1], [u0, v1], nrm); } };
+  const capFlat = (B, R, y, s) => { try{ const ix = T.ShapeUtils.triangulateShape(R.map(p => new T.Vector2(p[0], p[1])), []);
+      ix.forEach(([i, j, k]) => tri(B, [R[i][0], y, R[i][1]], [R[j][0], y, R[j][1]], [R[k][0], y, R[k][1]], [R[i][0] / s, R[i][1] / s], [R[j][0] / s, R[j][1] / s], [R[k][0] / s, R[k][1] / s], [0, 1, 0])); }catch(e){} };
+  const obox = (B, cx, cz, ux, uz, L, D, y0, y1) => {   /* caixa orientada: comprimento L ao longo de (ux,uz), profundidade D */
+    const vx = -uz, vz = ux, P = [[-L / 2, -D / 2], [L / 2, -D / 2], [L / 2, D / 2], [-L / 2, D / 2]].map(([a, b]) => [cx + ux * a + vx * b, cz + uz * a + vz * b]);
+    walls(B, P, y0, y1, 2, 2); capFlat(B, P, y1, 2); };
+  /* rectângulo orientado (pela aresta mais comprida) para o telhado */
+  const obb = R => { let best = 0, ang = 0; for(let i = 0; i < R.length; i++){ const a = R[i], b = R[(i + 1) % R.length], L = Math.hypot(b[0] - a[0], b[1] - a[1]); if(L > best){ best = L; ang = Math.atan2(b[1] - a[1], b[0] - a[0]); } }
+    const ux = Math.cos(ang), uz = Math.sin(ang), vx = -uz, vz = ux; let u0 = 1e9, u1 = -1e9, v0 = 1e9, v1 = -1e9;
+    R.forEach(p => { const u = p[0] * ux + p[1] * uz, v = p[0] * vx + p[1] * vz; u0 = Math.min(u0, u); u1 = Math.max(u1, u); v0 = Math.min(v0, v); v1 = Math.max(v1, v); });
+    return {ux, uz, vx, vz, u0, u1, v0, v1, area:(u1 - u0) * (v1 - v0)}; };
+  const hipRoof = (B, o, y, ov) => { let {ux, uz, vx, vz} = o, u0 = o.u0 - ov, u1 = o.u1 + ov, v0 = o.v0 - ov, v1 = o.v1 + ov;
+    if(u1 - u0 < v1 - v0){ [ux, uz, vx, vz] = [vx, vz, -ux, -uz]; [u0, u1, v0, v1] = [v0, v1, -o.u1 - ov, -o.u0 + ov]; }
+    const P = (u, v, h) => [u * ux + v * vx, y + h, u * uz + v * vz], W = v1 - v0, h = Math.min(4.2, W / 2 * .55), vm = (v0 + v1) / 2, ra = u0 + W / 2, rb = u1 - W / 2;
+    const c00 = P(u0, v0, 0), c10 = P(u1, v0, 0), c11 = P(u1, v1, 0), c01 = P(u0, v1, 0), r0 = P(Math.min(ra, (u0 + u1) / 2), vm, h), r1 = P(Math.max(rb, (u0 + u1) / 2), vm, h), sl = Math.hypot(W / 2, h);
+    const n1 = [-vx * h, W / 2, -vz * h], n2 = [vx * h, W / 2, vz * h], n3 = [-ux * h, W / 2, -uz * h], n4 = [ux * h, W / 2, uz * h], L = (u1 - u0) / 2, s = 2.2;
+    quad(B, c00, c10, r1, r0, [0, 0], [(u1 - u0) / s, 0], [(rb - u0) / s, sl / s], [(ra - u0) / s, sl / s], n1);
+    quad(B, c11, c01, r0, r1, [0, 0], [(u1 - u0) / s, 0], [(rb - u0) / s, sl / s], [(ra - u0) / s, sl / s], n2);
+    tri(B, c01, c00, r0, [0, 0], [W / s, 0], [W / 2 / s, sl / s], n3); tri(B, c10, c11, r1, [0, 0], [W / s, 0], [W / 2 / s, sl / s], n4); void L; };
+  const flush = (G, B, mat) => { if(!B.p.length) return; const g = new T.BufferGeometry(); g.setAttribute("position", new T.Float32BufferAttribute(B.p, 3)); g.setAttribute("uv", new T.Float32BufferAttribute(B.u, 2)); g.computeVertexNormals(); { const N = g.attributes.normal.array; for(let i = 0; i < N.length; i++) N[i] = -N[i]; } g.computeBoundingSphere(); G.add(new T.Mesh(g, mat)); };
+  const buildHouses = (D, G, near, night) => { H3.th = th; H3.ids = new Set(); H3.polys = []; const bG = bGridOf(D), CS = bG.CS;
+    const onRoad = R => { let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9; R.forEach(p => { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]); }); let nin = 0;
+      for(let a = Math.floor(y0 / CS); a <= Math.floor(y1 / CS); a++) for(let b = Math.floor(x0 / CS); b <= Math.floor(x1 / CS); b++){ const L = bG.get(a + "," + b); if(L) for(const q of L) if(q[0] > x0 && q[0] < x1 && q[1] > y0 && q[1] < y1 && inRing(q[0], q[1], R) && ++nin >= 3) return true; } return false; };
+    const BKT = {}, bk = k => BKT[k] || (BKT[k] = Bk()); let n = 0;
+    (D.bld || []).forEach(bd => { if(!bd.pts || bd.pts.length < 4 || n > 700) return; const P = bd.pts[0][0] === bd.pts[bd.pts.length - 1][0] && bd.pts[0][1] === bd.pts[bd.pts.length - 1][1] ? bd.pts.slice(0, -1) : bd.pts.slice();
+      if(P.length < 3 || !near(P[0], 420)) return; const LL = P.map(p => [p[1], p[0]]); if(onRoad(LL)) return;
+      const R = P.map(p => { const q = mx(p[0], p[1]); return [q.x, q.z]; }), A = Math.abs(ringArea(R)); if(A < 12 || A > 20000) return;
+      const id = Math.abs(bd.id || n), kind = String(bd.kind || "yes"), lv = +bd.lv || 0;
+      const small = /garage|shed|hut|carport|kiosk|roof|garages/.test(kind) || A < 35;
+      const tall = !small && (lv >= 3 || /apartments|commercial|office|retail|hotel|hospital|school|university|public|civic/.test(kind) || (lv === 0 && A > 320));
+      let H = small ? 3 : tall ? (lv >= 3 ? lv * 3.1 + .6 : A > 1400 ? 19 : A > 800 ? 16 : A > 500 ? 13 : 10.5) : (lv > 0 ? Math.max(3.2, lv * 3.1) : 6.4);
+      H = Math.min(60, H); n++; H3.polys.push(LL); H3.ids.add(bd.id);
+      if(small){ walls(bk("conc"), R, 0, H, 3, 3); capFlat(bk("conc"), R, H, 3); return; }
+      if(!tall){   /* moradia */
+        const wk = "cas" + (id % 6); walls(bk(wk), R, 0, H, 7, 6.4);
+        const o = obb(R), fit = A / o.area, flat = id % 5 === 0 || fit < .78 || o.area > 450 || /^(flat|skillion)$/.test(bd.roof || "");
+        if(!flat && bd.roof !== "flat"){ hipRoof(bk("tile"), o, H, .45); /* face de baixo do beiral, para não ver o céu por baixo */ capFlat(bk("conc"), R, H - .02, 3); }
+        else { walls(bk("conc"), R, H, H + .7, 3, 3); capFlat(bk("conc"), R, H + .05, 3); }
+        return; }
+      /* prédio */
+      const pk = "pre" + (id % 5), shop = /commercial|retail/.test(kind) || (A > 260 && id % 3 === 0), gH = shop ? 3.9 : 0;
+      if(shop) walls(bk("shop"), R, 0, gH, 4.2, 3.9); walls(bk(pk), R, gH, H, 7, 6.2, -gH);
+      walls(bk("conc"), R, H, H + 1, 3, 3); capFlat(bk("conc"), R, H + .1, 3);   /* platibanda e terraço */
+      if(A > 220){ let cx = 0, cz = 0; R.forEach(p => { cx += p[0]; cz += p[1]; }); cx /= R.length; cz /= R.length; const o = obb(R); obox(bk("conc"), cx, cz, o.ux, o.uz, 3.4, 2.8, H, H + 2.6); }
+      if(id % 2 === 0){ const Ar = ringArea(R); for(let i = 0; i < R.length; i++){ const a = R[i], b = R[(i + 1) % R.length], dx = b[0] - a[0], dz = b[1] - a[1], L = Math.hypot(dx, dz); if(L < 7) continue;
+          const ux = dx / L, uz = dz / L, nx = Ar > 0 ? uz : -uz, nz = Ar > 0 ? -ux : ux, cx = (a[0] + b[0]) / 2 + nx * .6, cz = (a[1] + b[1]) / 2 + nz * .6, BL = Math.min(L - 2, 16);
+          for(let y = gH + 3.1; y < H - 1; y += 3.1){ obox(bk("conc"), cx, cz, ux, uz, BL, 1.2, y - .2, y);
+            const gx = cx + nx * .58, gz = cz + nz * .58, p0 = [gx - ux * BL / 2, y, gz - uz * BL / 2], p1 = [gx + ux * BL / 2, y, gz + uz * BL / 2];
+            quad(bk("glass"), p0, p1, [p1[0], y + 1, p1[2]], [p0[0], y + 1, p0[2]], [0, 0], [1, 0], [1, 1], [0, 1], [nx, 0, nz]); } } } });
+    const mats = {conc:matOf("conc"), tile:matOf("tile", {side:T.DoubleSide}), shop:matOf("shop"), glass:new T.MeshLambertMaterial({color:night ? 0x3a4a5a : 0xa9c6d8, transparent:true, opacity:.45, side:T.DoubleSide, depthWrite:false})};
+    Object.entries(BKT).forEach(([k, B]) => flush(G, B, mats[k] || matOf(k)));
+    /* grelha das plantas desenhadas, para esconder os edifícios do mapa vetorial que ficam por baixo */
+    const grid = new Map(), GC = .0004; H3.polys.forEach((R, i) => { const p = R[0], k = Math.floor(p[1] / GC) + "," + Math.floor(p[0] / GC); if(!grid.has(k)) grid.set(k, []); grid.get(k).push(i); }); H3.grid = grid; H3.n = n; H3.v = (H3.v || 0) + 1;
+    return n; };
+  const inH3 = (lo, la) => { if(!H3.grid) return false; const GC = .0004, a0 = Math.floor(la / GC), b0 = Math.floor(lo / GC);
+    for(let a = -1; a <= 1; a++) for(let b = -1; b <= 1; b++){ const L = H3.grid.get((a0 + a) + "," + (b0 + b)); if(L) for(const i of L) if(inRing(lo, la, H3.polys[i])) return true; } return false; };
   const buildProps = () => { const D = window.__fsdData; if(!props.scene || !D || !carLL) return;
     if(!PO || Math.hypot((carLL.lng - PO.lon) * 87000, (carLL.lat - PO.lat) * 110540) > 1500) PO = {lat:carLL.lat, lon:carLL.lng};
     const key = D.t + ":" + PO.lat + th; if(key === propKey) return; propKey = key; arrKey = "";
@@ -458,7 +549,8 @@
       if(night){ if(!props.pool){ const c = document.createElement("canvas"); c.width = c.height = 64; const g = c.getContext("2d"), gr = g.createRadialGradient(32, 32, 2, 32, 32, 32); gr.addColorStop(0, "rgba(255,226,170,.2)"); gr.addColorStop(1, "rgba(255,226,170,0)"); g.fillStyle = gr; g.fillRect(0, 0, 64, 64); props.pool = new T.CanvasTexture(c); }
         inst(new T.PlaneGeometry(9, 9).rotateX(-Math.PI / 2).translate(0, .08, 0), new T.MeshBasicMaterial({map:props.pool, transparent:true, depthWrite:false, blending:T.AdditiveBlending}), LP, x => { M4.compose(V.set(x.x + Math.sin(x.a) * 1.6, 0, x.z + Math.cos(x.a) * 1.6), Q.identity(), S.set(1, 1, 1)); }); } }catch(e){}
     /* v780: telhados de telha (de quatro águas) nas moradias até 2 pisos — o mapa vetorial só faz coberturas planas */
-    let nRoof = 0; try{ const bGrid0 = bGridOf(D), pos = [];
+    let nRoof = 0; try{ nRoof = buildHouses(D, G, near, night); checkSoon(); }catch(e){ log("vista 3D: edifícios 3D falharam", {e:String(e).slice(0, 90)}); }
+    try{ if(!cfg.fsdOldRoofs) throw 0; const bGrid0 = bGridOf(D), pos = [];
       /* v783: o telhado só vai para cima de um edifício que o mapa vetorial desenha, e à altura das paredes dele (nem a flutuar nem enterrado) */
       const TB = new Map(), TC = .0003; let nTB = 0;
       try{ map.querySourceFeatures("omt", {sourceLayer:"building"}).forEach(f => { if(f.id != null && bIds.has(f.id)) return; const g = f.geometry; const R = g.type === "Polygon" ? g.coordinates[0] : g.type === "MultiPolygon" ? g.coordinates[0][0] : null; if(!R || R.length < 4) return;
@@ -487,7 +579,7 @@
         nRoof++; });
       if(pos.length){ const g = new T.BufferGeometry(); g.setAttribute("position", new T.Float32BufferAttribute(pos, 3)); g.computeVertexNormals();
         G.add(new T.Mesh(g, new T.MeshStandardMaterial({color:night ? 0x4a2219 : 0x8f3f2a, roughness:.9, side:T.DoubleSide, flatShading:true}))); } }catch(e){}
-    try{ log("vista 3D: objetos", {telhados:nRoof, candeeiros:nLamp, arvores:TR.length, arvoresPostas:nFake, semaforos:SG.length, stop:ST.length, passadeiras:zDone.length, passeios:nSwk}); }catch(e){} };
+    try{ log("vista 3D: objetos", {telhados:nRoof, candeeiros:nLamp, arvores:TR.length, arvoresPostas:nFake, semaforos:SG.length, stop:ST.length, passadeiras:zDone.length, passeios:nSwk, edificios3d:H3.n}); }catch(e){} };
   /* v780: setas brancas pintadas no chão 25 m e 60 m antes de cada manobra, na faixa do percurso */
   let arrKey = ""; window.__fsdProps = props; window.__fsdCar = car;
   const buildArrows = () => { try{ if(props.arr) props.arr.children.forEach(m => { m.visible = m.userData.s > (nv.s || 0) - 3; }); }catch(e){}   /* v786: as setas já passadas desaparecem */
@@ -557,18 +649,21 @@
   };
 
   /* ---------- v775: nenhum edifício em cima de uma estrada — se a linha do meio de uma rua (OpenStreetMap) passa por dentro dele, não é desenhado ---------- */
-  let bKey = "", bGrid = null, bDone = new Set(), bHid = 0, bTm = 0, bTall = 0; const bIds = new Set(), tIds = new Set();   /* v798: tIds = prédios (camada bldT) */
+  let bKey = "", bGrid = null, bDone = new Set(), bHid = 0, bTm = 0, bTall = 0, bH3v = -1; const bIds = new Set(), tIds = new Set();   /* v798: tIds = prédios (camada bldT) */
   const bGridOf = D => { const G = new Map(), CS = .0006; (D.roads || []).filter(r => (r.w || 6) > 4.6).forEach(r => {   /* v783: sem ruas de serviço (entradas de garagens, pátios) */ for(let i = 1; i < r.pts.length; i++){ const a = r.pts[i - 1], c = r.pts[i], n = Math.max(1, Math.ceil(Math.hypot((c[0] - a[0]) * 110540, (c[1] - a[1]) * 87000) / 3));
       for(let k = 0; k <= n; k++){ const la = a[0] + (c[0] - a[0]) * k / n, lo = a[1] + (c[1] - a[1]) * k / n, key = Math.floor(la / CS) + "," + Math.floor(lo / CS); if(!G.has(key)) G.set(key, []); G.get(key).push([lo, la]); } } }); G.CS = CS; return G; };
   const inRing = (x, y, R) => { let c = false; for(let i = 0, j = R.length - 1; i < R.length; j = i++){ const a = R[i], b = R[j]; if(((a[1] > y) !== (b[1] > y)) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } return c; };
   const checkBld = () => { const D = window.__fsdData; if(!ready || !D || !D.roads || !D.roads.length) return;
     if(bKey !== D.t){ bKey = D.t; bGrid = bGridOf(D); bDone = new Set(); }
+    let ch = 0; if(bH3v !== H3.v){ bH3v = H3.v; bDone = new Set(); bIds.clear(); ch = 1; }   /* v801: novos edifícios 3D — volta a ver quais esconder */
     let F = []; try{ F = map.querySourceFeatures("omt", {sourceLayer:"building"}); }catch(e){ return; }
-    const CS = bGrid.CS; let ch = 0;
+    const CS = bGrid.CS;
     for(const f of F){ if(f.id == null || bDone.has(f.id)) continue; bDone.add(f.id); const g = f.geometry; const polys = g.type === "Polygon" ? [g.coordinates] : g.type === "MultiPolygon" ? g.coordinates : [];
       /* v793: prédios mais altos que as moradias — sem nº de pisos no OSM, a altura vem da área (moradia ≤ 320 m² fica com 2 pisos) */
       try{ const rh = +(f.properties || {}).render_height || 0, R0 = polys[0] && polys[0][0]; if(rh <= 7.5 && R0 && R0.length > 3){ const kx = KX(R0[0][1]); let A = 0; for(let i = 0; i < R0.length - 1; i++) A += (R0[i][0] * kx) * (R0[i + 1][1] * KY) - (R0[i + 1][0] * kx) * (R0[i][1] * KY); A = Math.abs(A / 2);
           if(A > 320){ const h = A > 1400 ? 19 : A > 800 ? 16 : A > 500 ? 13 : 10.5; map.setFeatureState({source:"omt", sourceLayer:"building", id:f.id}, {h}); bTall++; if(!tIds.has(f.id)){ tIds.add(f.id); ch = 1; } } } }catch(e){}
+      /* v801: por baixo de um edifício 3D desenhado — esconde o do mapa vetorial */
+      try{ const R0 = polys[0] && polys[0][0]; if(R0 && R0.length > 3){ let cx = 0, cy = 0; const m = R0.length - 1; for(let i = 0; i < m; i++){ cx += R0[i][0]; cy += R0[i][1]; } cx /= m; cy /= m; if(inH3(cx, cy)){ if(!bIds.has(f.id)){ bIds.add(f.id); ch = 1; } continue; } } }catch(e){}
       let hit = false, nin = 0; for(const P of polys){ const R = P[0]; if(!R || R.length < 4) continue; let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9; R.forEach(p => { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]); });
         for(let a = Math.floor(y0 / CS); a <= Math.floor(y1 / CS) && !hit; a++) for(let b = Math.floor(x0 / CS); b <= Math.floor(x1 / CS) && !hit; b++){ const L = bGrid.get(a + "," + b); if(L) for(const q of L) if(q[0] > x0 && q[0] < x1 && q[1] > y0 && q[1] < y1 && inRing(q[0], q[1], R) && ++nin >= 3){ hit = true; break; } } if(hit) break; }   /* v783: só se a rua passa mesmo por dentro (≥ 6 m), não arcadas nem esquinas */
       if(hit && !bIds.has(f.id)){ bIds.add(f.id); bHid++; ch = 1; } }
