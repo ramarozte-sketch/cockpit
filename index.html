@@ -3691,7 +3691,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v815";
+const APP_VERSION = "v816";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -28795,12 +28795,20 @@ body.dgFull #z100Box .zt{font-size:28px;min-width:96px}
     if(q("z100Again")) q("z100Again").onclick = arm; if(q("z100Close")) q("z100Close").onclick = () => { Z.res = null; Z.st = "off"; sync(); };
     if(q("z100Cancel")) q("z100Cancel").onclick = () => { Z.st = "off"; Z.res = null; sync(); }; };
   const sync = () => { const btn = $("z100Btn"); if(btn) btn.setAttribute("aria-pressed", Z.st !== "off"); if(Z.st === "off" && !Z.res){ const b = box(); if(b) b.hidden = true; } else if(Z.st === "off") paint(Z.res.big, Z.res.small, Z.res.cls); };
-  function arm(){ Z.st = "armed"; Z.res = null; Z.samples = []; Z.vmax = 0; Z.last = null; toast("0–100 armado — só em local seguro e onde for permitido."); try{ log("0–100: armado"); }catch(e){} paint("—", "A aguardar que o carro esteja parado…", "ready"); sync(); }
+  function arm(){ beep(1, .01); Z.st = "armed"; Z.res = null; Z.samples = []; Z.vmax = 0; Z.last = null; toast("0–100 armado — só em local seguro e onde for permitido."); try{ log("0–100: armado"); }catch(e){} paint("—", "A aguardar que o carro esteja parado…", "ready"); sync(); }
   /* em ecrã total os botões de cima ficam escondidos: mostra um botão «🏁 0–100» compacto no canto */
   setInterval(() => { try{ const b = box(); if(!b || Z.st !== "off" || Z.res) return; const fs = document.body.classList.contains("dgFull");
     if(fs && b.hidden){ b.hidden = false; b.className = "idle"; b.innerHTML = `<button class="dg-tog" id="z100Go">🏁 0–100</button>`; b.querySelector("#z100Go").onclick = arm; }
     else if(!fs && !b.hidden && b.className === "idle") b.hidden = true; }catch(e){} }, 500);
-  window.z100Bind = () => { const b = $("z100Btn"); if(!b) return; b.onclick = e => { e.stopPropagation(); if(Z.st === "off") arm(); else { Z.st = "off"; Z.res = null; sync(); } }; sync(); };
+  /* v816: o botão é tratado por delegação — o dashboard pode ser desenhado antes de este script carregar (era por isso que
+     o botão não fazia nada no Tesla quando o Dashboard abre logo ao início) */
+  const toggle = e => { if(e){ e.stopPropagation(); e.preventDefault(); } if(Z.st === "off") arm(); else { Z.st = "off"; Z.res = null; sync(); } };
+  window.z100Bind = () => { const b = $("z100Btn"); if(b) b.onclick = null; sync(); };
+  document.addEventListener("click", e => { const t = e.target && e.target.closest && e.target.closest("#z100Btn"); if(t) toggle(e); }, true);
+  /* bips da contagem (sons curtos gerados no browser) */
+  let AC = null; const beep = (f, d) => { try{ AC = AC || new (window.AudioContext || window.webkitAudioContext)(); if(AC.state === "suspended") AC.resume();
+    const o = AC.createOscillator(), g = AC.createGain(), t = AC.currentTime; o.type = "square"; o.frequency.value = f; g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(.25, t + .01); g.gain.exponentialRampToValueAtTime(.0001, t + d);
+    o.connect(g); g.connect(AC.destination); o.start(t); o.stop(t + d + .02); }catch(e){} };
   const finish = (ms, ok, why) => { Z.st = "off";
     if(ok){ const H = hist(); H.unshift({ms:Math.round(ms), t:now(), gps:Z.gps}); saveHist(H); const best = Math.min(...H.map(x => x.ms)) === Math.round(ms);
       Z.res = {big:fmt(ms), small:`0–100 km/h${best ? " · <b>novo recorde!</b>" : ""}<br><span style="opacity:.8">${Z.gps ? "GPS do browser · ± 0,3 s" : "velocidade do carro · pouco preciso"}</span>`, cls:"done"};
@@ -28809,11 +28817,17 @@ body.dgFull #z100Box .zt{font-size:28px;min-width:96px}
     sync(); };
   window.z100Tick = () => { if(Z.st === "off") return; const r = raw(); if(!r) return; const t = now();
     const fresh = !Z.last || r.t !== Z.last.t; if(fresh){ Z.samples.push(r); if(Z.samples.length > 60) Z.samples.shift(); }
-    if(Z.st === "armed"){ if(r.v < 2.5){ Z.st = "ready"; Z.gps = r.gps; } else { if(t - (Z.lastP || 0) > 400){ Z.lastP = t; paint("—", `Para o carro para começar (agora ${Math.round(r.v)} km/h)`, "ready"); } } }
+    if(Z.st === "armed"){ if(r.v < 2.5){ Z.st = "count"; Z.cd = t; Z.cdN = 0; Z.gps = r.gps; } else { if(t - (Z.lastP || 0) > 400){ Z.lastP = t; paint("—", `Para o carro para começar (agora ${Math.round(r.v)} km/h)`, "ready"); } } }
+    if(Z.st === "count"){   /* v816: contagem 3, 2, 1 — só depois do «VAI» o arranque conta */
+      const k = Math.floor((t - Z.cd) / 1000);
+      if(r.v >= 3 && fresh) return finish(0, false, "Arrancaste antes do fim da contagem — tenta outra vez.");
+      if(k >= 3){ Z.st = "ready"; beep(1320, .45); Z.goT = t; paint("VAI!", "<b>Arranca!</b>", "run"); }
+      else if(k + 1 !== Z.cdN){ Z.cdN = k + 1; beep(660, .18); paint(String(3 - k), "Prepara-te…", "ready"); } }
+    if(Z.st === "ready" && t - (Z.goT || 0) < 900 && !(r.v >= 3)){ Z.last = r; return; }   /* deixa o «VAI!» à vista um instante */
     if(Z.st === "ready"){ if(r.v >= 3 && fresh){ const p = Z.last && Z.last.v < 3 ? Z.last : null;
         /* momento em que saiu do 0: recua pela reta entre a última leitura parada e esta */
         /* provisório; com a 2.ª leitura em movimento recua pela aceleração até aos 0 km/h (nunca antes da última leitura parado) */
-        Z.fix = 0; Z.pStop = p ? p.t : r.t - 1000; Z.r1 = r; Z.t0 = Math.max(Z.pStop, r.t - 700); Z.st = "run"; Z.vmax = r.v; try{ log("0–100: arranque"); }catch(e){} }
+        Z.fix = 0; Z.pStop = Math.max(p && p.gps === r.gps ? p.t : 0, (Z.goT || r.t - 1500) - 300);   /* parado, o GPS pode deixar de mandar leituras: o limite é então o «VAI» */ Z.r1 = r; Z.t0 = Math.max(Z.pStop, r.t - 700); Z.st = "run"; Z.vmax = r.v; try{ log("0–100: arranque"); }catch(e){} }
       else if(t - (Z.lastP || 0) > 400){ Z.lastP = t; paint("0,00 s", "<b>Pronto</b> — arranca quando quiseres", "ready"); } }
     if(Z.st === "run"){ const el = t - Z.t0 - (r.gps ? 1000 * 0 : 0);
       if(r.v >= 100 && fresh && Z.last){ const p = Z.last; const tc = r.v > p.v ? p.t + (r.t - p.t) * Math.max(0, Math.min(1, (100 - p.v) / (r.v - p.v))) : r.t; finish(tc - Z.t0, true); Z.last = r; return; }
