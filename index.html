@@ -3691,7 +3691,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v814";
+const APP_VERSION = "v815";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -9636,6 +9636,7 @@ function dashBindGauge(){
   $("dgPhotoBtn").onclick = e => { e.stopPropagation(); cfg.dgPhoto = cfg.dgPhoto === false; saveCfg(); $("dgPhotoBtn")._clicked = 1; dashPhotoSync(); toast(cfg.dgPhoto === false ? "Foto do carro desligada." : "Foto do carro ligada."); };
   dashTachSync(); dashPhotoSync();
   $("dgPrev").onclick = () => dashGaugeStep(-1);
+  try{ z100Bind(); }catch(e){}
   $("dgNext").onclick = () => dashGaugeStep(1);
   $("dgSndPick").onchange = e => { cfg.engProf = e.target.value; saveCfg(); try{ if(E.on){ E.gear = 0; engBuild(); } engUi(); }catch(err){ toast("Som: " + err.message, true); } dashSoundSync(); TACH.prof = ""; dashTachSync(); dashPhotoSync(); };
   $("dgSound").onclick = () => { try{ if(E.on) engStop(); else engStart(); }catch(e){ toast("Som: " + e.message, true); } dashSoundSync(); };
@@ -9662,9 +9663,9 @@ function dashSpeedHTML(){
   return `<div class="d-card big d-speedcard" id="dashSpeedCard" style="position:relative;overflow:hidden;touch-action:pan-y;user-select:none;align-items:stretch;text-align:left">
     <div class="dg-photo" id="dgPhoto"></div><span class="dg-credit" id="dgCredit"></span><button class="dg-tog" id="dgFullX" aria-label="Sair do ecrã total">✕ Sair do ecrã total</button>
     <div class="row" style="width:100%;justify-content:space-between;margin-bottom:4px;gap:8px"><button class="btn" id="dgPrev" aria-label="Estilo anterior" style="min-width:48px">‹</button><span class="small muted" id="dgName"></span>
-      <span class="row" style="gap:8px;margin-left:auto"><button class="dg-tog" id="dgTachBtn" aria-pressed="false">⏱ Conta-rotações</button><button class="dg-tog" id="dgPhotoBtn" aria-pressed="false">🖼 Foto do carro</button><button class="dg-tog" id="dgFullBtn" aria-label="Ecrã total">⛶ Ecrã total</button></span>
+      <span class="row" style="gap:8px;margin-left:auto"><button class="dg-tog" id="z100Btn" aria-pressed="false">🏁 0–100</button><button class="dg-tog" id="dgTachBtn" aria-pressed="false">⏱ Conta-rotações</button><button class="dg-tog" id="dgPhotoBtn" aria-pressed="false">🖼 Foto do carro</button><button class="dg-tog" id="dgFullBtn" aria-label="Ecrã total">⛶ Ecrã total</button></span>
       <button class="btn" id="dgNext" aria-label="Estilo seguinte" style="min-width:48px">›</button></div>
-    <div class="dg-row"><div id="dashGauge" style="width:100%;max-width:460px;aspect-ratio:1/1;margin:0 auto"></div><div id="dashTach" hidden style="width:100%;aspect-ratio:1/1"></div></div>
+    <div id="z100Box" hidden></div><div class="dg-row"><div id="dashGauge" style="width:100%;max-width:460px;aspect-ratio:1/1;margin:0 auto"></div><div id="dashTach" hidden style="width:100%;aspect-ratio:1/1"></div></div>
     <div class="row small" style="justify-content:space-between;width:100%;margin-top:6px;gap:8px;flex-wrap:wrap"><span id="spSrc" class="small"></span><span id="spMaxL" class="small muted"></span><span class="row" style="gap:8px"><select id="dgSndPick" aria-label="Escolher o som do motor" style="min-height:42px;border-radius:999px;padding:0 12px;background:#0f1e33;color:#eaffff;border:1px solid #5cf2ff66"></select><button class="d-snd" id="dgSound" aria-pressed="false">🔇 Ligar som do motor</button></span></div>
   </div>`;
 }
@@ -9677,6 +9678,7 @@ function spFrame(){
   /* v726: com o simulador ou o «Testar som», os mostradores seguem o motor simulado (velocidade e mudança) */
   let simOn = false; try{ simOn = E.on && E.srcNow === "sim"; if(simOn){ spTgt = E.v || 0; spCur += (spTgt - spCur)*.5; gear = spCur > 1.5 ? "D" : "N"; } }catch(e){}
   try{ if(E.on && E.prof && !E.prof.gearless && spCur > 1.5 && (simOn || (gear !== "R" && gear !== "P"))) gear = E.neutral ? "N" : engCfg().prof === "kart" ? "D" : String((E.gear || 0) + 1); }catch(e){}
+  try{ if(window.z100Tick) z100Tick(); }catch(e){}
   dashGaugeSet(spCur, gear);
   if(cfg.dgTach && TACH.fn){ const r = tachRpm(spCur); TACH.cur += (r - TACH.cur)*.35; tachSet(TACH.cur, gear, spCur); }
 }
@@ -28756,6 +28758,71 @@ body.dgFull #dashSpeedCard .dg-row{top:54px !important;bottom:10px !important}
     setInterval(() => { try{ const k = document.body.classList.contains("dgFull") + ":" + innerWidth + "x" + innerHeight + ":" + (window.visualViewport ? Math.round(visualViewport.height) : 0) + ":" + (DG && DG.st);
       const card = $("dashSpeedCard"); if(!card || !card.getClientRects().length) { last = ""; return; } if(k !== last){ last = k; dgFit(); setTimeout(dgFit, 250); } }catch(e){} }, 500);
   }catch(e){ console.log("v810 dgFit", e); }
+})();
+</script>
+<style>
+/* v815: cronómetro 0–100 km/h */
+#z100Box{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:4px 0 6px;padding:8px 12px;border-radius:12px;background:rgba(8,12,18,.72);border:1px solid rgba(255,255,255,.12);position:relative;z-index:3;font-variant-numeric:tabular-nums}
+#z100Box[hidden]{display:none}
+#z100Box .zt{font:800 34px/1 system-ui,sans-serif;color:#fff;min-width:118px}
+#z100Box .zs{font-size:13px;color:#a9b6c6;line-height:1.35}
+#z100Box .zs b{color:#e8eef5}
+#z100Box.ready .zt{color:#ffd24a}#z100Box.run .zt{color:#3ddc97}#z100Box.done .zt{color:#5fd0ff}#z100Box.bad .zt{color:#ff7a6b}
+#z100Box .zb{margin-left:auto;display:flex;gap:8px}
+#z100Btn[aria-pressed="true"]{background:#ffd24a;color:#111;border-color:#ffd24a}
+body.dgFull #z100Box{position:absolute;top:6px;left:12px;right:auto;max-width:calc(100% - 250px);display:inline-flex;margin:0;z-index:9500;padding:4px 10px;gap:10px}
+body.dgFull #z100Box[hidden]{display:none}
+body.dgFull #z100Box .zs{font-size:12px;line-height:1.25}
+body.dgFull #z100Box .zt{font-size:28px;min-width:96px}
+</style>
+<script>/* v815: cronómetro 0–100 km/h. Carregar em «🏁 0–100» arma o cronómetro; com o carro parado fica «pronto»; conta a partir do
+   arranque e para ao passar os 100 km/h. Usa as leituras do GPS do browser (hora de cada leitura), com interpolação do momento em que
+   saiu do 0 e em que passou os 100; sem GPS usa a velocidade do carro (menos precisa). Guarda o melhor tempo e os últimos 5. */
+(function(){
+  const Z = {st:"off", t0:0, last:null, samples:[], vmax:0, res:null, lastG:0};
+  const now = () => Date.now();
+  const raw = () => { const g = RD.gps; if(g && now() - g.t < 4000 && isFinite(g.spd)) return {t:g.t, v:Math.max(0, g.spd * 3.6), gps:1};
+    try{ const f = speedFused(); return {t:now(), v:f.kmh || 0, gps:0}; }catch(e){ return null; } };
+  const fmt = ms => (ms / 1000).toFixed(2).replace(".", ",") + " s";
+  const hist = () => { try{ return JSON.parse(localStorage.getItem("cockpit.z100") || "[]"); }catch(e){ return []; } };
+  const saveHist = H => { try{ localStorage.setItem("cockpit.z100", JSON.stringify(H.slice(0, 20))); }catch(e){} };
+  const box = () => $("z100Box");
+  const paint = (big, small, cls) => { const b = box(); if(!b) return; b.hidden = Z.st === "off" && !Z.res; b.className = cls || "";
+    const H = hist(), best = H.length ? Math.min(...H.map(x => x.ms)) : 0;
+    b.innerHTML = `<span class="zt">${big}</span><span class="zs">${small}${best ? `<br>Melhor: <b>${fmt(best)}</b>${H.length > 1 ? " · últimos: " + H.slice(0, 4).map(x => fmt(x.ms)).join(" · ") : ""}` : ""}</span>
+      <span class="zb">${Z.st === "off" ? `<button class="dg-tog" id="z100Again">🏁 Novo</button><button class="dg-tog" id="z100Close">✕</button>` : `<button class="dg-tog" id="z100Cancel">Cancelar</button>`}</span>`;
+    const q = id => b.querySelector("#" + id);
+    if(q("z100Again")) q("z100Again").onclick = arm; if(q("z100Close")) q("z100Close").onclick = () => { Z.res = null; Z.st = "off"; sync(); };
+    if(q("z100Cancel")) q("z100Cancel").onclick = () => { Z.st = "off"; Z.res = null; sync(); }; };
+  const sync = () => { const btn = $("z100Btn"); if(btn) btn.setAttribute("aria-pressed", Z.st !== "off"); if(Z.st === "off" && !Z.res){ const b = box(); if(b) b.hidden = true; } else if(Z.st === "off") paint(Z.res.big, Z.res.small, Z.res.cls); };
+  function arm(){ Z.st = "armed"; Z.res = null; Z.samples = []; Z.vmax = 0; Z.last = null; toast("0–100 armado — só em local seguro e onde for permitido."); try{ log("0–100: armado"); }catch(e){} paint("—", "A aguardar que o carro esteja parado…", "ready"); sync(); }
+  /* em ecrã total os botões de cima ficam escondidos: mostra um botão «🏁 0–100» compacto no canto */
+  setInterval(() => { try{ const b = box(); if(!b || Z.st !== "off" || Z.res) return; const fs = document.body.classList.contains("dgFull");
+    if(fs && b.hidden){ b.hidden = false; b.className = "idle"; b.innerHTML = `<button class="dg-tog" id="z100Go">🏁 0–100</button>`; b.querySelector("#z100Go").onclick = arm; }
+    else if(!fs && !b.hidden && b.className === "idle") b.hidden = true; }catch(e){} }, 500);
+  window.z100Bind = () => { const b = $("z100Btn"); if(!b) return; b.onclick = e => { e.stopPropagation(); if(Z.st === "off") arm(); else { Z.st = "off"; Z.res = null; sync(); } }; sync(); };
+  const finish = (ms, ok, why) => { Z.st = "off";
+    if(ok){ const H = hist(); H.unshift({ms:Math.round(ms), t:now(), gps:Z.gps}); saveHist(H); const best = Math.min(...H.map(x => x.ms)) === Math.round(ms);
+      Z.res = {big:fmt(ms), small:`0–100 km/h${best ? " · <b>novo recorde!</b>" : ""}<br><span style="opacity:.8">${Z.gps ? "GPS do browser · ± 0,3 s" : "velocidade do carro · pouco preciso"}</span>`, cls:"done"};
+      try{ speak("Zero a cem em " + (ms / 1000).toFixed(1).replace(".", ",") + " segundos"); }catch(e){} try{ log("0–100: tempo", {s:+(ms / 1000).toFixed(2), gps:!!Z.gps, recorde:best}); }catch(e){} }
+    else { Z.res = {big:"—", small:why, cls:"bad"}; try{ log("0–100: cancelado", {motivo:why}); }catch(e){} }
+    sync(); };
+  window.z100Tick = () => { if(Z.st === "off") return; const r = raw(); if(!r) return; const t = now();
+    const fresh = !Z.last || r.t !== Z.last.t; if(fresh){ Z.samples.push(r); if(Z.samples.length > 60) Z.samples.shift(); }
+    if(Z.st === "armed"){ if(r.v < 2.5){ Z.st = "ready"; Z.gps = r.gps; } else { if(t - (Z.lastP || 0) > 400){ Z.lastP = t; paint("—", `Para o carro para começar (agora ${Math.round(r.v)} km/h)`, "ready"); } } }
+    if(Z.st === "ready"){ if(r.v >= 3 && fresh){ const p = Z.last && Z.last.v < 3 ? Z.last : null;
+        /* momento em que saiu do 0: recua pela reta entre a última leitura parada e esta */
+        /* provisório; com a 2.ª leitura em movimento recua pela aceleração até aos 0 km/h (nunca antes da última leitura parado) */
+        Z.fix = 0; Z.pStop = p ? p.t : r.t - 1000; Z.r1 = r; Z.t0 = Math.max(Z.pStop, r.t - 700); Z.st = "run"; Z.vmax = r.v; try{ log("0–100: arranque"); }catch(e){} }
+      else if(t - (Z.lastP || 0) > 400){ Z.lastP = t; paint("0,00 s", "<b>Pronto</b> — arranca quando quiseres", "ready"); } }
+    if(Z.st === "run"){ const el = t - Z.t0 - (r.gps ? 1000 * 0 : 0);
+      if(r.v >= 100 && fresh && Z.last){ const p = Z.last; const tc = r.v > p.v ? p.t + (r.t - p.t) * Math.max(0, Math.min(1, (100 - p.v) / (r.v - p.v))) : r.t; finish(tc - Z.t0, true); Z.last = r; return; }
+      if(fresh && Z.r1 && !Z.fix && r.t > Z.r1.t && r.v > Z.r1.v){ Z.fix = 1; const a = (r.v - Z.r1.v) / (r.t - Z.r1.t); Z.t0 = Math.max(Z.pStop, Z.r1.t - Z.r1.v / a); }
+      Z.vmax = Math.max(Z.vmax, r.v);
+      if(el > 40000) return finish(0, false, "Mais de 40 s sem chegar aos 100 km/h — cancelado.");
+      if(r.v < Z.vmax - 12 && fresh) return finish(0, false, `Abrandou (máx. ${Math.round(Z.vmax)} km/h) — cancelado.`);
+      if(t - (Z.lastP || 0) > 90){ Z.lastP = t; paint(fmt(Math.max(0, el)), `<b>${Math.round(r.v)}</b> km/h`, "run"); } }
+    Z.last = r; };
 })();
 </script>
 </body>
