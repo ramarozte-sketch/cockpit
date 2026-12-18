@@ -153,24 +153,39 @@
             if(v === 3){ tradWin(g, 27, 9, 10, 15, frm, shut, false); }
             tradDoor(g, 27, 39, 10, 17, frm, v === 1 ? "#2f5f9e" : "#6b4a2e"); tradWin(g, 9, 40, 10, 12, frm, shut, v !== 3); tradWin(g, 45, 40, 10, 12, frm, shut, v !== 3);
             if(v === 0 && !n){ g.fillStyle = "#e7dcc2"; g.fillRect(25.5, 55.2, 13, .9); } }); });
-        /* ---- moradias modernas modulares ---- */
-        [["#f4f4f2", "wood"], ["#e3e5e6", "dark"], ["#f2f1ed", "dark"], ["#d7d9da", "wood"]].forEach(([wc, acc], i) => {
-          O["cas" + (4 + i)] = cnv(256, 256, g => { g.scale(4, 4); const wall = n ? L(wc, .2) : wc, frameC = n ? "#0b0d10" : "#2b2f33";
-            g.fillStyle = wall; g.fillRect(0, 0, 64, 64);
-            g.fillStyle = "rgba(0,0,0,.07)"; for(let x = 0; x < 64; x += 16) g.fillRect(x, 0, .4, 64); g.fillRect(0, 32, 64, .5);   /* juntas dos painéis */
-            /* volume de destaque: ripado de madeira ou antracite (um terço da fachada, alternado por piso) */
-            const ax = i % 2 ? 40 : 0, aw = 24;
-            if(acc === "wood"){ g.fillStyle = n ? "#2a1d12" : "#a8743f"; g.fillRect(ax, 0, aw, 32); g.fillStyle = n ? "rgba(0,0,0,.4)" : "rgba(70,40,15,.45)"; for(let x = ax; x < ax + aw; x += 1.6) g.fillRect(x, 0, .5, 32); }
-            else { g.fillStyle = n ? "#121417" : "#3a3e43"; g.fillRect(ax, 0, aw, 32); g.fillStyle = "rgba(255,255,255,.06)"; for(let y = 0; y < 32; y += 4) g.fillRect(ax, y, aw, .3); }
-            g.fillStyle = n ? "#0b0d10" : "#2f3337"; g.fillRect(0, 0, 64, 1.3);   /* capeamento da platibanda */
-            /* 1.º andar: vão horizontal comprido */
-            const wx = ax ? 4 : 28, ww = 32; g.fillStyle = frameC; g.fillRect(wx - .8, 8.2, ww + 1.6, 15.6); pane(g, wx, 9, ww, 14, lit());
-            g.fillStyle = frameC; for(let x = wx + ww / 3; x < wx + ww - 1; x += ww / 3) g.fillRect(x - .35, 9, .7, 14);
-            g.fillStyle = n ? "#0b0d10" : "#2b2f33"; g.fillRect(0, 31.4, 64, 1.2);   /* laje fina */
-            /* rés-do-chão: envidraçado de correr do chão ao teto + porta */
-            g.fillStyle = frameC; g.fillRect(5.2, 35.2, 37.6, 28.8); pane(g, 6, 36, 36, 28, lit()); g.fillStyle = frameC; for(let x = 15; x < 42; x += 9) g.fillRect(x - .35, 36, .7, 28);
-            g.fillStyle = n ? "#15110d" : "#5a4330"; g.fillRect(50, 38, 8, 26); g.fillStyle = n ? "#ffd58a" : "#c7ccd1"; g.fillRect(56.2, 50, .5, 5);   /* porta de entrada */
-            g.fillStyle = "rgba(0,0,0,.16)"; g.fillRect(0, 63, 64, 1); }); });
+        /* ---- moradias modernas (v813, como as fotografias do Rui): reboco branco liso, capeamento escuro fino no topo, vãos grandes
+           recuados (aro de reboco com sombra por dentro) com caixilho antracite, guardas de vidro, estores de lâmina cinzenta,
+           rés-do-chão recuado sob o balanço com revestimento escuro, portão de garagem antracite ---- */
+        const mW = n ? "#2b2d30" : "#f4f4f2", ant = n ? "#0d0f11" : "#33373b", antL = n ? "#16191c" : "#464a4f";
+        const recess = (g, x, y, w, h, d) => {   /* vão recuado: sombra em cima e à esquerda, aresta clara em baixo/direita */
+          g.fillStyle = n ? "#1c1e21" : "#d9dad8"; g.fillRect(x - d, y - d, w + 2 * d, h + 2 * d);
+          g.fillStyle = n ? "#141618" : "#bfc1c0"; g.fillRect(x - d, y - d, w + 2 * d, d); g.fillRect(x - d, y - d, d, h + 2 * d);
+          g.fillStyle = n ? "#25282b" : "#ecedeb"; g.fillRect(x - d, y + h, w + 2 * d, d * .6); };
+        const bigWin = (g, x, y, w, h, opt) => { recess(g, x, y, w, h, 1.6); g.fillStyle = ant; g.fillRect(x, y, w, h); const on = lit();
+          pane(g, x + .8, y + .8, w - 1.6, h - 1.6, on); if(!n && opt.curt){ g.fillStyle = "rgba(235,235,230,.45)"; for(let k = x + 1; k < x + w - 1; k += 1.1) g.fillRect(k, y + .8, .5, h - 1.6); }
+          g.fillStyle = ant; g.fillRect(x + w * (opt.split || .38) - .4, y, .8, h);
+          if(opt.shut){ const sd = (h - 1.6) * opt.shut; g.fillStyle = n ? "#3a3d41" : "#a9adb1"; g.fillRect(x + .8, y + .8, w - 1.6, sd); g.fillStyle = n ? "rgba(0,0,0,.4)" : "rgba(0,0,0,.18)"; for(let k = y + 1.4; k < y + .8 + sd; k += .9) g.fillRect(x + .8, k, w - 1.6, .3); }
+          if(opt.rail){ g.fillStyle = n ? "rgba(110,140,150,.22)" : "rgba(160,205,200,.42)"; g.fillRect(x - 1, y + h - 8.5, w + 2, 8.5); g.fillStyle = n ? "rgba(200,230,230,.15)" : "rgba(255,255,255,.55)"; g.fillRect(x - 1, y + h - 8.5, w + 2, .45);
+            g.fillStyle = "rgba(0,0,0,.12)"; for(let k = x - 1 + (w + 2) / 3; k < x + w; k += (w + 2) / 3) g.fillRect(k, y + h - 8.5, .25, 8.5); } };
+        [0, 1, 2, 3].forEach(v => {
+          O["cas" + (4 + v)] = cnv(256, 256, g => { g.scale(4, 4); g.fillStyle = mW; g.fillRect(0, 0, 64, 64); plaster(g, 120);
+            g.fillStyle = ant; g.fillRect(0, 0, 64, 1.1); g.fillStyle = "rgba(0,0,0,.08)"; g.fillRect(0, 1.1, 64, .6);   /* capeamento antracite fino */
+            /* 1.º andar */
+            if(v === 0){ bigWin(g, 6, 7, 30, 23, {rail:1, curt:1}); bigWin(g, 46, 9, 13, 21, {rail:1, curt:1, split:.5}); }
+            else if(v === 1){ bigWin(g, 12, 7, 26, 22, {shut:.92}); bigWin(g, 48, 10, 7, 14, {split:.5}); }
+            else if(v === 2){ bigWin(g, 30, 7, 28, 23, {rail:1, curt:1, split:.6}); bigWin(g, 6, 10, 9, 18, {split:.5}); }
+            else { bigWin(g, 4, 8, 40, 22, {rail:1, curt:1, split:.33}); }
+            /* rés-do-chão */
+            if(v === 0 || v === 3){   /* recuado sob o balanço: sombra da laje + revestimento escuro + envidraçado */
+              g.fillStyle = "rgba(0,0,0,.28)"; g.fillRect(0, 33, 64, 2.2); g.fillStyle = mW; g.fillRect(0, 32, 64, 1.2);
+              g.fillStyle = n ? "#0b0c0e" : "#2c3034"; g.fillRect(v ? 0 : 8, 35.2, v ? 64 : 56, 28.8);
+              if(!n){ g.fillStyle = "rgba(255,255,255,.05)"; for(let y = 36; y < 64; y += 2.4) for(let x = (y % 4.8 < 2.4 ? 0 : 3) + (v ? 0 : 8); x < 64; x += 6) g.fillRect(x, y, 5.4, 2); }   /* pedra escura (ardósia) */
+              g.fillStyle = ant; g.fillRect(v ? 30 : 36, 38, 22, 26); pane(g, (v ? 30 : 36) + .8, 38.8, 20.4, 25.2, lit()); g.fillStyle = ant; g.fillRect((v ? 30 : 36) + 10.6, 38, .8, 26);
+              if(!v){ g.fillStyle = mW; g.fillRect(0, 32, 8, 32); } }
+            else if(v === 1){ bigWin(g, 12, 40, 22, 16, {shut:.75}); g.fillStyle = ant; g.fillRect(46, 39, 9, 25); g.fillStyle = n ? "#ffd58a" : "#8c9297"; g.fillRect(53.2, 50, .5, 5); }
+            else { recess(g, 4, 38, 30, 26, 1.2); g.fillStyle = ant; g.fillRect(4, 38, 30, 26); g.fillStyle = antL; for(let y = 39.5; y < 64; y += 2.2) g.fillRect(4, y, 30, .9);   /* portão de garagem */
+              bigWin(g, 44, 40, 14, 18, {split:.5}); }
+            g.fillStyle = "rgba(0,0,0,.12)"; g.fillRect(0, 63.2, 64, .8); }); });
         /* ---- prédios modernos modulares (2 pisos por imagem) ---- */
         ["laje", "grelha", "palas", "antracite", "ripado"].forEach((kind, i) => {
           O["pre" + i] = cnv(256, 256, g => { g.scale(4, 4); const wc = kind === "antracite" ? "#3b3f44" : kind === "grelha" ? "#ececea" : "#f5f5f3", wall = n ? L(wc, .2) : wc, frameC = n ? "#0b0d10" : "#2b2f33";
@@ -548,7 +563,7 @@
         const o = obb(R), fit = A / o.area, pitched = /^(gabled|hipped|pyramidal|half-hipped|mansard|gambrel|round)$/.test(bd.roof || ""),
           flat = /^(flat|skillion)$/.test(bd.roof || "") || fit < .86 || o.area > 450 || (!pitched && id % 5 === 0);
         if(!flat){ H3.tint = wT; walls(bk("cas" + (id % 4)), R, 0, H, 7, 6.4); H3.tint = rT; hipRoof(bk("tile"), o, H, .3); H3.tint = null; capFlat(bk("conc"), R, H - .02, 3); }
-        else { H3.tint = null; walls(bk("cas" + (4 + id % 4)), R, 0, H, 7, 6.4); walls(bk("cap"), R, H, H + .45, 3, 3); capFlat(bk("conc"), R, H + .05, 3); }
+        else { H3.tint = null; walls(bk("cas" + (4 + id % 4)), R, 0, H, 7, 6.4); walls(bk("cap"), R, H, H + .22, 3, 3); capFlat(bk("conc"), R, H + .05, 3); }
         H3.tint = null; return; }
       /* prédio */
       /* v812: prédio com telhado no OpenStreetMap (e até 5 pisos) → tradicional; os outros → modernos modulares */
