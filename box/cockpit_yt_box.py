@@ -14,7 +14,7 @@ Usa só a biblioteca padrão do Python. Configuração em /etc/cockpit-yt.conf:
 import base64, collections, hashlib, json, math, os, random, re, socket, ssl, struct, sys, threading, time
 import urllib.error, urllib.parse, urllib.request
 
-VERSION = "1.34"
+VERSION = "1.35"
 CONF = os.environ.get("COCKPIT_YT_CONF", "/etc/cockpit-yt.conf")
 ALPH = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 MAXH = 480
@@ -1191,6 +1191,31 @@ _PX_OPENER = urllib.request.build_opener(_NoRedir, urllib.request.HTTPSHandler(c
 PX_LIVE = {"resp": None}   # canal em direto que a box está a ir buscar (as contas IPTV costumam aceitar só 1 ligação)
 PX_LOCK = threading.Lock()
 PX_BAD = {}   # anfitrião -> (falhas seguidas, até quando não vale a pena tentar)
+# 1.35: ligações IPTV abertas pela box (para a ferramenta «Ligações IPTV» da Cockpit TV). Sem palavras-passe: só o servidor,
+# o número do canal, quem pediu, desde quando e quantos dados passaram.
+PX_STREAMS = {}; PX_SN = [0]
+IPTV_ACC = {}   # último servidor/conta vistos (só em memória) para perguntar ao fornecedor quantas ligações tem abertas
+def _xt_parts(u):
+    try:
+        t = urllib.parse.urlsplit(u); m = re.match(r"^/(live|movie|series)/([^/]+)/([^/]+)/(\d+)", t.path)
+        if m: return {"tipo": {"live": "canal", "movie": "filme", "series": "série"}[m.group(1)], "host": t.netloc, "id": m.group(4), "user": m.group(2), "pw": m.group(3), "scheme": t.scheme}
+        m = re.match(r"^/([^/]+)/([^/]+)/(\d+)(\.\w+)?$", t.path)
+        if m: return {"tipo": "canal", "host": t.netloc, "id": m.group(3), "user": m.group(1), "pw": m.group(2), "scheme": t.scheme}
+    except Exception: pass
+    return None
+def px_reg(u, ip, ua, kind="direto", resp=None):
+    x = _xt_parts(u) or {"tipo": kind, "host": urllib.parse.urlsplit(u).netloc, "id": ""}
+    if x.get("user"): IPTV_ACC.update({"host": x["host"], "user": x["user"], "pw": x["pw"], "scheme": x.get("scheme", "http")})
+    with PX_LOCK:
+        PX_SN[0] += 1; sid = str(PX_SN[0])
+        PX_STREAMS[sid] = {"id": sid, "origem": kind, "tipo": x["tipo"], "servidor": x["host"], "canal": x["id"], "cliente": ip, "app": (ua or "")[:80],
+                           "desde": int(time.time() * 1000), "bytes": 0, "ultimo": int(time.time() * 1000), "_r": resp}
+    return sid
+def px_upd(sid, n):
+    st = PX_STREAMS.get(sid)
+    if st: st["bytes"] += n; st["ultimo"] = int(time.time() * 1000)
+def px_unreg(sid):
+    with PX_LOCK: PX_STREAMS.pop(sid, None)
 def live_guess(path): return bool(re.search(r"/live/[^/]+/[^/]+/\d+(\.ts)?$", path))
 
 def _px_kill(r):
@@ -1201,6 +1226,73 @@ def _px_kill(r):
     except Exception: pass
     try: r.close()
     except Exception: pass
+
+def _e2_atual():
+    """Canal que o próprio recetor Enigma2 está a dar (OpenWebif na própria box). Se for um canal IPTV, também ocupa a conta."""
+    for port in (80, 8080):
+        try:
+            with urllib.request.urlopen("http://127.0.0.1:%d/api/getcurrent" % port, timeout=2) as r: j = json.loads(r.read().decode("utf-8", "replace"))
+            i = j.get("info") or {}; ref = i.get("ref", "") or ""; nm = i.get("name", "") or ""
+            url = ""
+            if "%3a//" in ref.lower() or "://" in ref:
+                parts = ref.split(":"); url = urllib.parse.unquote(":".join(parts[10:]) if len(parts) > 10 else ref)
+            x = _xt_parts(url) if url else None
+            return {"ok": True, "nome": nm, "iptv": bool(url), "servidor": x["host"] if x else (urllib.parse.urlsplit(url).netloc if url else ""), "canal": x["id"] if x else "",
+                    "em_espera": bool(j.get("inStandby") or (j.get("info") or {}).get("inStandby"))}
+        except urllib.error.HTTPError as e:
+            return {"ok": False, "motivo": "OpenWebif pediu autenticação (%d)" % e.code}
+        except Exception: continue
+    return {"ok": False, "motivo": "OpenWebif não respondeu"}
+
+def _fornecedor():
+    """Pergunta ao fornecedor Xtream (com a conta do último canal pedido pela box) quantas ligações tem abertas."""
+    a = dict(IPTV_ACC)
+    if not a.get("user"):   # ainda nenhum canal pela box: usa a conta de uma gravação ou transferência
+        for u in [r.get("url", "") for r in REC["list"]] + [d.get("url", "") for d in DL["list"]]:
+            x = _xt_parts(u or "")
+            if x and x.get("user"): a = {"host": x["host"], "user": x["user"], "pw": x["pw"], "scheme": x.get("scheme", "http")}; break
+    if not a.get("user"): return {"ok": False, "motivo": "ainda nenhum canal passou pela box desde que arrancou"}
+    try:
+        u = "%s://%s/player_api.php?username=%s&password=%s" % (a.get("scheme", "http"), a["host"], urllib.parse.quote(a["user"]), urllib.parse.quote(a["pw"]))
+        with _PX_OPENER.open(urllib.request.Request(u, headers={"User-Agent": UA_DL}), timeout=8) as r: j = json.loads(r.read().decode("utf-8", "replace"))
+        ui = j.get("user_info") or {}
+        exp = ui.get("exp_date")
+        return {"ok": True, "servidor": a["host"], "estado": ui.get("status", ""), "abertas": int(ui.get("active_cons") or 0), "maximo": int(ui.get("max_connections") or 0),
+                "expira": time.strftime("%Y-%m-%d", time.localtime(int(exp))) if str(exp or "").isdigit() else ""}
+    except Exception as e: return {"ok": False, "servidor": a.get("host", ""), "motivo": str(e)[:160]}
+
+def iptv_estado():
+    agora = int(time.time() * 1000)
+    with PX_LOCK: L = [{k: v for k, v in x.items() if k != "_r"} for x in PX_STREAMS.values()]
+    for x in L:
+        dt = max(1, (agora - x["desde"]) / 1000); x["seg"] = int(dt); x["kbps"] = int(x["bytes"] * 8 / dt / 1000); x["parado_s"] = int((agora - x["ultimo"]) / 1000)
+    rec = [{"id": "rec:" + r["id"], "origem": "gravação", "titulo": r.get("title", ""), "canal_nome": r.get("ch", ""), "bytes": r.get("bytes", 0),
+            "ate": int(r.get("end", 0) + r.get("post", 0))} for r in REC["list"] if r.get("id") in REC["running"]]
+    dl = [{"id": "dl:" + d["id"], "origem": "transferência", "titulo": d.get("name", ""), "bytes": d.get("bytes", 0)} for d in DL["list"] if d.get("id") == DL["cur"] and d.get("st") == "run"]
+    tc = [{"id": "tc", "origem": "conversão (480p)"}] if TC.get("proc") is not None and TC["proc"].poll() is None else []
+    forn = _fornecedor(); e2 = _e2_atual()
+    box_n = len(L) + len(rec) + len(dl) + (1 if e2.get("iptv") and not e2.get("em_espera") else 0)
+    concl = ""
+    if forn.get("ok"):
+        if forn["abertas"] > box_n: concl = "O fornecedor tem %d ligação(ões) aberta(s) e a box só %d: há outro aparelho ou app a usar a conta." % (forn["abertas"], box_n)
+        elif forn["abertas"] >= forn["maximo"] > 0: concl = "A conta está no máximo (%d/%d) e as ligações são da box." % (forn["abertas"], forn["maximo"])
+        else: concl = "A conta tem lugar livre (%d/%d)." % (forn["abertas"], forn["maximo"])
+    return {"ok": True, "versao": VERSION, "agora": agora, "proxy": L, "gravacoes": rec, "transferencias": dl, "conversao": tc, "recetor": e2, "fornecedor": forn, "conclusao": concl}
+
+def iptv_fechar(i):
+    n = 0
+    with PX_LOCK: alvo = [x for x in PX_STREAMS.values() if i in ("todas", x["id"])]
+    for x in alvo:
+        if x.get("_r") is not None: _px_kill(x["_r"]); n += 1
+    if i == "todas" or i.startswith("rec:"):
+        for rid in list(REC["running"].keys()):
+            if i == "todas" or i == "rec:" + rid: REC["running"][rid] = False; n += 1
+    if i == "todas" or i.startswith("dl:"):
+        if DL["cur"]: DL["stop"] = True; n += 1
+    if i in ("todas", "tc") and TC.get("proc") is not None:
+        tc_stop(); n += 1
+    ylog("ligações IPTV: fechei %d (%s)" % (n, i))
+    return {"ok": True, "fechadas": n}
 
 def box_proxy(h, q, head=False):
     c = read_conf(); chave = c.get("chave", "").strip()
@@ -1331,16 +1423,22 @@ def box_proxy(h, q, head=False):
     h.send_header("Access-Control-Expose-Headers", "Content-Length, Content-Range, Accept-Ranges, Content-Type")
     h.send_header("Cache-Control", "no-store")
     h.end_headers()
+    sreg = None
+    if not head and h.command != "HEAD" and (live or _xt_parts(cur)):
+        try: sreg = px_reg(cur, h.client_address[0], h.headers.get("User-Agent", ""), "direto" if live else "filme/série", resp)
+        except Exception: sreg = None
     try:
         if not head and h.command != "HEAD":
-            if first: h.wfile.write(first)
+            if first: h.wfile.write(first); sreg and px_upd(sreg, len(first))
             rd = resp.read1 if hasattr(resp, "read1") else resp.read   # devolve o que já chegou (não espera por 64 KB)
             while True:
                 d = rd(65536)
                 if not d: break
                 h.wfile.write(d)
+                if sreg: px_upd(sreg, len(d))
     except Exception: pass
     finally:
+        if sreg: px_unreg(sreg)
         try: resp.close()
         except Exception: pass
         with PX_LOCK:
@@ -1714,6 +1812,9 @@ def lan_server(c):
             if p == "/api/transcode-teste":
                 if not q.get("url"): return self._j({"ok": False, "motivo": "falta o canal"}, 400)
                 return self._j(dict(ok=True, **transcode_test(q["url"], int(q.get("w") or 854), int(q.get("h") or 480), int(q.get("kbps") or 1000))))
+            if p == "/api/iptv": return self._j(iptv_estado())
+            if p == "/api/iptv/fechar":
+                return self._j(iptv_fechar(q.get("id", "")))
             if p == "/api/rec": return self._j({"ok": True, "agora": int(time.time() * 1000), "list": REC["list"]})
             if p == "/api/rec/add":
                 ln = int(self.headers.get("Content-Length") or 0)
