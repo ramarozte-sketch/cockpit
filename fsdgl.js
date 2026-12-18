@@ -582,6 +582,10 @@
     Object.entries(BKT).forEach(([k, B]) => flush(G, B, mats[k] || matOf(k)));
     /* grelha das plantas desenhadas, para esconder os edifícios do mapa vetorial que ficam por baixo */
     const grid = new Map(), GC = .0004; H3.polys.forEach((R, i) => { const p = R[0], k = Math.floor(p[1] / GC) + "," + Math.floor(p[0] / GC); if(!grid.has(k)) grid.set(k, []); grid.get(k).push(i); }); H3.grid = grid; H3.n = n; H3.v = (H3.v || 0) + 1;
+    /* v814: grelha dos centros das plantas desenhadas — um edifício do mapa vetorial que contenha o centro de algum destes é escondido
+       (o mapa vetorial junta casas geminadas num só bloco, cujo centro pode não cair dentro de nenhuma casa) */
+    const cg = new Map(); H3.polys.forEach(R => { let cx = 0, cy = 0; R.forEach(p => { cx += p[0]; cy += p[1]; }); cx /= R.length; cy /= R.length; const k = Math.floor(cy / GC) + "," + Math.floor(cx / GC); if(!cg.has(k)) cg.set(k, []); cg.get(k).push([cx, cy]); }); H3.cgrid = cg;
+    try{ setTimeout(() => { try{ checkBld(); }catch(e){} }, 50); }catch(e){}
     return n; };
   const inH3 = (lo, la) => { if(!H3.grid) return false; const GC = .0004, a0 = Math.floor(la / GC), b0 = Math.floor(lo / GC);
     for(let a = -1; a <= 1; a++) for(let b = -1; b <= 1; b++){ const L = H3.grid.get((a0 + a) + "," + (b0 + b)); if(L) for(const i of L) if(inRing(lo, la, H3.polys[i])) return true; } return false; };
@@ -919,7 +923,11 @@
       try{ const rh = +(f.properties || {}).render_height || 0, R0 = polys[0] && polys[0][0]; if(rh <= 7.5 && R0 && R0.length > 3){ const kx = KX(R0[0][1]); let A = 0; for(let i = 0; i < R0.length - 1; i++) A += (R0[i][0] * kx) * (R0[i + 1][1] * KY) - (R0[i + 1][0] * kx) * (R0[i][1] * KY); A = Math.abs(A / 2);
           if(A > 320){ const h = A > 1400 ? 19 : A > 800 ? 16 : A > 500 ? 13 : 10.5; map.setFeatureState({source:"omt", sourceLayer:"building", id:f.id}, {h}); bTall++; if(!tIds.has(f.id)){ tIds.add(f.id); ch = 1; } } } }catch(e){}
       /* v801: por baixo de um edifício 3D desenhado — esconde o do mapa vetorial */
-      try{ const R0 = polys[0] && polys[0][0]; if(R0 && R0.length > 3){ let cx = 0, cy = 0; const m = R0.length - 1; for(let i = 0; i < m; i++){ cx += R0[i][0]; cy += R0[i][1]; } cx /= m; cy /= m; if(inH3(cx, cy)){ if(!bIds.has(f.id)){ bIds.add(f.id); ch = 1; } continue; } } }catch(e){}
+      try{ const R0 = polys[0] && polys[0][0]; if(R0 && R0.length > 3){ let cx = 0, cy = 0; const m = R0.length - 1; for(let i = 0; i < m; i++){ cx += R0[i][0]; cy += R0[i][1]; } cx /= m; cy /= m; let cover = inH3(cx, cy);
+          if(!cover && H3.cgrid){ const GC = .0004; let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9; R0.forEach(p => { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]); });
+            for(let a = Math.floor(y0 / GC); a <= Math.floor(y1 / GC) && !cover; a++) for(let b = Math.floor(x0 / GC); b <= Math.floor(x1 / GC) && !cover; b++){ const L = H3.cgrid.get(a + "," + b); if(L) for(const q of L) if(inRing(q[0], q[1], R0)){ cover = true; break; } } }
+          if(!cover){ let k = 0; for(let i = 0; i < m && k < 2; i++) if(inH3(R0[i][0] + (cx - R0[i][0]) * .15, R0[i][1] + (cy - R0[i][1]) * .15)) k++; cover = k >= 2; }   /* cantos dentro de casas desenhadas */
+          if(cover){ if(!bIds.has(f.id)){ bIds.add(f.id); ch = 1; } continue; } } }catch(e){}
       let hit = false, nin = 0; for(const P of polys){ const R = P[0]; if(!R || R.length < 4) continue; let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9; R.forEach(p => { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]); });
         for(let a = Math.floor(y0 / CS); a <= Math.floor(y1 / CS) && !hit; a++) for(let b = Math.floor(x0 / CS); b <= Math.floor(x1 / CS) && !hit; b++){ const L = bGrid.get(a + "," + b); if(L) for(const q of L) if(q[0] > x0 && q[0] < x1 && q[1] > y0 && q[1] < y1 && inRing(q[0], q[1], R) && ++nin >= 3){ hit = true; break; } } if(hit) break; }   /* v783: só se a rua passa mesmo por dentro (≥ 6 m), não arcadas nem esquinas */
       if(hit && !bIds.has(f.id)){ bIds.add(f.id); bHid++; ch = 1; } }
