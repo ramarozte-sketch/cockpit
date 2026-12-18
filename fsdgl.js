@@ -89,7 +89,7 @@
       /* v764: edifícios como moradias modernas de 2 pisos (rés-do-chão + 1.º andar) */
       /* v774: altura real quando o OpenStreetMap a tem (mínimo 2 pisos), fachadas com janelas (3 cores), cobertura à parte */
       {id:"bld", type:"fill-extrusion", source:"omt", "source-layer":"building", minzoom:14,
-        paint:{"fill-extrusion-pattern":["case", [">", ["coalesce", ["get", "render_height"], 0], 10], APTP, ["match", ["%", ["to-number", ["id"], 0], 6], 0, "cas0", 1, "cas1", 2, "cas2", 3, "cas3", 4, "cas4", "cas5"]], "fill-extrusion-height":BH, "fill-extrusion-base":0, "fill-extrusion-opacity":.95, "fill-extrusion-vertical-gradient":true}},
+        paint:{"fill-extrusion-pattern":["case", [">", ["coalesce", ["get", "render_height"], 0], 10], APTP, ["match", ["%", ["to-number", ["id"], 0], 4], 0, "cas4", 1, "cas5", 2, "cas6", "cas7"]   /* v812: ao longe (sem telhado desenhado) → modernas */], "fill-extrusion-height":BH, "fill-extrusion-base":0, "fill-extrusion-opacity":.95, "fill-extrusion-vertical-gradient":true}},
       /* v798: prédios (altura estimada pela área) — camada própria, com fachadas de prédio */
       {id:"bldT", type:"fill-extrusion", source:"omt", "source-layer":"building", minzoom:14, filter:["in", ["id"], ["literal", [-1]]],
         paint:{"fill-extrusion-pattern":APTP, "fill-extrusion-height":BH, "fill-extrusion-base":0, "fill-extrusion-opacity":.95, "fill-extrusion-vertical-gradient":true}},
@@ -111,41 +111,83 @@
       calc:cnv(32, 32, (g, w, h) => { g.fillStyle = n ? "#262b32" : "#d9d5cc"; g.fillRect(0, 0, w, h); for(let y = 0; y < h; y += 6) for(let x = (y / 6 % 2) * 3; x < w; x += 6){ const c = (n ? 70 : 228) + rnd() * 18; g.fillStyle = `rgb(${c},${c - 2},${c - 6})`; g.fillRect(x + .6, y + .6, 4.8, 4.8); } }),
       grass:cnv(64, 64, (g, w, h) => { g.fillStyle = n ? "#0e1912" : "#b9d6a4"; g.fillRect(0, 0, w, h);
         for(let i = 0; i < 700; i++){ g.fillStyle = rnd() > .5 ? (n ? "rgba(70,110,75,.12)" : "rgba(70,130,60,.18)") : (n ? "rgba(0,0,0,.2)" : "rgba(255,255,230,.2)"); g.fillRect(rnd() * w, rnd() * h, 1, 2 + rnd() * 2); } }),
-      /* v798: fachadas como em Portugal — moradias de reboco pintado (branco, creme, amarelo, rosa, cinza-azulado) com estores, peitoris, socalco
-         de pedra e porta; prédios com varandas, caixilharia de alumínio, estores e alguns com azulejo. 64 unidades = 2 pisos */
+      /* v812: fachadas novas. 64 unidades = 2 pisos (7 m × 6,4 m); o y do desenho cresce para baixo (rés-do-chão em baixo).
+         cas0–cas3: construção tradicional portuguesa (para os edifícios com telhado) — cal branca, barra e cunhais pintados
+         (ocre, azul, pedra, amarelo), molduras de cantaria, janelas de sacada com portadas de madeira, cornija sob o beirado.
+         cas4–cas7: moradias modernas modulares (cobertura plana) — painéis com juntas, vãos horizontais de caixilho escuro,
+         rés-do-chão envidraçado, ripado de madeira ou volume antracite.
+         pre0–pre4: prédios modernos modulares — lajes brancas com guardas de vidro, grelha de módulos, palas verticais,
+         antracite com vãos desencontrados, ripado de madeira. */
       ...(() => { const O = {}, L = (c, k) => { const m = /^#(..)(..)(..)$/.exec(c); return `rgb(${[1, 2, 3].map(i => Math.round(parseInt(m[i], 16) * k)).join(",")})`; };
-        const glass = (lit) => n ? (lit ? `hsl(${34 + rnd() * 12},72%,${48 + rnd() * 12}%)` : "#141a22") : "#6f8aa3";
-        const winH = (g, x, y, w, h, wall, sh) => {   /* janela com aro branco, estore meio descido e peitoril */
-          g.fillStyle = n ? "#2a2f36" : "#fafafa"; g.fillRect(x - 1.2, y - 1.2, w + 2.4, h + 2.4);
-          g.fillStyle = glass(rnd() < .28); g.fillRect(x, y, w, h);
-          if(!n){ g.fillStyle = "rgba(255,255,255,.35)"; g.fillRect(x, y, w * .45, h); g.fillStyle = "#dde3e8"; g.fillRect(x + w / 2 - .4, y, .8, h); }
-          const sd = h * sh; g.fillStyle = n ? "#23282e" : "#8e939a"; g.fillRect(x, y, w, sd); g.fillStyle = "rgba(0,0,0,.18)"; for(let k = 1; k < sd; k += 1.2) g.fillRect(x, y + k, w, .35);
-          g.fillStyle = n ? "#3a3f46" : "#e9e6df"; g.fillRect(x - 2, y + h + 1.2, w + 4, 1.6); g.fillStyle = "rgba(0,0,0,.18)"; g.fillRect(x - 2, y + h + 2.8, w + 4, .6); };
-        [["#f5f3ee", 0], ["#efe5cf", 1], ["#f0dfa8", 2], ["#ecd3c8", 0], ["#dfe6ea", 1], ["#f4f2ec", 3]].forEach(([c, kind], i) => {
-          O["cas" + i] = cnv(256, 256, g => { g.scale(4, 4); const wall = n ? L(c, .2) : c; g.fillStyle = wall; g.fillRect(0, 0, 64, 64);
-            for(let k = 0; k < 260; k++){ g.fillStyle = rnd() > .5 ? "rgba(255,255,255,.05)" : "rgba(0,0,0,.035)"; g.fillRect(rnd() * 64, rnd() * 64, 1.5, 1.5); }   /* reboco */
-            g.fillStyle = n ? "#262a30" : "#cfc8b8"; g.fillRect(0, 0, 64, 2.2); g.fillStyle = "rgba(0,0,0,.12)"; g.fillRect(0, 2.2, 64, .8);   /* cornija */
-            g.fillStyle = "rgba(0,0,0,.1)"; g.fillRect(0, 31.5, 64, .9);   /* laje entre pisos */
-            /* socalco (pedra) */
-            const bc = n ? "#2b2c2e" : kind === 3 ? "#2f6ea8" : "#b8ae9c"; g.fillStyle = bc; g.fillRect(0, 57, 64, 7);
-            if(kind === 3 && !n){ g.fillStyle = "#f2f5f8"; for(let x = 0; x < 64; x += 3.5) for(let y = 57; y < 64; y += 3.5) if(((x + y) / 3.5) % 2 < 1) g.fillRect(x + .3, y + .3, 2.9, 2.9); }   /* azulejo */
-            else { g.fillStyle = "rgba(0,0,0,.14)"; for(let x = 0; x < 64; x += 8) g.fillRect(x, 57, .5, 7); g.fillRect(0, 60.5, 64, .4); }
-            winH(g, 9, 9, 15, 15, wall, .35); winH(g, 40, 9, 15, 15, wall, .5);
-            if(kind === 1){ winH(g, 7, 39, 18, 13, wall, .3); g.fillStyle = n ? "#2b221c" : "#6b4e35"; g.fillRect(41, 37, 12, 20); g.fillStyle = "rgba(255,255,255,.12)"; g.fillRect(43, 39, 3.5, 16); g.fillRect(48.5, 39, 3.5, 16); g.fillStyle = "#c9a86a"; g.fillRect(49.6, 47, 1.2, 1.2); }
-            else { winH(g, 9, 39, 15, 14, wall, .45); winH(g, 40, 39, 15, 14, wall, .25); }
-            if(kind === 2){ g.fillStyle = n ? "#33302a" : "#ffffff"; g.fillRect(0, 0, 2, 64); g.fillRect(62, 0, 2, 64); }   /* cunhais */ }); });
-        /* prédios: 2 pisos por imagem */
-        [["#f3f1ec", "bal"], ["#ece2cd", "fit"], ["#efe0b6", "bal"], ["#e7e9eb", "azu"], ["#d9cdbd", "tij"]].forEach(([c, kind], i) => {
-          O["pre" + i] = cnv(256, 256, g => { g.scale(4, 4); const wall = n ? L(c, .2) : c; g.fillStyle = wall; g.fillRect(0, 0, 64, 64);
-            if(kind === "azu" && !n){ for(let x = 0; x < 64; x += 4) for(let y = 0; y < 64; y += 4){ g.fillStyle = (x / 4 + y / 4) % 2 ? "#e9eef5" : "#cfdbec"; g.fillRect(x, y, 4, 4); g.fillStyle = "#4f7cb8"; g.fillRect(x + 1.6, y + 1.6, .8, .8); } }
-            if(kind === "tij" && !n){ for(let y = 0; y < 64; y += 2){ g.fillStyle = "rgba(0,0,0,.08)"; g.fillRect(0, y, 64, .35); } }
+        const lit = () => rnd() < .3, glassC = on => n ? (on ? `hsl(${34 + rnd() * 12},72%,${50 + rnd() * 12}%)` : "#121820") : "#5f7a93";
+        const pane = (g, x, y, w, h, on) => { g.fillStyle = glassC(on); g.fillRect(x, y, w, h); if(!n){ const gr = g.createLinearGradient(x, y, x + w, y + h); gr.addColorStop(0, "rgba(255,255,255,.34)"); gr.addColorStop(.5, "rgba(255,255,255,.04)"); gr.addColorStop(1, "rgba(255,255,255,.18)"); g.fillStyle = gr; g.fillRect(x, y, w, h); } };
+        const plaster = (g, k) => { for(let i = 0; i < k; i++){ g.fillStyle = rnd() > .5 ? "rgba(255,255,255,.05)" : "rgba(0,0,0,.03)"; g.fillRect(rnd() * 64, rnd() * 64, 1.4, 1.4); } };
+        /* ---- tradicional ---- */
+        const tradWin = (g, x, y, w, h, frame, shut, open) => {   /* moldura de cantaria + caixilho branco de quadrículas + portadas */
+          const on = lit(); g.fillStyle = frame; g.fillRect(x - 1.3, y - 1.6, w + 2.6, h + 2.9);
+          g.fillStyle = "rgba(0,0,0,.18)"; g.fillRect(x - 1.3, y + h + 1.3, w + 2.6, .5);
+          pane(g, x, y, w, h, on); g.fillStyle = n ? "#3a3f46" : "#f7f7f4"; g.fillRect(x + w / 2 - .35, y, .7, h); for(let k = 1; k < 3; k++) g.fillRect(x, y + h * k / 3 - .3, w, .6);
+          g.fillRect(x, y, w, .5); g.fillRect(x, y + h - .5, w, .5); g.fillRect(x, y, .5, h); g.fillRect(x + w - .5, y, .5, h);
+          if(shut){ const sw = w * (open ? .5 : .5); g.fillStyle = n ? L(shut, .25) : shut;
+            if(open){ g.fillRect(x - 1.3 - sw, y, sw - .3, h); g.fillRect(x + w + 1.6, y, sw - .3, h); g.fillStyle = "rgba(0,0,0,.2)"; for(let k = y + 1; k < y + h; k += 1.5){ g.fillRect(x - 1.3 - sw, k, sw - .3, .35); g.fillRect(x + w + 1.6, k, sw - .3, .35); } }
+            else { g.fillRect(x, y, w, h * .45); g.fillStyle = "rgba(0,0,0,.22)"; for(let k = y + 1; k < y + h * .45; k += 1.4) g.fillRect(x, k, w, .35); } } };
+        const tradDoor = (g, x, y, w, h, frame, wood) => { g.fillStyle = frame; g.fillRect(x - 1.3, y - 1.6, w + 2.6, h + 1.6); g.fillStyle = n ? L(wood, .3) : wood; g.fillRect(x, y, w, h);
+          g.fillStyle = "rgba(0,0,0,.22)"; g.fillRect(x + w / 2 - .25, y, .5, h); for(const yy of [y + 2, y + h * .55]) { g.fillRect(x + 1, yy, w / 2 - 2, .4); g.fillRect(x + w / 2 + 1, yy, w / 2 - 2, .4); }
+          pane(g, x + 1, y + 1.5, w - 2, 3, lit()); g.fillStyle = "#c9a86a"; g.fillRect(x + w / 2 + 1, y + h * .55, .9, .9); };
+        [   /* parede, barra/cunhais, moldura, portadas, variante */
+          ["#f7f5ef", "#d8a23c", "#e2d6bd", "#3f6b4a", 0],   /* cal branca, barra ocre, portadas verdes */
+          ["#f6f4ee", "#2f5f9e", "#d9d4c8", "#2f5f9e", 1],   /* barra e portadas azuis (Algarve/Alentejo) */
+          ["#f3efe6", "#9e978a", "#c7bfb0", "#6b4a2e", 2],   /* barra e cunhais de pedra, portadas de madeira */
+          ["#f1e3b4", "#f7f5ef", "#f7f5ef", "#7a2e24", 3]    /* fachada amarela com barras brancas (casa de vila) */
+        ].forEach(([wc, band, frame, shut, v], i) => {
+          O["cas" + i] = cnv(256, 256, g => { g.scale(4, 4); const wall = n ? L(wc, .2) : wc, bnd = n ? L(band, .3) : band, frm = n ? L(frame, .3) : frame;
+            g.fillStyle = wall; g.fillRect(0, 0, 64, 64); plaster(g, 300);
+            g.fillStyle = n ? "#2b2e33" : "#fbfaf6"; g.fillRect(0, 0, 64, 2.6); g.fillStyle = "rgba(0,0,0,.2)"; g.fillRect(0, 2.6, 64, .7); g.fillStyle = "rgba(0,0,0,.08)"; g.fillRect(0, 3.3, 64, 1);   /* cornija sob o beirado */
+            g.fillStyle = bnd; g.fillRect(0, 0, 2.8, 64); g.fillRect(61.2, 0, 2.8, 64);   /* cunhais */
+            g.fillStyle = bnd; g.fillRect(0, 56, 64, 8); g.fillStyle = "rgba(0,0,0,.14)"; g.fillRect(0, 56, 64, .6);   /* barra */
+            if(v === 2 && !n){ g.fillStyle = "rgba(0,0,0,.12)"; for(let y = 56; y < 64; y += 2.7) g.fillRect(0, y, 64, .35); for(let y = 0; y < 64; y += 3.2) { g.fillRect(0, y, 2.8, .35); g.fillRect(61.2, y, 2.8, .35); } }
+            g.fillStyle = "rgba(0,0,0,.06)"; g.fillRect(2.8, 31.6, 58.4, .8);   /* friso entre pisos */
+            if(v === 1){ /* sacada com grade de ferro no 1.º andar */ tradWin(g, 9, 8, 10, 19, frm, null); tradWin(g, 45, 8, 10, 19, frm, null);
+              g.fillStyle = n ? "#202327" : "#e9e6df"; g.fillRect(6.5, 27.2, 15, 1.4); g.fillRect(42.5, 27.2, 15, 1.4); g.fillStyle = n ? "#0d0f12" : "#2a2d31"; for(const x0 of [6.5, 42.5]){ g.fillRect(x0, 21, 15, .5); for(let x = x0; x <= x0 + 15; x += 1.5) g.fillRect(x, 21, .35, 6.2); } }
+            else { tradWin(g, 9, 9, 10, 15, frm, shut, v !== 3); tradWin(g, 45, 9, 10, 15, frm, shut, v !== 3); }
+            if(v === 3){ tradWin(g, 27, 9, 10, 15, frm, shut, false); }
+            tradDoor(g, 27, 39, 10, 17, frm, v === 1 ? "#2f5f9e" : "#6b4a2e"); tradWin(g, 9, 40, 10, 12, frm, shut, v !== 3); tradWin(g, 45, 40, 10, 12, frm, shut, v !== 3);
+            if(v === 0 && !n){ g.fillStyle = "#e7dcc2"; g.fillRect(25.5, 55.2, 13, .9); } }); });
+        /* ---- moradias modernas modulares ---- */
+        [["#f4f4f2", "wood"], ["#e3e5e6", "dark"], ["#f2f1ed", "dark"], ["#d7d9da", "wood"]].forEach(([wc, acc], i) => {
+          O["cas" + (4 + i)] = cnv(256, 256, g => { g.scale(4, 4); const wall = n ? L(wc, .2) : wc, frameC = n ? "#0b0d10" : "#2b2f33";
+            g.fillStyle = wall; g.fillRect(0, 0, 64, 64);
+            g.fillStyle = "rgba(0,0,0,.07)"; for(let x = 0; x < 64; x += 16) g.fillRect(x, 0, .4, 64); g.fillRect(0, 32, 64, .5);   /* juntas dos painéis */
+            /* volume de destaque: ripado de madeira ou antracite (um terço da fachada, alternado por piso) */
+            const ax = i % 2 ? 40 : 0, aw = 24;
+            if(acc === "wood"){ g.fillStyle = n ? "#2a1d12" : "#a8743f"; g.fillRect(ax, 0, aw, 32); g.fillStyle = n ? "rgba(0,0,0,.4)" : "rgba(70,40,15,.45)"; for(let x = ax; x < ax + aw; x += 1.6) g.fillRect(x, 0, .5, 32); }
+            else { g.fillStyle = n ? "#121417" : "#3a3e43"; g.fillRect(ax, 0, aw, 32); g.fillStyle = "rgba(255,255,255,.06)"; for(let y = 0; y < 32; y += 4) g.fillRect(ax, y, aw, .3); }
+            g.fillStyle = n ? "#0b0d10" : "#2f3337"; g.fillRect(0, 0, 64, 1.3);   /* capeamento da platibanda */
+            /* 1.º andar: vão horizontal comprido */
+            const wx = ax ? 4 : 28, ww = 32; g.fillStyle = frameC; g.fillRect(wx - .8, 8.2, ww + 1.6, 15.6); pane(g, wx, 9, ww, 14, lit());
+            g.fillStyle = frameC; for(let x = wx + ww / 3; x < wx + ww - 1; x += ww / 3) g.fillRect(x - .35, 9, .7, 14);
+            g.fillStyle = n ? "#0b0d10" : "#2b2f33"; g.fillRect(0, 31.4, 64, 1.2);   /* laje fina */
+            /* rés-do-chão: envidraçado de correr do chão ao teto + porta */
+            g.fillStyle = frameC; g.fillRect(5.2, 35.2, 37.6, 28.8); pane(g, 6, 36, 36, 28, lit()); g.fillStyle = frameC; for(let x = 15; x < 42; x += 9) g.fillRect(x - .35, 36, .7, 28);
+            g.fillStyle = n ? "#15110d" : "#5a4330"; g.fillRect(50, 38, 8, 26); g.fillStyle = n ? "#ffd58a" : "#c7ccd1"; g.fillRect(56.2, 50, .5, 5);   /* porta de entrada */
+            g.fillStyle = "rgba(0,0,0,.16)"; g.fillRect(0, 63, 64, 1); }); });
+        /* ---- prédios modernos modulares (2 pisos por imagem) ---- */
+        ["laje", "grelha", "palas", "antracite", "ripado"].forEach((kind, i) => {
+          O["pre" + i] = cnv(256, 256, g => { g.scale(4, 4); const wc = kind === "antracite" ? "#3b3f44" : kind === "grelha" ? "#ececea" : "#f5f5f3", wall = n ? L(wc, .2) : wc, frameC = n ? "#0b0d10" : "#2b2f33";
+            g.fillStyle = wall; g.fillRect(0, 0, 64, 64);
             for(const y0 of [0, 32]){
-              if(kind === "fit"){ g.fillStyle = n ? "#1c2026" : "#5d6a76"; g.fillRect(0, y0 + 8, 64, 16); for(let x = 0; x < 64; x += 8){ g.fillStyle = glass(rnd() < .3); g.fillRect(x + .8, y0 + 9, 6.4, 14); g.fillStyle = n ? "#23282e" : "#8e939a"; g.fillRect(x + .8, y0 + 9, 6.4, 3 + rnd() * 6); } }
-              else for(const x of [5, 37]){ g.fillStyle = n ? "#2a2f36" : "#d7dbde"; g.fillRect(x - 1, y0 + 5, 24, 21); g.fillStyle = glass(rnd() < .3); g.fillRect(x, y0 + 6, 22, 19); g.fillStyle = n ? "#2a2f36" : "#d7dbde"; g.fillRect(x + 10.5, y0 + 6, 1, 19);
-                g.fillStyle = n ? "#23282e" : "#8e939a"; const sd = 3 + rnd() * 8; g.fillRect(x, y0 + 6, 22, sd); g.fillStyle = "rgba(0,0,0,.15)"; for(let k = 1; k < sd; k += 1.2) g.fillRect(x, y0 + 6 + k, 22, .35); }
-              if(kind === "bal" || kind === "azu"){ g.fillStyle = n ? "#30353c" : "#fbfbfa"; g.fillRect(0, y0 + 25, 64, 2.4); g.fillStyle = "rgba(0,0,0,.25)"; g.fillRect(0, y0 + 27.4, 64, 1);   /* laje da varanda */
-                g.fillStyle = n ? "rgba(120,140,160,.18)" : "rgba(150,185,205,.45)"; g.fillRect(0, y0 + 18, 64, 7); g.fillStyle = n ? "#3a3f46" : "#9aa3ab"; g.fillRect(0, y0 + 18, 64, .7); for(let x = 0; x < 64; x += 16) g.fillRect(x, y0 + 18, .6, 7); }   /* guarda de vidro */
-              else { g.fillStyle = "rgba(0,0,0,.14)"; g.fillRect(0, y0 + 30, 64, 1.6); } } }); });
+              if(kind === "laje"){ pane(g, 0, y0 + 4, 64, 23, lit()); g.fillStyle = frameC; for(let x = 0; x < 64; x += 8) g.fillRect(x, y0 + 4, .6, 23);
+                g.fillStyle = n ? "rgba(120,140,160,.16)" : "rgba(170,200,215,.5)"; g.fillRect(0, y0 + 18, 64, 9); g.fillStyle = n ? "#30353c" : "#b9c2c9"; g.fillRect(0, y0 + 18, 64, .6);   /* guarda de vidro */
+                g.fillStyle = n ? "#30353c" : "#fbfbfa"; g.fillRect(0, y0 + 27, 64, 5); g.fillStyle = "rgba(0,0,0,.25)"; g.fillRect(0, y0 + 32 - .8, 64, .8); }
+              else if(kind === "grelha"){ g.fillStyle = n ? "#30353c" : "#fbfbfa"; g.fillRect(0, y0, 64, 3); for(let x = 0; x < 64; x += 16) g.fillRect(x, y0, 2.2, 32);
+                for(let x = 0; x < 64; x += 16){ const solid = ((x / 16) + y0 / 32) % 3 === 2; if(solid){ g.fillStyle = n ? "#22262b" : "#c9cdd0"; g.fillRect(x + 2.2, y0 + 3, 13.8, 29); } else { g.fillStyle = "rgba(0,0,0,.25)"; g.fillRect(x + 2.2, y0 + 3, 13.8, 1.2); pane(g, x + 3, y0 + 4.2, 12.2, 27.8, lit()); g.fillStyle = frameC; g.fillRect(x + 9, y0 + 4.2, .5, 27.8); } } }
+              else if(kind === "palas"){ pane(g, 0, y0 + 3, 64, 26, lit()); g.fillStyle = frameC; g.fillRect(0, y0 + 16, 64, .5);
+                g.fillStyle = n ? "#30353c" : "#fbfbfa"; g.fillRect(0, y0 + 29, 64, 3); for(let x = 0; x < 64; x += 5.33){ g.fillRect(x, y0, 1.6, 32); g.fillStyle = "rgba(0,0,0,.18)"; g.fillRect(x + 1.6, y0, .6, 29); g.fillStyle = n ? "#30353c" : "#fbfbfa"; } }
+              else if(kind === "antracite"){ const off = y0 ? 6 : 0; for(const x of [4 + off, 26 + off, 48 - off]){ g.fillStyle = n ? "#d0d4d8" : "#f2f2f0"; g.fillRect(x - 1.2, y0 + 5.8, 14.4, 22.4); pane(g, x, y0 + 7, 12, 20, lit()); g.fillStyle = frameC; g.fillRect(x + 5.75, y0 + 7, .5, 20); }
+                g.fillStyle = "rgba(255,255,255,.07)"; g.fillRect(0, y0 + 31.4, 64, .6); }
+              else { g.fillStyle = n ? "#2a1d12" : "#a8743f"; g.fillRect(40, y0, 24, 32); g.fillStyle = n ? "rgba(0,0,0,.4)" : "rgba(70,40,15,.45)"; for(let x = 40; x < 64; x += 1.6) g.fillRect(x, y0, .5, 32);
+                g.fillStyle = frameC; g.fillRect(3.2, y0 + 5.2, 33.6, 21.6); pane(g, 4, y0 + 6, 32, 20, lit()); g.fillStyle = frameC; g.fillRect(19.7, y0 + 6, .6, 20);
+                g.fillStyle = n ? "rgba(120,140,160,.16)" : "rgba(170,200,215,.5)"; g.fillRect(2, y0 + 19, 36, 8); g.fillStyle = n ? "#30353c" : "#fbfbfa"; g.fillRect(0, y0 + 27, 40, 2.4); g.fillStyle = "rgba(0,0,0,.22)"; g.fillRect(0, y0 + 29.4, 40, .7); } } }); });
         return O; })(),
     }; };
   const PR = k => 1;
@@ -430,8 +472,9 @@
      As texturas repetem-se ao metro (as janelas não esticam). Os edifícios do mapa vetorial que ficam por baixo destes são escondidos. */
   const H3 = {tex:{}, th:"", ids:new Set(), polys:[], n:0, grid:null};
   const texOf = (k, rep) => { const key = H3.th + k; if(H3.tex[key]) return H3.tex[key];
-    let img = null; if(k === "shop" || k === "tile" || k === "conc"){ const c = document.createElement("canvas"); c.width = c.height = 128; const g = c.getContext("2d"), n = H3.th === "night";
+    let img = null; if(k === "shop" || k === "tile" || k === "conc" || k === "cap"){ const c = document.createElement("canvas"); c.width = c.height = 128; const g = c.getContext("2d"), n = H3.th === "night";
         if(k === "tile"){ g.fillStyle = n ? "#3a1a14" : "#b4553a"; g.fillRect(0, 0, 128, 128); for(let y = 0; y < 128; y += 16){ g.fillStyle = n ? "rgba(0,0,0,.35)" : "rgba(80,25,10,.45)"; g.fillRect(0, y + 13, 128, 3); for(let x = (y / 16 % 2) * 8; x < 128; x += 16){ g.fillStyle = `rgba(${n ? 30 : 255},${n ? 10 : 160},${n ? 5 : 120},${.08 + Math.random() * .14})`; g.fillRect(x + 1, y, 14, 13); g.fillStyle = "rgba(0,0,0,.18)"; g.fillRect(x, y, 1, 13); } } }
+        else if(k === "cap"){ g.fillStyle = n ? "#15181c" : "#3a3e43"; g.fillRect(0, 0, 128, 128); g.fillStyle = n ? "#22262b" : "#55595e"; g.fillRect(0, 0, 128, 18); }
         else if(k === "conc"){ g.fillStyle = n ? "#2a2e33" : "#b9bcbd"; g.fillRect(0, 0, 128, 128); for(let i = 0; i < 900; i++){ g.fillStyle = Math.random() > .5 ? "rgba(255,255,255,.06)" : "rgba(0,0,0,.06)"; g.fillRect(Math.random() * 128, Math.random() * 128, 2, 2); } }
         else { g.fillStyle = n ? "#22262c" : "#d8d4cb"; g.fillRect(0, 0, 128, 128); g.fillStyle = n ? "#3b2f22" : "#2e3a46"; g.fillRect(0, 0, 128, 22);   /* reclamo */
           g.fillStyle = n ? "#ffd58a" : "#e8eef3"; for(let x = 10; x < 118; x += 18) g.fillRect(x, 8, 10, 5);
@@ -472,7 +515,7 @@
     return {ux, uz, vx, vz, u0, u1, v0, v1, area:(u1 - u0) * (v1 - v0)}; };
   const hipRoof = (B, o, y, ov) => { let {ux, uz, vx, vz} = o, u0 = o.u0 - ov, u1 = o.u1 + ov, v0 = o.v0 - ov, v1 = o.v1 + ov;
     if(u1 - u0 < v1 - v0){ [ux, uz, vx, vz] = [vx, vz, -ux, -uz]; [u0, u1, v0, v1] = [v0, v1, -o.u1 - ov, -o.u0 + ov]; }
-    const P = (u, v, h) => [u * ux + v * vx, y + h, u * uz + v * vz], W = v1 - v0, h = Math.min(4.2, W / 2 * .55), vm = (v0 + v1) / 2, ra = u0 + W / 2, rb = u1 - W / 2;
+    const P = (u, v, h) => [u * ux + v * vx, y + h, u * uz + v * vz], W = v1 - v0, h = Math.min(3.6, W / 2 * .5), vm = (v0 + v1) / 2, ra = u0 + W / 2, rb = u1 - W / 2;
     const c00 = P(u0, v0, 0), c10 = P(u1, v0, 0), c11 = P(u1, v1, 0), c01 = P(u0, v1, 0), r0 = P(Math.min(ra, (u0 + u1) / 2), vm, h), r1 = P(Math.max(rb, (u0 + u1) / 2), vm, h), sl = Math.hypot(W / 2, h);
     const n1 = [-vx * h, W / 2, -vz * h], n2 = [vx * h, W / 2, vz * h], n3 = [-ux * h, W / 2, -uz * h], n4 = [ux * h, W / 2, uz * h], L = (u1 - u0) / 2, s = 2.2;
     quad(B, c00, c10, r1, r0, [0, 0], [(u1 - u0) / s, 0], [(rb - u0) / s, sl / s], [(ra - u0) / s, sl / s], n1);
@@ -494,28 +537,33 @@
       /* v802: cor do OSM (building:colour / roof:colour), suavizada; igrejas brancas com torre sineira */
       const tintOf = cs => { try{ if(!cs) return null; const c = new T.Color(); c.setStyle(String(cs).trim().replace(/^([0-9a-f]{6})$/i, "#$1")); c.lerp(new T.Color(1, 1, 1), .25); return [c.r, c.g, c.b]; }catch(e){ return null; } };
       const wT = bd.rel ? [1, 1, 1] : tintOf(bd.col), rT = tintOf(bd.rcol); H3.tint = null;
-      if(bd.rel && !tall && !small){ H3.tint = wT; const o = obb(R), Hh = Math.max(H, 8); walls(bk("cas5"), R, 0, Hh, 7, 6.4); H3.tint = rT; hipRoof(bk("tile"), o, Hh, .4); H3.tint = [1, 1, 1];
-        const tx = (o.u1 - 2.4) * o.ux + ((o.v0 + o.v1) / 2) * o.vx, tz = (o.u1 - 2.4) * o.uz + ((o.v0 + o.v1) / 2) * o.vz, TH = Hh + 9; obox(bk("cas5"), tx, tz, o.ux, o.uz, 4.4, 4.4, 0, TH);
+      if(bd.rel && !tall && !small){ H3.tint = wT; const o = obb(R), Hh = Math.max(H, 8); walls(bk("cas0"), R, 0, Hh, 7, 6.4); H3.tint = rT; hipRoof(bk("tile"), o, Hh, .3); H3.tint = [1, 1, 1];
+        const tx = (o.u1 - 2.4) * o.ux + ((o.v0 + o.v1) / 2) * o.vx, tz = (o.u1 - 2.4) * o.uz + ((o.v0 + o.v1) / 2) * o.vz, TH = Hh + 9; obox(bk("cas0"), tx, tz, o.ux, o.uz, 4.4, 4.4, 0, TH);
         const P = (a, b) => [tx + o.ux * a + o.vx * b, TH, tz + o.uz * a + o.vz * b], top = [tx, TH + 3.4, tz], c4 = [P(-2.4, -2.4), P(2.4, -2.4), P(2.4, 2.4), P(-2.4, 2.4)]; H3.tint = rT;
         for(let i = 0; i < 4; i++){ const a = c4[i], b = c4[(i + 1) % 4], m = [(a[0] + b[0]) / 2 - tx, 1.5, (a[2] + b[2]) / 2 - tz]; tri(bk("tile"), a, b, top, [0, 0], [2, 0], [1, 1.6], m); } H3.tint = null; return; }
       if(small){ walls(bk("conc"), R, 0, H, 3, 3); capFlat(bk("conc"), R, H, 3); return; }
       if(!tall){   /* moradia */
-        const wk = wT ? "cas5" : "cas" + (id % 6); H3.tint = wT; walls(bk(wk), R, 0, H, 7, 6.4); H3.tint = rT;
-        const o = obb(R), fit = A / o.area, flat = id % 5 === 0 || fit < .78 || o.area > 450 || /^(flat|skillion)$/.test(bd.roof || "");
-        if(!flat && bd.roof !== "flat"){ hipRoof(bk("tile"), o, H, .45); /* face de baixo do beiral, para não ver o céu por baixo */ capFlat(bk("conc"), R, H - .02, 3); }
-        else { H3.tint = null; walls(bk("conc"), R, H, H + .7, 3, 3); capFlat(bk("conc"), R, H + .05, 3); }
+        /* v812: com telhado → construção tradicional portuguesa; cobertura plana → moradia moderna modular.
+           O telhado só vai onde a planta é quase retangular (senão o telhado ficava maior do que as paredes) */
+        const o = obb(R), fit = A / o.area, pitched = /^(gabled|hipped|pyramidal|half-hipped|mansard|gambrel|round)$/.test(bd.roof || ""),
+          flat = /^(flat|skillion)$/.test(bd.roof || "") || fit < .86 || o.area > 450 || (!pitched && id % 5 === 0);
+        if(!flat){ H3.tint = wT; walls(bk("cas" + (id % 4)), R, 0, H, 7, 6.4); H3.tint = rT; hipRoof(bk("tile"), o, H, .3); H3.tint = null; capFlat(bk("conc"), R, H - .02, 3); }
+        else { H3.tint = null; walls(bk("cas" + (4 + id % 4)), R, 0, H, 7, 6.4); walls(bk("cap"), R, H, H + .45, 3, 3); capFlat(bk("conc"), R, H + .05, 3); }
         H3.tint = null; return; }
       /* prédio */
+      /* v812: prédio com telhado no OpenStreetMap (e até 5 pisos) → tradicional; os outros → modernos modulares */
+      { const o = obb(R); if(/^(gabled|hipped|pyramidal|half-hipped|mansard)$/.test(bd.roof || "") && H <= 16 && A / o.area >= .86){
+          H3.tint = wT; walls(bk("cas" + (id % 4)), R, 0, H, 7, 6.4); H3.tint = rT; hipRoof(bk("tile"), o, H, .3); H3.tint = null; capFlat(bk("conc"), R, H - .02, 3); return; } }
       const pk = "pre" + (id % 5), shop = /commercial|retail/.test(kind) || (A > 260 && id % 3 === 0), gH = shop ? 3.9 : 0;
-      if(shop) walls(bk("shop"), R, 0, gH, 4.2, 3.9); H3.tint = wT; walls(bk(wT ? "pre0" : pk), R, gH, H, 7, 6.2, -gH); H3.tint = null;
-      walls(bk("conc"), R, H, H + 1, 3, 3); capFlat(bk("conc"), R, H + .1, 3);   /* platibanda e terraço */
+      if(shop) walls(bk("shop"), R, 0, gH, 4.2, 3.9); walls(bk(pk), R, gH, H, 7, 6.2, -gH); H3.tint = null;
+      walls(bk("cap"), R, H, H + .8, 3, 3); capFlat(bk("conc"), R, H + .1, 3);   /* platibanda com capeamento escuro e terraço */
       if(A > 220){ let cx = 0, cz = 0; R.forEach(p => { cx += p[0]; cz += p[1]; }); cx /= R.length; cz /= R.length; const o = obb(R); obox(bk("conc"), cx, cz, o.ux, o.uz, 3.4, 2.8, H, H + 2.6); }
-      if(id % 2 === 0){ const Ar = ringArea(R); for(let i = 0; i < R.length; i++){ const a = R[i], b = R[(i + 1) % R.length], dx = b[0] - a[0], dz = b[1] - a[1], L = Math.hypot(dx, dz); if(L < 7) continue;
+      if(id % 5 === 1 || id % 5 === 3){ const Ar = ringArea(R); for(let i = 0; i < R.length; i++){ const a = R[i], b = R[(i + 1) % R.length], dx = b[0] - a[0], dz = b[1] - a[1], L = Math.hypot(dx, dz); if(L < 7) continue;
           const ux = dx / L, uz = dz / L, nx = Ar > 0 ? uz : -uz, nz = Ar > 0 ? -ux : ux, cx = (a[0] + b[0]) / 2 + nx * .6, cz = (a[1] + b[1]) / 2 + nz * .6, BL = Math.min(L - 2, 16);
           for(let y = gH + 3.1; y < H - 1; y += 3.1){ obox(bk("conc"), cx, cz, ux, uz, BL, 1.2, y - .2, y);
             const gx = cx + nx * .58, gz = cz + nz * .58, p0 = [gx - ux * BL / 2, y, gz - uz * BL / 2], p1 = [gx + ux * BL / 2, y, gz + uz * BL / 2];
             quad(bk("glass"), p0, p1, [p1[0], y + 1, p1[2]], [p0[0], y + 1, p0[2]], [0, 0], [1, 0], [1, 1], [0, 1], [nx, 0, nz]); } } } });
-    const mats = {conc:matOf("conc"), tile:matOf("tile", {side:T.DoubleSide}), shop:matOf("shop"), glass:new T.MeshLambertMaterial({color:night ? 0x3a4a5a : 0xa9c6d8, transparent:true, opacity:.45, side:T.DoubleSide, depthWrite:false})};
+    const mats = {conc:matOf("conc"), cap:matOf("cap"), tile:matOf("tile", {side:T.DoubleSide}), shop:matOf("shop"), glass:new T.MeshLambertMaterial({color:night ? 0x3a4a5a : 0xa9c6d8, transparent:true, opacity:.45, side:T.DoubleSide, depthWrite:false})};
     Object.entries(BKT).forEach(([k, B]) => flush(G, B, mats[k] || matOf(k)));
     /* grelha das plantas desenhadas, para esconder os edifícios do mapa vetorial que ficam por baixo */
     const grid = new Map(), GC = .0004; H3.polys.forEach((R, i) => { const p = R[0], k = Math.floor(p[1] / GC) + "," + Math.floor(p[0] / GC); if(!grid.has(k)) grid.set(k, []); grid.get(k).push(i); }); H3.grid = grid; H3.n = n; H3.v = (H3.v || 0) + 1;
