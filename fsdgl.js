@@ -147,12 +147,12 @@
             g.fillStyle = bnd; g.fillRect(0, 56, 64, 8); g.fillStyle = "rgba(0,0,0,.14)"; g.fillRect(0, 56, 64, .6);   /* barra */
             if(v === 2 && !n){ g.fillStyle = "rgba(0,0,0,.12)"; for(let y = 56; y < 64; y += 2.7) g.fillRect(0, y, 64, .35); for(let y = 0; y < 64; y += 3.2) { g.fillRect(0, y, 2.8, .35); g.fillRect(61.2, y, 2.8, .35); } }
             g.fillStyle = "rgba(0,0,0,.06)"; g.fillRect(2.8, 31.6, 58.4, .8);   /* friso entre pisos */
-            if(v === 1){ /* sacada com grade de ferro no 1.º andar */ tradWin(g, 9, 8, 10, 19, frm, null); tradWin(g, 45, 8, 10, 19, frm, null);
-              g.fillStyle = n ? "#202327" : "#e9e6df"; g.fillRect(6.5, 27.2, 15, 1.4); g.fillRect(42.5, 27.2, 15, 1.4); g.fillStyle = n ? "#0d0f12" : "#2a2d31"; for(const x0 of [6.5, 42.5]){ g.fillRect(x0, 21, 15, .5); for(let x = x0; x <= x0 + 15; x += 1.5) g.fillRect(x, 21, .35, 6.2); } }
-            else { tradWin(g, 9, 9, 10, 15, frm, shut, v !== 3); tradWin(g, 45, 9, 10, 15, frm, shut, v !== 3); }
-            if(v === 3){ tradWin(g, 27, 9, 10, 15, frm, shut, false); }
-            tradDoor(g, 27, 39, 10, 17, frm, v === 1 ? "#2f5f9e" : "#6b4a2e"); tradWin(g, 9, 40, 10, 12, frm, shut, v !== 3); tradWin(g, 45, 40, 10, 12, frm, shut, v !== 3);
-            if(v === 0 && !n){ g.fillStyle = "#e7dcc2"; g.fillRect(25.5, 55.2, 13, .9); } }); });
+            /* v818: desenho mais leve — a imagem cobre agora 10,5 m: duas janelas em cima, uma janela e a porta em baixo */
+            if(v === 1){ /* sacada com grade de ferro no 1.º andar */ tradWin(g, 15, 8, 7, 19, frm, null); tradWin(g, 42, 8, 7, 19, frm, null);
+              g.fillStyle = n ? "#202327" : "#e9e6df"; g.fillRect(13, 27.2, 11, 1.4); g.fillRect(40, 27.2, 11, 1.4); g.fillStyle = n ? "#0d0f12" : "#2a2d31"; for(const x0 of [13, 40]){ g.fillRect(x0, 21, 11, .5); for(let x = x0; x <= x0 + 11; x += 1.4) g.fillRect(x, 21, .35, 6.2); } }
+            else { tradWin(g, 15, 9, 7, 15, frm, shut, v !== 3); tradWin(g, 42, 9, 7, 15, frm, shut, v !== 3); }
+            tradDoor(g, 42, 39, 7.5, 17, frm, v === 1 ? "#2f5f9e" : "#6b4a2e"); tradWin(g, 15, 40, 7, 12, frm, shut, v !== 3);
+            if(v === 0 && !n){ g.fillStyle = "#e7dcc2"; g.fillRect(40.5, 55.2, 10.5, .9); } }); });
         /* ---- moradias modernas (v813, como as fotografias do Rui): reboco branco liso, capeamento escuro fino no topo, vãos grandes
            recuados (aro de reboco com sombra por dentro) com caixilho antracite, guardas de vidro, estores de lâmina cinzenta,
            rés-do-chão recuado sob o balanço com revestimento escuro, portão de garagem antracite ---- */
@@ -171,10 +171,11 @@
           O["cas" + (4 + v)] = cnv(256, 256, g => { g.scale(4, 4); g.fillStyle = mW; g.fillRect(0, 0, 64, 64); plaster(g, 120);
             g.fillStyle = ant; g.fillRect(0, 0, 64, 1.1); g.fillStyle = "rgba(0,0,0,.08)"; g.fillRect(0, 1.1, 64, .6);   /* capeamento antracite fino */
             /* 1.º andar */
-            if(v === 0){ bigWin(g, 6, 7, 30, 23, {rail:1, curt:1}); bigWin(g, 46, 9, 13, 21, {rail:1, curt:1, split:.5}); }
-            else if(v === 1){ bigWin(g, 12, 7, 26, 22, {shut:.92}); bigWin(g, 48, 10, 7, 14, {split:.5}); }
-            else if(v === 2){ bigWin(g, 30, 7, 28, 23, {rail:1, curt:1, split:.6}); bigWin(g, 6, 10, 9, 18, {split:.5}); }
-            else { bigWin(g, 4, 8, 40, 22, {rail:1, curt:1, split:.33}); }
+            /* v818: mais leve — um só vão grande por piso, muita parede lisa (a imagem cobre 10,5 m) */
+            if(v === 0) bigWin(g, 10, 8, 24, 22, {rail:1, curt:1});
+            else if(v === 1) bigWin(g, 30, 8, 20, 21, {shut:.92});
+            else if(v === 2) bigWin(g, 34, 8, 22, 22, {rail:1, curt:1, split:.6});
+            else bigWin(g, 8, 9, 30, 21, {rail:1, curt:1, split:.33});
             /* rés-do-chão */
             if(v === 0 || v === 3){   /* recuado sob o balanço: sombra da laje + revestimento escuro + envidraçado */
               g.fillStyle = "rgba(0,0,0,.28)"; g.fillRect(0, 33, 64, 2.2); g.fillStyle = mW; g.fillRect(0, 32, 64, 1.2);
@@ -182,9 +183,8 @@
               if(!n){ g.fillStyle = "rgba(255,255,255,.05)"; for(let y = 36; y < 64; y += 2.4) for(let x = (y % 4.8 < 2.4 ? 0 : 3) + (v ? 0 : 8); x < 64; x += 6) g.fillRect(x, y, 5.4, 2); }   /* pedra escura (ardósia) */
               g.fillStyle = ant; g.fillRect(v ? 30 : 36, 38, 22, 26); pane(g, (v ? 30 : 36) + .8, 38.8, 20.4, 25.2, lit()); g.fillStyle = ant; g.fillRect((v ? 30 : 36) + 10.6, 38, .8, 26);
               if(!v){ g.fillStyle = mW; g.fillRect(0, 32, 8, 32); } }
-            else if(v === 1){ bigWin(g, 12, 40, 22, 16, {shut:.75}); g.fillStyle = ant; g.fillRect(46, 39, 9, 25); g.fillStyle = n ? "#ffd58a" : "#8c9297"; g.fillRect(53.2, 50, .5, 5); }
-            else { recess(g, 4, 38, 30, 26, 1.2); g.fillStyle = ant; g.fillRect(4, 38, 30, 26); g.fillStyle = antL; for(let y = 39.5; y < 64; y += 2.2) g.fillRect(4, y, 30, .9);   /* portão de garagem */
-              bigWin(g, 44, 40, 14, 18, {split:.5}); }
+            else if(v === 1){ g.fillStyle = ant; g.fillRect(12, 39, 7, 25); g.fillStyle = n ? "#ffd58a" : "#8c9297"; g.fillRect(17.4, 50, .45, 5); }
+            else { recess(g, 6, 40, 22, 24, 1.2); g.fillStyle = ant; g.fillRect(6, 40, 22, 24); g.fillStyle = antL; for(let y = 41.5; y < 64; y += 2.2) g.fillRect(6, y, 22, .9); }   /* portão de garagem */
             g.fillStyle = "rgba(0,0,0,.12)"; g.fillRect(0, 63.2, 64, .8); }); });
         /* ---- prédios modernos modulares (2 pisos por imagem) ---- */
         ["laje", "grelha", "palas", "antracite", "ripado"].forEach((kind, i) => {
@@ -541,9 +541,35 @@
     const onRoad = R => { let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9; R.forEach(p => { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]); }); let nin = 0;
       for(let a = Math.floor(y0 / CS); a <= Math.floor(y1 / CS); a++) for(let b = Math.floor(x0 / CS); b <= Math.floor(x1 / CS); b++){ const L = bG.get(a + "," + b); if(L) for(const q of L) if(q[0] > x0 && q[0] < x1 && q[1] > y0 && q[1] < y1 && inRing(q[0], q[1], R) && ++nin >= 3) return true; } return false; };
     const BKT = {}, bk = k => BKT[k] || (BKT[k] = Bk()); let n = 0;
+    /* v818: as casas ficam sempre atrás do passeio. O mapa desenha as ruas mais largas do que são (e o passeio ao lado), por isso
+       cada planta é cortada pela linha do fim do passeio (ou da berma, se não houver passeio) de cada rua que lhe toque.
+       Se o centro da casa cair dentro da rua/passeio ou sobrar menos de 45 % da planta, não se desenha. */
+    const SG = new Map(), SGC = 40; let nCut = 0, nDrop = 0;
+    (D.roads || []).forEach(r => { if(!r.pts || r.pts.length < 2 || /^(footway|path|steps|cycleway|track|bridleway|pedestrian|service|corridor|platform)$/.test(r.hw || "")) return;
+      if(!near(r.pts[0], 700) && !near(r.pts[r.pts.length - 1], 700)) return;
+      const sw = r.sw || "", hasSw = /^(both|yes|left|right)$/.test(sw) || (!sw && !r.round && /^(residential|unclassified|living_street|tertiary|secondary|primary|tertiary_link|secondary_link)$/.test(r.hw || "residential") && DWf(r) < 22);
+      const c = DWf(r) / 2 + (hasSw ? 2.4 : .35);
+      for(let i = 1; i < r.pts.length; i++){ const a = mx(r.pts[i - 1][0], r.pts[i - 1][1]), b = mx(r.pts[i][0], r.pts[i][1]), L = Math.hypot(b.x - a.x, b.z - a.z); if(L < .3) continue;
+        const sg = {ax:a.x, az:a.z, ux:(b.x - a.x) / L, uz:(b.z - a.z) / L, L, c};
+        const x0 = Math.min(a.x, b.x) - c, x1 = Math.max(a.x, b.x) + c, z0 = Math.min(a.z, b.z) - c, z1 = Math.max(a.z, b.z) + c;
+        for(let gx = Math.floor(x0 / SGC); gx <= Math.floor(x1 / SGC); gx++) for(let gz = Math.floor(z0 / SGC); gz <= Math.floor(z1 / SGC); gz++){ const k = gx + "," + gz; if(!SG.has(k)) SG.set(k, []); SG.get(k).push(sg); } } });
+    const clipBehind = R0 => { let R = R0, x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9; R.forEach(p => { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); z0 = Math.min(z0, p[1]); z1 = Math.max(z1, p[1]); });
+      const seen = new Set(), A0 = Math.abs(ringArea(R0)); let cut = false;
+      for(let gx = Math.floor(x0 / SGC); gx <= Math.floor(x1 / SGC); gx++) for(let gz = Math.floor(z0 / SGC); gz <= Math.floor(z1 / SGC); gz++){ const L = SG.get(gx + "," + gz); if(!L) continue;
+        for(const g of L){ if(seen.has(g)) continue; seen.add(g); if(R.length < 3) return null;
+          const T2 = p => (p[0] - g.ax) * g.ux + (p[1] - g.az) * g.uz, S2 = p => (p[0] - g.ax) * -g.uz + (p[1] - g.az) * g.ux;
+          if(!R.some(p => { const t = T2(p), s2 = S2(p); return t > -1 && t < g.L + 1 && Math.abs(s2) < g.c; })) continue;
+          let cx = 0, cz = 0; R.forEach(p => { cx += p[0]; cz += p[1]; }); const cc = [cx / R.length, cz / R.length], tc = T2(cc), sc = S2(cc);
+          if(Math.abs(sc) < g.c && tc > -1 && tc < g.L + 1) return null;   /* casa no meio da rua */
+          const sd = sc >= 0 ? 1 : -1, f = p => sd * S2(p) - g.c, O = [];   /* fica só a parte do lado da casa, para lá da linha */
+          for(let i = 0; i < R.length; i++){ const P = R[i], Qp = R[(i + 1) % R.length], fp = f(P), fq = f(Qp);
+            if(fp >= 0) O.push(P); if((fp >= 0) !== (fq >= 0)){ const t = fp / (fp - fq); O.push([P[0] + (Qp[0] - P[0]) * t, P[1] + (Qp[1] - P[1]) * t]); } }
+          R = O; cut = true; } }
+      if(!cut) return R0; if(R.length < 3 || Math.abs(ringArea(R)) < Math.max(12, A0 * .45)) return null; return R; };
     (D.bld || []).forEach(bd => { if(!bd.pts || bd.pts.length < 4 || n > 700) return; const P = bd.pts[0][0] === bd.pts[bd.pts.length - 1][0] && bd.pts[0][1] === bd.pts[bd.pts.length - 1][1] ? bd.pts.slice(0, -1) : bd.pts.slice();
       if(P.length < 3 || !near(P[0], 420)) return; const LL = P.map(p => [p[1], p[0]]); if(onRoad(LL)) return;
-      const R = P.map(p => { const q = mx(p[0], p[1]); return [q.x, q.z]; }), A = Math.abs(ringArea(R)); if(A < 12 || A > 20000) return;
+      const R0 = P.map(p => { const q = mx(p[0], p[1]); return [q.x, q.z]; }); if(Math.abs(ringArea(R0)) < 12) return;
+      const R = clipBehind(R0); if(!R){ nDrop++; H3.polys.push(LL); return; }   /* o bloco do mapa vetorial também fica escondido */ if(R !== R0) nCut++; const A = Math.abs(ringArea(R)); if(A < 12 || A > 20000) return;
       const id = Math.abs(bd.id || n), kind = String(bd.kind || "yes"), lv = +bd.lv || 0;
       const small = /garage|shed|hut|carport|kiosk|roof|garages/.test(kind) || A < 35;
       const tall = !small && (lv >= 3 || /apartments|commercial|office|retail|hotel|hospital|school|university|public|civic/.test(kind) || (lv === 0 && A > 320));
@@ -562,8 +588,8 @@
            O telhado só vai onde a planta é quase retangular (senão o telhado ficava maior do que as paredes) */
         const o = obb(R), fit = A / o.area, pitched = /^(gabled|hipped|pyramidal|half-hipped|mansard|gambrel|round)$/.test(bd.roof || ""),
           flat = /^(flat|skillion)$/.test(bd.roof || "") || fit < .86 || o.area > 450 || (!pitched && id % 5 === 0);
-        if(!flat){ H3.tint = wT; walls(bk("cas" + (id % 4)), R, 0, H, 7, 6.4); H3.tint = rT; hipRoof(bk("tile"), o, H, .3); H3.tint = null; capFlat(bk("conc"), R, H - .02, 3); }
-        else { H3.tint = null; walls(bk("cas" + (4 + id % 4)), R, 0, H, 7, 6.4); walls(bk("cap"), R, H, H + .22, 3, 3); capFlat(bk("conc"), R, H + .05, 3); }
+        if(!flat){ H3.tint = wT; walls(bk("cas" + (id % 4)), R, 0, H, 10.5, 6.4); H3.tint = rT; hipRoof(bk("tile"), o, H, .3); H3.tint = null; capFlat(bk("conc"), R, H - .02, 3); }
+        else { H3.tint = null; walls(bk("cas" + (4 + id % 4)), R, 0, H, 10.5, 6.4); walls(bk("cap"), R, H, H + .22, 3, 3); capFlat(bk("conc"), R, H + .05, 3); }
         H3.tint = null; return; }
       /* prédio */
       /* v812: prédio com telhado no OpenStreetMap (e até 5 pisos) → tradicional; os outros → modernos modulares */
@@ -581,7 +607,7 @@
     const mats = {conc:matOf("conc"), cap:matOf("cap"), tile:matOf("tile", {side:T.DoubleSide}), shop:matOf("shop"), glass:new T.MeshLambertMaterial({color:night ? 0x3a4a5a : 0xa9c6d8, transparent:true, opacity:.45, side:T.DoubleSide, depthWrite:false})};
     Object.entries(BKT).forEach(([k, B]) => flush(G, B, mats[k] || matOf(k)));
     /* grelha das plantas desenhadas, para esconder os edifícios do mapa vetorial que ficam por baixo */
-    const grid = new Map(), GC = .0004; H3.polys.forEach((R, i) => { const p = R[0], k = Math.floor(p[1] / GC) + "," + Math.floor(p[0] / GC); if(!grid.has(k)) grid.set(k, []); grid.get(k).push(i); }); H3.grid = grid; H3.n = n; H3.v = (H3.v || 0) + 1;
+    const grid = new Map(), GC = .0004; H3.polys.forEach((R, i) => { const p = R[0], k = Math.floor(p[1] / GC) + "," + Math.floor(p[0] / GC); if(!grid.has(k)) grid.set(k, []); grid.get(k).push(i); }); H3.grid = grid; H3.n = n; H3.v = (H3.v || 0) + 1; if(nCut + nDrop && (nCut !== H3.lc || nDrop !== H3.ld)){ H3.lc = nCut; H3.ld = nDrop; try{ log("vista 3D: casas recuadas para trás do passeio", {cortadas:nCut, retiradas:nDrop}); }catch(e){} }
     /* v814: grelha dos centros das plantas desenhadas — um edifício do mapa vetorial que contenha o centro de algum destes é escondido
        (o mapa vetorial junta casas geminadas num só bloco, cujo centro pode não cair dentro de nenhuma casa) */
     const cg = new Map(); H3.polys.forEach(R => { let cx = 0, cy = 0; R.forEach(p => { cx += p[0]; cy += p[1]; }); cx /= R.length; cy /= R.length; const k = Math.floor(cy / GC) + "," + Math.floor(cx / GC); if(!cg.has(k)) cg.set(k, []); cg.get(k).push([cx, cy]); }); H3.cgrid = cg;
