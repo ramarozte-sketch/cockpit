@@ -566,10 +566,31 @@
             if(fp >= 0) O.push(P); if((fp >= 0) !== (fq >= 0)){ const t = fp / (fp - fq); O.push([P[0] + (Qp[0] - P[0]) * t, P[1] + (Qp[1] - P[1]) * t]); } }
           R = O; cut = true; } }
       if(!cut) return R0; if(R.length < 3 || Math.abs(ringArea(R)) < Math.max(12, A0 * .45)) return null; return R; };
+    /* v819: cada casa tem OU telhado OU cobertura plana — casas encostadas umas às outras (anexos, garagens, partes da mesma
+       moradia no OSM) decidem em conjunto: só levam telhado se todas as partes forem quase retangulares; senão todas ficam planas */
+    const PRE = new Map(), ROOF = new Map(); try{
+      const cand = []; (D.bld || []).forEach(bd => { if(!bd.pts || bd.pts.length < 4) return; const P = bd.pts.slice(0, bd.pts[0][0] === bd.pts[bd.pts.length - 1][0] && bd.pts[0][1] === bd.pts[bd.pts.length - 1][1] ? -1 : undefined);
+        if(P.length < 3 || !near(P[0], 420)) return; const R0 = P.map(p => { const q = mx(p[0], p[1]); return [q.x, q.z]; }); if(Math.abs(ringArea(R0)) < 12) return;
+        const R = clipBehind(R0); PRE.set(bd, R); bd.__cut = !!R && R !== R0; if(!R) return; const A = Math.abs(ringArea(R)), kind = String(bd.kind || "yes"), lv = +bd.lv || 0;
+        const small = /garage|shed|hut|carport|kiosk|roof|garages/.test(kind) || A < 35, tall = !small && (lv >= 3 || /apartments|commercial|office|retail|hotel|hospital|school|university|public|civic/.test(kind) || (lv === 0 && A > 320));
+        if(bd.rel) return; const o = obb(R), pitched = /^(gabled|hipped|pyramidal|half-hipped|mansard|gambrel|round)$/.test(bd.roof || "");
+        if(tall){ cand.push({bd, R, A, ok:pitched && lv <= 5 && A / o.area >= .86, want:pitched}); return; }   /* prédio encostado também conta para o conjunto */
+        cand.push({bd, R, A, ok:!/^(flat|skillion)$/.test(bd.roof || "") && A / o.area >= .86 && o.area <= 450, want:pitched || Math.abs(bd.id || 0) % 5 !== 0}); });
+      const par = cand.map((_, i) => i), fnd = i => par[i] === i ? i : (par[i] = fnd(par[i])), VG = new Map(), VC = 3;
+      cand.forEach((c, i) => c.R.forEach(p => { const k = Math.floor(p[0] / VC) + "," + Math.floor(p[1] / VC); if(!VG.has(k)) VG.set(k, []); VG.get(k).push(i); }));
+      const dSeg = (p, a, b) => { const dx = b[0] - a[0], dz = b[1] - a[1], L2 = dx * dx + dz * dz, t = L2 ? Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dz) / L2)) : 0; return Math.hypot(p[0] - a[0] - dx * t, p[1] - a[1] - dz * t); };
+      cand.forEach((c, i) => c.R.forEach(p => { const gx = Math.floor(p[0] / VC), gz = Math.floor(p[1] / VC);
+        for(let a = -1; a <= 1; a++) for(let b = -1; b <= 1; b++) (VG.get((gx + a) + "," + (gz + b)) || []).forEach(j => { if(j === i || fnd(i) === fnd(j)) return; const R2 = cand[j].R;
+          for(let k = 0; k < R2.length; k++) if(dSeg(p, R2[k], R2[(k + 1) % R2.length]) < .8){ par[fnd(i)] = fnd(j); break; } }); }));
+      const grp = new Map(); cand.forEach((c, i) => { const r = fnd(i); if(!grp.has(r)) grp.set(r, []); grp.get(r).push(c); });
+      let nMix = 0; grp.forEach(L => { const lead = L.reduce((a, b) => b.A > a.A ? b : a), roof = lead.want && L.every(c => c.ok); if(L.length > 1 && !roof && L.some(c => c.ok && c.want)) nMix++; L.forEach(c => ROOF.set(c.bd, roof)); });
+      if(nMix && nMix !== H3.lmix){ H3.lmix = nMix; try{ log("vista 3D: casas encostadas com telhado e terraço unificadas", {grupos:nMix}); }catch(e){} }
+      H3.roofGroups = grp.size; H3.roofCand = cand.length;
+    }catch(e){ try{ log("vista 3D: erro ao decidir telhados", {m:String(e && e.message || e).slice(0, 120)}); }catch(_){} }
     (D.bld || []).forEach(bd => { if(!bd.pts || bd.pts.length < 4 || n > 700) return; const P = bd.pts[0][0] === bd.pts[bd.pts.length - 1][0] && bd.pts[0][1] === bd.pts[bd.pts.length - 1][1] ? bd.pts.slice(0, -1) : bd.pts.slice();
       if(P.length < 3 || !near(P[0], 420)) return; const LL = P.map(p => [p[1], p[0]]); if(onRoad(LL)) return;
       const R0 = P.map(p => { const q = mx(p[0], p[1]); return [q.x, q.z]; }); if(Math.abs(ringArea(R0)) < 12) return;
-      const R = clipBehind(R0); if(!R){ nDrop++; H3.polys.push(LL); return; }   /* o bloco do mapa vetorial também fica escondido */ if(R !== R0) nCut++; const A = Math.abs(ringArea(R)); if(A < 12 || A > 20000) return;
+      const R = PRE.has(bd) ? PRE.get(bd) : clipBehind(R0); if(!R){ nDrop++; H3.polys.push(LL); return; }   /* o bloco do mapa vetorial também fica escondido */ if(PRE.has(bd) ? bd.__cut : R !== R0) nCut++; const A = Math.abs(ringArea(R)); if(A < 12 || A > 20000) return;
       const id = Math.abs(bd.id || n), kind = String(bd.kind || "yes"), lv = +bd.lv || 0;
       const small = /garage|shed|hut|carport|kiosk|roof|garages/.test(kind) || A < 35;
       const tall = !small && (lv >= 3 || /apartments|commercial|office|retail|hotel|hospital|school|university|public|civic/.test(kind) || (lv === 0 && A > 320));
@@ -582,18 +603,19 @@
         const tx = (o.u1 - 2.4) * o.ux + ((o.v0 + o.v1) / 2) * o.vx, tz = (o.u1 - 2.4) * o.uz + ((o.v0 + o.v1) / 2) * o.vz, TH = Hh + 9; obox(bk("cas0"), tx, tz, o.ux, o.uz, 4.4, 4.4, 0, TH);
         const P = (a, b) => [tx + o.ux * a + o.vx * b, TH, tz + o.uz * a + o.vz * b], top = [tx, TH + 3.4, tz], c4 = [P(-2.4, -2.4), P(2.4, -2.4), P(2.4, 2.4), P(-2.4, 2.4)]; H3.tint = rT;
         for(let i = 0; i < 4; i++){ const a = c4[i], b = c4[(i + 1) % 4], m = [(a[0] + b[0]) / 2 - tx, 1.5, (a[2] + b[2]) / 2 - tz]; tri(bk("tile"), a, b, top, [0, 0], [2, 0], [1, 1.6], m); } H3.tint = null; return; }
-      if(small){ walls(bk("conc"), R, 0, H, 3, 3); capFlat(bk("conc"), R, H, 3); return; }
+      if(small){ if(ROOF.get(bd)){ walls(bk("cas" + (id % 4)), R, 0, H, 10.5, 6.4); H3.tint = rT; hipRoof(bk("tile"), obb(R), H, .25); H3.tint = null; capFlat(bk("conc"), R, H - .02, 3); return; }
+        walls(bk(ROOF.has(bd) ? "cas" + (4 + id % 4) : "conc"), R, 0, H, ROOF.has(bd) ? 10.5 : 3, ROOF.has(bd) ? 6.4 : 3); walls(bk("cap"), R, H, H + .22, 3, 3); capFlat(bk("conc"), R, H, 3); return; }
       if(!tall){   /* moradia */
         /* v812: com telhado → construção tradicional portuguesa; cobertura plana → moradia moderna modular.
            O telhado só vai onde a planta é quase retangular (senão o telhado ficava maior do que as paredes) */
         const o = obb(R), fit = A / o.area, pitched = /^(gabled|hipped|pyramidal|half-hipped|mansard|gambrel|round)$/.test(bd.roof || ""),
-          flat = /^(flat|skillion)$/.test(bd.roof || "") || fit < .86 || o.area > 450 || (!pitched && id % 5 === 0);
+          flat = ROOF.has(bd) ? !ROOF.get(bd) : /^(flat|skillion)$/.test(bd.roof || "") || fit < .86 || o.area > 450 || (!pitched && id % 5 === 0);
         if(!flat){ H3.tint = wT; walls(bk("cas" + (id % 4)), R, 0, H, 10.5, 6.4); H3.tint = rT; hipRoof(bk("tile"), o, H, .3); H3.tint = null; capFlat(bk("conc"), R, H - .02, 3); }
         else { H3.tint = null; walls(bk("cas" + (4 + id % 4)), R, 0, H, 10.5, 6.4); walls(bk("cap"), R, H, H + .22, 3, 3); capFlat(bk("conc"), R, H + .05, 3); }
         H3.tint = null; return; }
       /* prédio */
       /* v812: prédio com telhado no OpenStreetMap (e até 5 pisos) → tradicional; os outros → modernos modulares */
-      { const o = obb(R); if(/^(gabled|hipped|pyramidal|half-hipped|mansard)$/.test(bd.roof || "") && H <= 16 && A / o.area >= .86){
+      { const o = obb(R); if(ROOF.has(bd) ? ROOF.get(bd) : /^(gabled|hipped|pyramidal|half-hipped|mansard)$/.test(bd.roof || "") && H <= 16 && A / o.area >= .86){
           H3.tint = wT; walls(bk("cas" + (id % 4)), R, 0, H, 7, 6.4); H3.tint = rT; hipRoof(bk("tile"), o, H, .3); H3.tint = null; capFlat(bk("conc"), R, H - .02, 3); return; } }
       const pk = "pre" + (id % 5), shop = /commercial|retail/.test(kind) || (A > 260 && id % 3 === 0), gH = shop ? 3.9 : 0;
       if(shop) walls(bk("shop"), R, 0, gH, 4.2, 3.9); walls(bk(pk), R, gH, H, 7, 6.2, -gH); H3.tint = null;
