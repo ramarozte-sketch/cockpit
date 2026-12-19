@@ -581,7 +581,12 @@
       const dSeg = (p, a, b) => { const dx = b[0] - a[0], dz = b[1] - a[1], L2 = dx * dx + dz * dz, t = L2 ? Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dz) / L2)) : 0; return Math.hypot(p[0] - a[0] - dx * t, p[1] - a[1] - dz * t); };
       cand.forEach((c, i) => c.R.forEach(p => { const gx = Math.floor(p[0] / VC), gz = Math.floor(p[1] / VC);
         for(let a = -1; a <= 1; a++) for(let b = -1; b <= 1; b++) (VG.get((gx + a) + "," + (gz + b)) || []).forEach(j => { if(j === i || fnd(i) === fnd(j)) return; const R2 = cand[j].R;
+          if(inRing(p[0], p[1], R2)){ par[fnd(i)] = fnd(j); return; }   /* v820: sobrepostas (uma planta dentro da outra) também contam */
           for(let k = 0; k < R2.length; k++) if(dSeg(p, R2[k], R2[(k + 1) % R2.length]) < .8){ par[fnd(i)] = fnd(j); break; } }); }));
+      /* casas cujos cantos caem dentro de uma planta grande (longe dos cantos desta): procura pela caixa de cada planta */
+      const BG = new Map(), BC2 = 20; cand.forEach((c, i) => { let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9; c.R.forEach(p => { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); z0 = Math.min(z0, p[1]); z1 = Math.max(z1, p[1]); });
+        for(let a = Math.floor(x0 / BC2); a <= Math.floor(x1 / BC2); a++) for(let b = Math.floor(z0 / BC2); b <= Math.floor(z1 / BC2); b++){ const k = a + "," + b; if(!BG.has(k)) BG.set(k, []); BG.get(k).push(i); } });
+      cand.forEach((c, i) => c.R.forEach(p => (BG.get(Math.floor(p[0] / BC2) + "," + Math.floor(p[1] / BC2)) || []).forEach(j => { if(j !== i && fnd(i) !== fnd(j) && inRing(p[0], p[1], cand[j].R)) par[fnd(i)] = fnd(j); })));
       const grp = new Map(); cand.forEach((c, i) => { const r = fnd(i); if(!grp.has(r)) grp.set(r, []); grp.get(r).push(c); });
       let nMix = 0; grp.forEach(L => { const lead = L.reduce((a, b) => b.A > a.A ? b : a), roof = lead.want && L.every(c => c.ok); if(L.length > 1 && !roof && L.some(c => c.ok && c.want)) nMix++; L.forEach(c => ROOF.set(c.bd, roof)); });
       if(nMix && nMix !== H3.lmix){ H3.lmix = nMix; try{ log("vista 3D: casas encostadas com telhado e terraço unificadas", {grupos:nMix}); }catch(e){} }
