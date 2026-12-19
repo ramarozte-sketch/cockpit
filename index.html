@@ -3691,7 +3691,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v816";
+const APP_VERSION = "v817";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -9112,7 +9112,8 @@ function carPos(){
   return isFinite(d.latitude) && isFinite(d.longitude) && (d.latitude || d.longitude) ? {lat:+d.latitude, lon:+d.longitude, z:14} : {lat:39.4, lon:-8.2, z:7};
 }
 /* Converte uma morada em coordenadas (OpenStreetMap), para pôr o destino no mapa do Waze. */
-async function geocode(q){
+async function geocode(q, raw){
+  if(!raw) try{ if(typeof nvFind === "function"){ const l = await nvFind(q, true); if(l && l[0]) return {lat:l[0].lat, lon:l[0].lon, name:l[0].full || l[0].name}; } }catch(e){}   /* v817: mesma pesquisa portuguesa */
   const u = "https://nominatim.openstreetmap.org/search?format=json&limit=1&accept-language=pt&q=" + encodeURIComponent(q);
   for(const url of [u, HASPX() ? px(u) : null].filter(Boolean)){
     try{ const r = await fetch(url); if(r.ok){ const j = await r.json(); if(j[0]) return {lat:+j[0].lat, lon:+j[0].lon, name:j[0].display_name}; } }catch(e){}
@@ -10739,18 +10740,65 @@ async function fetchJsonCors(u){
   }
   return null;
 }
-async function nvFind(q){
-  const p = nv.pos || carPos();
-  const j = await fetchJsonCors(`https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=6${p.z > 7 ? `&lat=${p.lat}&lon=${p.lon}` : "&lat=39.4&lon=-8.2"}`);
-  const list = (j?.features || []).map(f=>{
-    const pr = f.properties || {}, street = [pr.street, pr.housenumber].filter(Boolean).join(" ");
-    const name = pr.name || street || pr.city || q;
-    const sub = [pr.name && street, [pr.postcode, pr.city].filter(Boolean).join(" "), pr.country].filter(Boolean).join(", ");
-    return {name, sub, full:[name, sub].filter(Boolean).join(", "), lat:f.geometry.coordinates[1], lon:f.geometry.coordinates[0]};
-  });
-  if(list.length) return list;
-  const g = await geocode(q);
-  return g ? [{name:q, sub:g.name, full:g.name, lat:g.lat, lon:g.lon}] : [];
+/* v817: pesquisa de ruas e locais pensada para Portugal.
+   - expande abreviaturas portuguesas (R. → Rua, Av. → Avenida, Lg., Pç., Tv., Estr., Sta., S., Dr., Eng., Qta., Urb., EN125 → N125…)
+   - códigos postais (1675-123) e coordenadas (38.75, -9.14) diretos
+   - junta Photon (rápido, tolera erros) perto do carro, Photon só em Portugal e Nominatim só em Portugal (com morada completa)
+   - ordena: Portugal primeiro, número de porta quando o pedes, ruas/locais antes de regiões, mais perto do carro primeiro
+   - mostra código postal, localidade, concelho e a distância */
+const PT_ABBR = [[/\bav(?:da|\.)?\s+/gi, "Avenida "], [/\br\.\s*/gi, "Rua "], [/\blg\.?\s+/gi, "Largo "], [/\bp[çc]a?\.\s*/gi, "Praça "], [/\btv\.?\s+/gi, "Travessa "],
+  [/\bestr\.\s*/gi, "Estrada "], [/\bcç\.?\s+/gi, "Calçada "], [/\bal\.\s*/gi, "Alameda "], [/\burb\.\s*/gi, "Urbanização "], [/\bqta\.?\s+/gi, "Quinta "], [/\bbº\s*|\bb\.º\s*/gi, "Bairro "],
+  [/\bsta\.?\s+/gi, "Santa "], [/\bsto\.?\s+/gi, "Santo "], [/\bs\.\s*/gi, "São "], [/\bdr\.?\s+/gi, "Doutor "], [/\beng\.?\s*º?\s+/gi, "Engenheiro "], [/\bprof\.?\s+/gi, "Professor "],
+  [/\bcel\.?\s+/gi, "Coronel "], [/\bgen\.?\s+/gi, "General "], [/\bd\.\s+/gi, "Dom "], [/\ben\s*-?\s*(\d{1,3})\b/gi, "N$1"], [/\bic\s*-?\s*(\d{1,2})\b/gi, "IC$1"], [/\ba\s*-?\s*(\d{1,2})\b(?=\s|$)/g, "A$1"],
+  [/\bn\.?\s*º\s*/gi, ""], [/\bnº\s*/gi, ""]];
+const ptNorm = q => { let t = " " + q.trim() + " "; PT_ABBR.forEach(([r, v]) => t = t.replace(r, v)); return t.replace(/\s{2,}/g, " ").trim(); };
+const PT_BOX = "-31.6,29.8,-6.1,42.2";   /* continente, Açores e Madeira */
+const nvGeoCache = new Map(); let nvNomT = 0;
+const kmTo = (p, a) => { const R = 6371, d1 = (a.lat - p.lat) * Math.PI / 180, d2 = (a.lon - p.lon) * Math.PI / 180, x = Math.sin(d1 / 2) ** 2 + Math.cos(p.lat * Math.PI / 180) * Math.cos(a.lat * Math.PI / 180) * Math.sin(d2 / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(x)); };
+const fmtKm = k => k < 1 ? Math.round(k * 1000 / 10) * 10 + " m" : (k < 10 ? k.toFixed(1).replace(".", ",") : Math.round(k)) + " km";
+async function nvFind(q, final){
+  const p = nv.pos || carPos(), near = p.z > 7, Q = ptNorm(q), key = Q.toLowerCase() + (final ? "#f" : "");
+  if(nvGeoCache.has(key)) return nvGeoCache.get(key);
+  /* coordenadas escritas à mão */
+  const mc = /^\s*(-?\d{1,2}[.,]\d+)\s*[,; ]\s*(-?\d{1,3}[.,]\d+)\s*$/.exec(q);
+  if(mc){ const lat = +mc[1].replace(",", "."), lon = +mc[2].replace(",", "."); return [{name:"📍 " + lat.toFixed(5) + ", " + lon.toFixed(5), sub:"Coordenadas", full:lat + "," + lon, lat, lon}]; }
+  const hasNum = /\b\d{1,4}[a-z]?\b/i.test(Q.replace(/\b\d{4}-\d{3}\b/, "")), cp = /\b(\d{4})-(\d{3})\b/.exec(Q);
+  const out = [];
+  const add = (o, src) => { if(!isFinite(o.lat) || !isFinite(o.lon)) return; o.src = src; o.km = near ? kmTo(p, o) : null; out.push(o); };
+  const fromPhoton = j => (j?.features || []).forEach(f => { const pr = f.properties || {}, street = [pr.street, pr.housenumber].filter(Boolean).join(" ");
+    const name = pr.name ? pr.name + (pr.housenumber && !pr.street ? " " + pr.housenumber : "") : street || pr.city || q;
+    const loc = [pr.postcode, pr.locality || pr.district || pr.city].filter(Boolean).join(" "), conc = pr.county && pr.county !== pr.city ? pr.county : "";
+    add({name, sub:[pr.name && street, loc, conc, pr.countrycode && pr.countrycode !== "PT" ? pr.country : ""].filter(Boolean).join(", "), lat:f.geometry.coordinates[1], lon:f.geometry.coordinates[0],
+      pt:pr.countrycode === "PT", kind:pr.type || pr.osm_value || "", num:!!pr.housenumber}, "photon"); });
+  const fromNom = j => (Array.isArray(j) ? j : []).forEach(r => { const a = r.address || {}, road = a.road || a.pedestrian || a.footway || "", street = [road, a.house_number].filter(Boolean).join(" ");
+    const place = a.amenity || a.shop || a.tourism || a.building || a.leisure || a.office || "", name = (r.name && r.name !== road ? r.name : "") || street || r.display_name.split(",")[0];
+    const loc = [a.postcode, a.village || a.suburb || a.town || a.city || a.hamlet].filter(Boolean).join(" "), conc = a.municipality || a.county || "";
+    add({name, sub:[name !== street && street, loc, conc !== a.city && conc !== a.town ? conc : ""].filter(Boolean).join(", "), lat:+r.lat, lon:+r.lon, pt:(a.country_code || "") === "pt",
+      kind:r.addresstype || r.type || "", num:!!a.house_number, imp:+r.importance || 0}, "nominatim"); void place; });
+  const bias = near ? `&lat=${p.lat}&lon=${p.lon}&location_bias_scale=0.4&zoom=12` : "&lat=39.4&lon=-8.2";
+  const jobs = [fetchJsonCors(`https://photon.komoot.io/api/?q=${encodeURIComponent(Q)}&limit=8${bias}`).then(fromPhoton),
+                fetchJsonCors(`https://photon.komoot.io/api/?q=${encodeURIComponent(Q)}&limit=6&bbox=${PT_BOX}${bias}`).then(fromPhoton)];
+  if(Q !== q.trim()) jobs.push(fetchJsonCors(`https://photon.komoot.io/api/?q=${encodeURIComponent(q.trim())}&limit=5&bbox=${PT_BOX}${bias}`).then(fromPhoton));   /* também como foi escrito (há ruas registadas com «Dr.», «Av.»…) */
+  /* Nominatim: só em Portugal, no máximo 1 pedido por segundo (regras do serviço) */
+  if(final || (Q.length >= 4 && Date.now() - nvNomT > 1100)){ nvNomT = Date.now();
+    const vb = near ? `&viewbox=${p.lon - .35},${p.lat + .25},${p.lon + .35},${p.lat - .25}` : "";
+    const u = cp ? `https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&countrycodes=pt&limit=6&accept-language=pt-PT&postalcode=${cp[0]}${Q.replace(cp[0], "").trim() ? "&street=" + encodeURIComponent(Q.replace(cp[0], "").replace(/[,]/g, " ").trim()) : ""}`
+                 : `https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&countrycodes=pt&limit=6&accept-language=pt-PT${vb}&q=${encodeURIComponent(Q)}`;
+    jobs.push(fetchJsonCors(u).then(j => { fromNom(j); if(cp && (!j || !j.length)) return fetchJsonCors(`https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&countrycodes=pt&limit=3&postalcode=${cp[0]}`).then(fromNom); })); }
+  await Promise.all(jobs.map(j => j.catch(() => {})));
+  /* pontuação e duplicados */
+  const words = Q.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").split(/[\s,]+/).filter(w => w.length > 2);
+  const score = o => { let sc = 0; const nm = (o.name + " " + o.sub).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+    if(o.pt) sc += 4; words.forEach(w => { if(nm.includes(w)) sc += 1.2; });
+    if(hasNum && o.num) sc += 3; if(/^(house|building|street|road|residential|amenity|shop|tourism|poi)$/.test(o.kind) || o.num) sc += 1; if(/^(state|country|region|county)$/.test(o.kind)) sc -= 2;
+    if(o.km != null) sc -= Math.log10(1 + o.km) * 1.4; if(o.src === "nominatim") sc += .3 + (o.imp || 0); return sc; };
+  out.forEach(o => o.sc = score(o)); out.sort((a, b) => b.sc - a.sc);
+  const list = [];
+  for(const o of out){ if(list.some(x => kmTo(x, o) < .15 && x.name.toLowerCase() === o.name.toLowerCase()) || list.some(x => kmTo(x, o) < .03)) continue;
+    o.sub = [o.sub, o.km != null ? fmtKm(o.km) : ""].filter(Boolean).join(" · "); o.full = [o.name, o.sub.replace(/ · [\d,]+ k?m$/, "")].filter(Boolean).join(", "); list.push(o); if(list.length >= 7) break; }
+  if(!list.length){ const g = await geocode(Q, true); if(g) list.push({name:q, sub:g.name, full:g.name, lat:g.lat, lon:g.lon}); }
+  if(list.length) nvGeoCache.set(key, list);
+  return list;
 }
 function nvRenderSugg(list){
   nv.sugg = list;
@@ -10768,7 +10816,7 @@ $("nvDest").oninput = ()=>{
   if(q.length < 3){ nvRenderSugg([]); return; }
   nvSugT = setTimeout(async ()=>{ const l = await nvFind(q); if($("nvDest").value.trim() === q) nvRenderSugg(l); }, 350);
 };
-$("nvForm").onsubmit = e => { e.preventDefault(); const q = $("nvDest").value.trim(); if(q) nvPlan(nv.sugg?.length ? nv.sugg[0] : q); };
+$("nvForm").onsubmit = async e => { e.preventDefault(); const q = $("nvDest").value.trim(); if(!q) return; if(nv.sugg?.length) return nvPlan(nv.sugg[0]); const l = await nvFind(q, true); nvRenderSugg(l); if(l.length) nvPlan(l[0]); else toast("Não encontrei “" + q + "”.", true); };
 /* GPS do browser, mais robusto: tenta alta precisão e, se falhar (posição indisponível ou tempo esgotado), repete com precisão normal.
    O browser do Tesla nem sempre devolve a posição em alta precisão. Os erros ficam em GEO.err para os avisos. */
 const GEO = {err:"", last:0, n:0, map:{}};
