@@ -1275,7 +1275,7 @@ body.layout-atv .rail{display:none}
             <div class="cinename" id="chName">Escolhe um canal</div>
             <div class="cineepg" id="chEpg"></div>
             <button class="btn" id="chPrev" data-testid="tv-prev" aria-label="Canal anterior">◀ Anterior</button>
-            <button class="btn" id="chGuide" data-testid="tv-guide" aria-label="Guia de programação">📅 Guia</button><button class="btn" id="chMute" aria-label="Silenciar ou repor o som">🔊 Som</button><button class="btn" id="chTracks" data-testid="tv-tracks" aria-label="Áudio">🎧 Áudio</button><button class="btn" id="chSubs" data-testid="tv-subs" aria-label="Legendas">💬 Legendas</button><button class="btn mirBtn" id="btnMirror" aria-pressed="false" data-testid="tv-mirror-toggle" title="Mostra a imagem num canvas para contornar a limitação de vídeo em andamento.">🖼 Andamento</button>
+            <button class="btn" id="chGuide" data-testid="tv-guide" aria-label="Guia de programação">📅 Guia</button><button class="btn av" id="chVolDn" aria-label="Baixar o volume">🔉 −</button><span class="avval small" id="chVolV">100%</span><button class="btn av" id="chVolUp" aria-label="Subir o volume">🔊 +</button><button class="btn" id="chMute" aria-label="Silenciar ou repor o som">🔊 Som</button><button class="btn" id="chTracks" data-testid="tv-tracks" aria-label="Áudio">🎧 Áudio</button><button class="btn" id="chSubs" data-testid="tv-subs" aria-label="Legendas">💬 Legendas</button><button class="btn mirBtn" id="btnMirror" aria-pressed="false" data-testid="tv-mirror-toggle" title="Mostra a imagem num canvas para contornar a limitação de vídeo em andamento.">🖼 Andamento</button>
             <button class="btn" id="chAspect" data-testid="tv-aspect" aria-label="Formato da imagem">▭ Ajustar</button><button class="btn" id="chNext" data-testid="tv-next" aria-label="Canal seguinte">Seguinte ▶</button>
           </div>
           <div class="cinebar" id="cinebar2">
@@ -3691,7 +3691,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v820";
+const APP_VERSION = "v821";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -28885,6 +28885,25 @@ body.dgFull #z100Box .zt{font-size:28px;min-width:96px}
       if(r.v < Z.vmax - 12 && fresh) return finish(0, false, `Abrandou (máx. ${Math.round(Z.vmax)} km/h) — cancelado.`);
       if(t - (Z.lastP || 0) > 90){ Z.lastP = t; paint(fmt(Math.max(0, el)), `<b>${Math.round(r.v)}</b> km/h`, "run"); } }
     Z.last = r; };
+})();
+</script>
+<style>body.pfull #v-tv.cinema .cinebar #chVolV{color:#fff;font-weight:700;min-width:48px;text-align:center}</style>
+<script>/* v821: volume − / + na barra do ecrã total (canais e filmes), também no PC; as teclas + e − fazem o mesmo em ecrã total */
+(function(){
+  const vidA = () => document.getElementById("vid" + (typeof audioSlot === "number" ? audioSlot : 0));
+  const cur = () => { const G = window.__vg, v = vidA(); return G && G.v != null ? G.v : (v ? v.volume : 1); };
+  const paint = () => { const e = document.getElementById("chVolV"); if(e) e.textContent = Math.round(cur() * 100) + "%"; };
+  const vol = d => { try{ const G = window.__vg, v = vidA(); let x = Math.max(0, Math.min(1, Math.round((cur() + d) * 20) / 20)); if(G) G.v = x;
+      if(v){ if(window.__muteAll && x > 0 && window.__setMute) window.__setMute(false); v.muted = x === 0 ? v.muted : false; v.volume = x; }
+      try{ LS.set("tvVol", x); }catch(e){} paint(); try{ toast("Som " + Math.round(x * 100) + "%"); }catch(e){} }catch(e){} };
+  window.__tvVolStep = vol;
+  const bind = (id, d) => { const b = document.getElementById(id); if(!b) return; b.addEventListener("click", e => { e.stopPropagation(); vol(d); }); };
+  bind("chVolDn", -0.05); bind("chVolUp", 0.05);
+  ["vid0", "vid1"].forEach(id => { const v = document.getElementById(id); if(v) v.addEventListener("volumechange", paint); });
+  paint(); setInterval(paint, 2000);
+  document.addEventListener("keydown", e => { if(!document.body.classList.contains("pfull") && !(document.fullscreenElement || document.webkitFullscreenElement)) return;
+    if(/^(INPUT|TEXTAREA|SELECT)$/.test((e.target || {}).tagName || "") || e.ctrlKey || e.metaKey || e.altKey) return;
+    if(e.key === "+" || e.key === "=") { e.preventDefault(); vol(0.05); } else if(e.key === "-") { e.preventDefault(); vol(-0.05); } });   /* ↑/↓ continuam a mudar de canal */
 })();
 </script>
 </body>
