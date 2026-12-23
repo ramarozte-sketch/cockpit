@@ -48,11 +48,11 @@
     version:8, name:"cockpit-fsd",
     sources:{
       omt:{type:"vector", url:"https://tiles.openfreemap.org/planet"},
-      route:{type:"geojson", data:{type:"FeatureCollection", features:[]}},
-      isl:{type:"geojson", data:{type:"FeatureCollection", features:[]}},
-      lanes:{type:"geojson", data:{type:"FeatureCollection", features:[]}},
-      swk:{type:"geojson", data:{type:"FeatureCollection", features:[]}},
-      marks:{type:"geojson", data:{type:"FeatureCollection", features:[]}}
+      route:{type:"geojson", maxzoom:16, tolerance:.1, data:{type:"FeatureCollection", features:[]}},
+      isl:{type:"geojson", maxzoom:16, tolerance:.1, data:{type:"FeatureCollection", features:[]}},
+      lanes:{type:"geojson", maxzoom:16, tolerance:.1, data:{type:"FeatureCollection", features:[]}},
+      swk:{type:"geojson", maxzoom:16, tolerance:.1, data:{type:"FeatureCollection", features:[]}},
+      marks:{type:"geojson", maxzoom:16, tolerance:.1, data:{type:"FeatureCollection", features:[]}}
     },
     sky:skyFor(th),
     light:{anchor:"map", position:[1.4, 210, 40], intensity:th === "night" ? .35 : .5, color:th === "night" ? "#bcd2ff" : "#ffffff"},
@@ -209,13 +209,15 @@
   const putImgs = (t, upd) => { const I = IMG(t); Object.entries(I).forEach(([k, v]) => { try{ if(map.hasImage(k)) map.updateImage(k, v); else map.addImage(k, v, {pixelRatio:PR(k)}); }catch(e){} }); };
 
   /* ---------- mapa ---------- */
+  const BL = {max:0, n:0, q:0, s:0, js:0, jn:0};   /* v830: pior bloqueio e número de bloqueios (> 250 ms) entre registos — a média escondia-os */
   let map = null, th = themeName(), ready = false, t0 = performance.now();
   try{
     map = new ML.Map({container:el, style:styleFor(th), center:[-9.14, 38.72], zoom:cfg.fsdGlZoom || 20.7, pitch:64, maxPitch:72, maxZoom:22, bearing:0,
-      attributionControl:{compact:true}, fadeDuration:0, pixelRatio:1, canvasContextAttributes:{antialias:true},   /* v791: arestas suaves (carro e edifícios) */   /* v776: 1 píxel por píxel do ecrã — no portátil de teste o mapa desenhava 2,25 vezes mais píxeis e ficava a 10 imagens por segundo */
+      attributionControl:{compact:true}, fadeDuration:0, pixelRatio:1, canvasContextAttributes:{antialias:!window.__TESLA && !cfg.fsdLite},   /* v831: no Tesla sem suavização de arestas por hardware (4 amostras por píxel) */   /* v791: arestas suaves (carro e edifícios) */   /* v776: 1 píxel por píxel do ecrã — no portátil de teste o mapa desenhava 2,25 vezes mais píxeis e ficava a 10 imagens por segundo */
       dragRotate:false, keyboard:false, touchPitch:false, maxTileCacheSize:200, refreshExpiredTiles:false});
   }catch(e){ fail(e && e.message || e); return; }
   window.__fsdMap = map;
+  try{ const r0 = map._render.bind(map); map._render = function(){ const a = performance.now(), x = r0.apply(null, arguments); BL.js += performance.now() - a; BL.jn++; return x; }; }catch(e){}   /* v831: tempo de processador por imagem, para o log */
   let errs = 0;
   map.on("styleimagemissing", e => { try{ if(!map.hasImage(e.id)){ const I = IMG(th); if(I[e.id]) map.addImage(e.id, I[e.id], {pixelRatio:PR(e.id)}); } }catch(x){} });
   map.on("error", e => { errs++; if(errs <= 3) log("vista 3D (mapa vetorial): erro", {erro:String(e && e.error && e.error.message || e).slice(0, 160)}); });
@@ -242,9 +244,14 @@
   const demEnsure = (lat, lon, m) => { const [x0, y0] = tXY(lat + m / 110540, lon - m / 87000), [x1, y1] = tXY(lat - m / 110540, lon + m / 87000), ps = [];
     for(let x = Math.floor(x0); x <= Math.floor(x1); x++) for(let y = Math.floor(y0); y <= Math.floor(y1); y++) ps.push(demLoad(x, y)); return Promise.all(ps); };
   window.__fsdElev = elevAt;
+  /* v831: relevo leve. O MapLibre desenhava o terreno com 33 mil triângulos por mosaico (um ponto a cada 80 cm, com alturas que só mudam de
+     8 em 8 m), duas vezes por imagem; a segunda só servia para saber se os marcadores ficavam atrás de um monte, e para isso
+     parava a placa gráfica uma vez por marcador (readPixels). Agora: malha de 24 × 24 e sem essa segunda passagem. */
+  const leveTerr = () => { try{ const tr = map.terrain, pt = map.painter; if(tr && tr.meshSize === 128){ tr.meshSize = 24; tr._meshCache = {}; }
+      if(pt && !pt._leve && pt.maybeDrawDepth){ pt._leve = 1; const o = pt.maybeDrawDepth.bind(pt); pt.maybeDrawDepth = ex => ex ? o(ex) : undefined; } }catch(e){} };
   const reliefApply = () => { if(!map || !ready) return; try{
       if(RLF()){ if(!map.getSource("dem")) map.addSource("dem", {type:"raster-dem", tiles:[DEM_URL], encoding:"terrarium", tileSize:256, maxzoom:14, attribution:"Relevo: Terrarium (Mapzen/AWS Open Data)"});
-        map.setTerrain({source:"dem", exaggeration:1}); }
+        map.setTerrain({source:"dem", exaggeration:1}); leveTerr(); }
       else { map.setTerrain(null); clearBridges(); setRoute(true); }
       propKey = ""; arrKey = ""; }catch(e){ log("vista 3D: relevo falhou", {erro:String(e && e.message || e).slice(0, 100)}); } };
   /* põe um grupo de objetos 3D à altura do terreno (e constrói as pontes) */
@@ -572,26 +579,29 @@
     const wb = [0, 1, 2, 3].map(() => new T.Box3());
     meshes.forEach(m => { if(!Array.isArray(m.material) && m.material.name === "tire_rubber"){ const b = box(m); wb[corner(b.getCenter(new T.Vector3()))].union(b); } });
     const okW = wb.every(b => !b.isEmpty()), wc = wb.map(b => b.getCenter(new T.Vector3()));
-    const bucket = new Map(), keep = [];
+    const bucket = new Map(), keep = []; let tri0 = 0, tri1 = 0;
     meshes.forEach(m => { if(Array.isArray(m.material) || !m.geometry.attributes.position || !m.geometry.attributes.normal){ keep.push(m); return; }
       let k = "b"; if(okW && !/paint|glass/.test(m.material.name)){ const b = box(m), c = corner(b.getCenter(new T.Vector3())), e = wb[c].clone().expandByScalar(.03); if(e.containsBox(b)) k = "w" + c; }
       const key = k + "|" + m.material.name; if(!bucket.has(key)) bucket.set(key, []); bucket.get(key).push(m); });
     const out = new T.Group(), wheels = [0, 1, 2, 3].map(i => { const g = new T.Group(); g.position.copy(wc[i]); g.userData.wheel = 1; return g; });
     const nm = new T.Matrix3(), v = new T.Vector3();
     bucket.forEach((list, key) => { let nv = 0, ni = 0; list.forEach(m => { const g = m.geometry; nv += g.attributes.position.count; ni += g.index ? g.index.count : g.attributes.position.count; });
-      const P = new Float32Array(nv * 3), N = new Float32Array(nv * 3), I = nv > 65535 ? new Uint32Array(ni) : new Uint16Array(ni); let ov = 0, oi = 0;
+      const P = new Float32Array(nv * 3), N = new Float32Array(nv * 3); let I = nv > 65535 ? new Uint32Array(ni) : new Uint16Array(ni), ov = 0, oi = 0;
       const wi = key[0] === "w" ? +key[1] : -1, off = wi >= 0 ? wc[wi] : null;
       list.forEach(m => { const g = m.geometry, pa = g.attributes.position, na = g.attributes.normal; nm.getNormalMatrix(m.matrixWorld);
         for(let i = 0; i < pa.count; i++){ v.fromBufferAttribute(pa, i).applyMatrix4(m.matrixWorld); if(off) v.sub(off); P[(ov + i) * 3] = v.x; P[(ov + i) * 3 + 1] = v.y; P[(ov + i) * 3 + 2] = v.z;
           v.fromBufferAttribute(na, i).applyMatrix3(nm).normalize(); N[(ov + i) * 3] = v.x; N[(ov + i) * 3 + 1] = v.y; N[(ov + i) * 3 + 2] = v.z; }
         if(g.index) for(let i = 0; i < g.index.count; i++) I[oi + i] = g.index.getX(i) + ov; else for(let i = 0; i < pa.count; i++) I[oi + i] = i + ov;
         oi += g.index ? g.index.count : pa.count; ov += pa.count; });
+      /* v831: o carro tinha 280 mil triângulos para ~150 píxeis de ecrã. Junta vértices a menos de 1,8 cm com a mesma orientação; os triângulos que ficam sem área saem */
+      const GR = 1 / .018, mp = new Map(), rm = new Uint32Array(nv); for(let i = 0; i < nv; i++){ const k = (Math.round(P[i * 3] * GR) + 2048) + "," + Math.round(P[i * 3 + 1] * GR) + "," + Math.round(P[i * 3 + 2] * GR) + "," + Math.round(N[i * 3] * 1.4) + Math.round(N[i * 3 + 1] * 1.4) + Math.round(N[i * 3 + 2] * 1.4), q = mp.get(k); if(q == null){ mp.set(k, i); rm[i] = i; } else rm[i] = q; }
+      let kk = 0; for(let i = 0; i < ni; i += 3){ const a = rm[I[i]], b = rm[I[i + 1]], c = rm[I[i + 2]]; if(a === b || b === c || a === c) continue; I[kk++] = a; I[kk++] = b; I[kk++] = c; } tri0 += ni / 3; tri1 += kk / 3; I = I.slice(0, kk);
       const G = new T.BufferGeometry(); G.setAttribute("position", new T.BufferAttribute(P, 3)); G.setAttribute("normal", new T.BufferAttribute(N, 3)); G.setIndex(new T.BufferAttribute(I, 1));
       G.computeBoundingSphere(); const M = new T.Mesh(G, list[0].material); (wi >= 0 ? wheels[wi] : out).add(M); });
     keep.forEach(m => { const c = m.clone(); c.applyMatrix4(m.matrixWorld); out.add(c); });
     if(okW) wheels.forEach(w => out.add(w));
     out.userData.bb = {x0:BB.min.x, x1:BB.max.x, y0:BB.min.y, y1:BB.max.y, z0:BB.min.z, z1:BB.max.z};
-    log("vista 3D: carro otimizado", {pecas:meshes.length, desenhos:bucket.size + keep.length, rodas:okW ? 4 : 0}); return out; };
+    log("vista 3D: carro otimizado", {pecas:meshes.length, desenhos:bucket.size + keep.length, rodas:okW ? 4 : 0, triangulos:Math.round(tri0), para:Math.round(tri1)}); return out; };
   const loadGLB = () => { if(car.st || (cfg.carShape || "tesla") !== "tesla") return; car.st = 1;
     const add = (src, cb) => { if(src === "gltfloader.js" && window.GLTFLoader) return cb(); if(src === "meshopt_decoder.js" && window.MeshoptDecoder) return cb(); const sc = document.createElement("script"); sc.src = src + "?v=r149"; sc.onload = cb; sc.onerror = () => { car.st = 3; carKey = ""; }; document.head.appendChild(sc); };
     add("meshopt_decoder.js", () => add("gltfloader.js", () => { try{ const ld = new window.GLTFLoader(); ld.setMeshoptDecoder(window.MeshoptDecoder);
@@ -787,7 +797,7 @@
     for(let a = -1; a <= 1; a++) for(let b = -1; b <= 1; b++){ const L = H3.grid.get((a0 + a) + "," + (b0 + b)); if(L) for(const i of L) if(inRing(lo, la, H3.polys[i])) return true; } return false; };
   /* ---------- v802: mais realismo — sol e sombras, árvores por espécie, guardas nas vias rápidas, sinais de limite e placas de rua,
      carros estacionados, rodas da frente a virar, água a mexer, estrada molhada com chuva; desliga o mais pesado se a fluidez cair ---------- */
-  const Q2 = {shadows:true, parked:true, lowT:0, warned:false};
+  const Q2 = {shadows:true, parked:true, lowT:0, warned:false, res:1};
   /* posição do sol (algoritmo simplificado do NOAA/SunCalc): azimute a partir do norte (sentido dos ponteiros) e altura, em graus */
   const sunPos = (d, la, lo) => { const rad = Math.PI / 180, J = d / 86400000 + 2440587.5 - 2451545, M = rad * (357.5291 + .98560028 * J), C = rad * (1.9148 * Math.sin(M) + .02 * Math.sin(2 * M) + .0003 * Math.sin(3 * M)),
       L = M + C + rad * 102.9372 + Math.PI, dec = Math.asin(Math.sin(L) * Math.sin(rad * 23.4397)), ra = Math.atan2(Math.sin(L) * Math.cos(rad * 23.4397), Math.cos(L)),
@@ -894,7 +904,8 @@
     }catch(e){} const s = map.getSource("marks"); if(s) s.setData({type:"FeatureCollection", features:F}); return F.length; };
   /* água a mexer e estrada molhada */
   let wetOn = null;
-  const waterTick = () => { try{ if(!ready || !map.hasImage("agua")) return; WTR.ph = (WTR.ph + 1) % 16; map.updateImage("agua", waterImg(th, WTR.ph)); }catch(e){} };
+  const waterTick = () => { try{ if(!ready || !map.hasImage("agua") || RLF() || ema > 30 || window.__fsdPhoto) return;   /* v831: a água só mexe se houver água à vista e folga */
+      const n = Date.now(); if(n - (WTR.t || 0) > 4000){ WTR.t = n; WTR.on = map.queryRenderedFeatures({layers:["water"]}).length > 0; } if(!WTR.on) return; WTR.ph = (WTR.ph + 1) % 16; map.updateImage("agua", waterImg(th, WTR.ph)); }catch(e){} };
   const WTR = {ph:0};
   const waterImg = (t, ph) => { const n = t === "night", c = document.createElement("canvas"); c.width = c.height = 128; const g = c.getContext("2d"); g.fillStyle = n ? "#081622" : "#9ec3dc"; g.fillRect(0, 0, 128, 128);
     for(let y = 0; y < 128; y += 8){ g.strokeStyle = n ? "rgba(120,160,200,.12)" : "rgba(255,255,255,.35)"; g.lineWidth = 1.2; g.beginPath(); for(let x = 0; x <= 128; x += 4){ const yy = y + Math.sin((x / 128) * Math.PI * 4 + ph / 16 * Math.PI * 2 + y) * 1.6; x ? g.lineTo(x, yy) : g.moveTo(x, yy); } g.stroke(); }
@@ -1160,7 +1171,7 @@
       d.innerHTML = '<div class="sc"><div class="card"><span class="ic">' + (SVG[kind] ? '<svg viewBox="0 0 24 24" aria-hidden="true">' + SVG[kind] + "</svg>" : "<em>" + x.ico + "</em>") + "</span>" +
         (x.lim ? '<span class="lim"><b>' + x.lim + "</b></span>" : "") + '<span class="dst"></span></div><div class="stem"></div><div class="dot"></div></div>';
       if(x.t) d.title = x.t;
-      const mk = new ML.Marker({element:d, anchor:"bottom", pitchAlignment:"viewport", rotationAlignment:"viewport"}).setLngLat([x.lon, x.lat]).addTo(map); mk._x = x; marks.set(x.k, mk); });
+      const mk = new ML.Marker({element:d, anchor:"bottom", pitchAlignment:"viewport", rotationAlignment:"viewport"}); mk._updateOpacity = () => {};   /* v831: sem ler a placa gráfica por marcador */ mk.setLngLat([x.lon, x.lat]).addTo(map); mk._x = x; marks.set(x.k, mk); });
     mkTick(true); };
   /* distância, tamanho e opacidade (a cada 0,4 s) */
   let mkT = 0;
@@ -1201,15 +1212,19 @@
 
   /* ---------- ciclo: segue o carro ---------- */
   let last = 0, ema = 33, lastLog = 0, wasOn = false;
-  const BL = {max:0, n:0};   /* v830: pior bloqueio e número de bloqueios (> 250 ms) entre registos — a média escondia-os */
   const frame = t => { if(window.__fsdGLFail){ try{ map && map.remove(); }catch(e){} map = null; return; } requestAnimationFrame(frame);
-    const on = active(); if(on !== wasOn){ wasOn = on; el.style.display = on ? "block" : "none"; if(on && map) map.resize(); }
+    const on = active(); if(on !== wasOn){ wasOn = on; el.style.display = on ? "block" : "none"; if(on && map) map.resize(); if(!on) setTimeout(() => { try{ if(nvMap && nv.follow && nv.pos) nvMap.setView([nv.pos.lat, nv.pos.lon], nvMap.getZoom(), {animate:false}); }catch(e){} }, 60); }
     document.body.classList.toggle("fsd3d", on); window.__fsd3dOK = on; if(!on || !map) return;
-    if(t - last < (ema > 45 ? 30 : 15)) return; const dt0 = last ? t - last : 33, dt = Math.min(200, dt0); if(dt0 < 60000 && document.visibilityState === "visible"){ if(dt0 > BL.max) BL.max = dt0; if(dt0 > 250) BL.n++; } last = t; ema = ema * .95 + dt * .05;
-    /* v802: se ficar lento (mais de 30 ms por imagem durante 8 s), desliga primeiro as sombras e depois os carros estacionados */
-    if(ema > 30 && document.visibilityState === "visible" && !cfg.fsdQualFix && !window.__fsdPhoto){ if(!Q2.lowT) Q2.lowT = t; else if(t - Q2.lowT > 8000){ Q2.lowT = t; if(RLF() && !Q2.noRelief && ema > 40){ Q2.noRelief = true; cfg.fsdRelief = false; reliefApply(); log("vista 3D: qualidade reduzida", {sem:"relevo", ms:Math.round(ema)}); try{ toast("Vista 3D: relevo desligado para ficar mais fluido (⛰ volta a ligar)"); }catch(e){} }   /* v830: o relevo é o mais pesado, sai primeiro */
-      else if(Q2.shadows && !RLF()){ Q2.shadows = false; log("vista 3D: qualidade reduzida", {sem:"sombras", ms:Math.round(ema)}); } else if(Q2.parked){ Q2.parked = false; propKey = ""; log("vista 3D: qualidade reduzida", {sem:"carros estacionados", ms:Math.round(ema)}); } } } else Q2.lowT = 0;
-    if(t - lastLog > 120000 && !window.__fsdPhoto){ lastLog = t; if(ready) log("vista 3D: fluidez", {ms:Math.round(ema), pior_ms:Math.round(BL.max), bloqueios:BL.n, relevo:RLF(), filas:(window.__TR && window.__TR.jams || []).length, motor:"maplibre"}); BL.max = 0; BL.n = 0; }
+    if(t - last < (ema > 45 ? 30 : 15)) return; const dt0 = last ? t - last : 33, dt = Math.min(200, dt0); if(dt0 < 60000 && document.visibilityState === "visible"){ if(frame.mv){ if(dt0 > BL.max) BL.max = dt0; if(dt0 > 250) BL.n++; BL.q++; BL.s += dt; } } last = t; if(frame.mv) ema = ema * .95 + dt * .05;   /* v831: só conta quando o mapa está mesmo a desenhar — parado dava 19 ms e escondia a lentidão */
+    /* v831: se ficar lento em andamento (mais de 38 ms por imagem durante 4 s), baixa um degrau de cada vez: resolução, sombras, relevo, carros estacionados, resolução */
+    if(ema > 38 && frame.mv && document.visibilityState === "visible" && !cfg.fsdQualFix && !window.__fsdPhoto){ if(!Q2.lowT) Q2.lowT = t; else if(t - Q2.lowT > 4000){ Q2.lowT = t; const m0 = Math.round(ema);
+      const ql = o => log("vista 3D: qualidade reduzida", Object.assign(o, {ms:m0})), res = r => { Q2.res = r; map.setPixelRatio(r); ql({sem:"resolução", para:r}); };
+      if(Q2.res === 1) res(.85);
+      else if(Q2.shadows && !RLF()){ Q2.shadows = false; ql({sem:"sombras"}); }
+      else if(RLF()){ cfg.fsdRelief = false; reliefApply(); ql({sem:"relevo"}); try{ toast("Vista 3D: relevo desligado para ficar mais fluido (⛰ volta a ligar)"); }catch(e){} }
+      else if(Q2.parked){ Q2.parked = false; propKey = ""; ql({sem:"carros estacionados"}); }
+      else if(Q2.res > .7) res(.7); } } else if(ema <= 38) Q2.lowT = 0;
+    if(t - lastLog > (BL.first ? 60000 : 25000) && BL.q > 60 && !window.__fsdPhoto){ BL.first = 1; lastLog = t; if(!frame.gpu){ try{ frame.gpu = String(window.__carTier().gpu || "?").slice(0, 90); }catch(e){ frame.gpu = "?"; } } const cv = map.getCanvas(); if(ready) log("vista 3D: fluidez", {ms:Math.round(BL.s / BL.q), js_ms:+(BL.js / Math.max(1, BL.jn)).toFixed(1), imagens:BL.q, tela:cv.width + "x" + cv.height, sombras:Q2.shadows, placa:frame.gpu, marcadores:marks.size, pior_ms:Math.round(BL.max), bloqueios:BL.n, relevo:RLF(), filas:(window.__TR && window.__TR.jams || []).length, motor:"maplibre"}); BL.max = BL.n = BL.q = BL.s = BL.js = BL.jn = 0; }
     const H = document.body.classList.contains("nvFull") ? box.clientHeight : box.clientHeight - 66;
     if(Math.abs(el.clientHeight - H) > 2){ el.style.height = H + "px"; map.resize(); }
     if(t - (frame.rt || 0) > 900){ frame.rt = t; setRoute(); try{ if(props.arr) props.arr.children.forEach(m => { m.visible = m.userData.s > (nv.s || 0) - 3; }); }catch(e){} }
@@ -1228,7 +1243,7 @@
     /* v789: visão 360° — o deslize com um dedo roda a câmara à volta do carro (e para cima/baixo); volta sozinha 6 s depois */
     if(!orb.down && performance.now() - orb.t > 6000 && (Math.abs(orb.yaw) > .3 || Math.abs(orb.pitch) > .3)){ orb.yaw *= .9; orb.pitch *= .9; if(Math.abs(orb.yaw) < .3) orb.yaw = 0; if(Math.abs(orb.pitch) < .3) orb.pitch = 0; }
     const VW = VIEWS[cfg.fsdView | 0] || VIEWS[0], z = (cfg.fsdGlZoom || 20.7) + VW.z, key = ll.lat.toFixed(7) + ll.lng.toFixed(7) + carHd.toFixed(1) + z + H + orb.yaw.toFixed(1) + orb.pitch.toFixed(1) + (cfg.fsdView | 0);
-    if(key === frame.k) return; frame.k = key;
+    if(key === frame.k){ frame.mv = 0; return; } frame.k = key; frame.mv = 1;
     map.jumpTo({center:[ll.lng, ll.lat], bearing:(carHd + orb.yaw + 360) % 360, zoom:z, pitch:Math.max(0, Math.min(72, 55 + VW.p + orb.pitch)), padding:{top:Math.round(H * VW.top), bottom:0, left:0, right:0}}); if(t - (frame.sk || 0) > 250){ frame.sk = t; skyTick(); } try{ mkTick(); }catch(e){}
   };
   setInterval(() => { try{ if(map && active()){ setTheme(); setRoute(); setAlerts(); buildProps(); buildArrows(); wxPoll(); skyTick(); sunTick(); wetTick(); if(window.__fsdData && window.__fsdData.t !== bKey) checkSoon(); } }catch(e){} }, 2000);

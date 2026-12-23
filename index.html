@@ -3691,7 +3691,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v830";
+const APP_VERSION = "v831";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -21456,7 +21456,7 @@ select option,select optgroup{background:#fff;color:#111}
     let last = performance.now();
     const loop = now => {
       requestAnimationFrame(loop);
-      if(!A.on || document.hidden) return;
+      if(!A.on || document.hidden || document.body.classList.contains("nvFull")) return;   /* v831: escondido em ecrã total — não desenha */
       const dt = Math.min(0.1, (now - last) / 1000); last = now;
       const [l, r] = bounds();
       /* v729: no modo canto fica parado no canto direito de baixo (não tapa a página) */
@@ -27771,7 +27771,7 @@ body:not(.nvFull) .navmapbox{min-height:386px}
     else p = A.to;
     A.cur = p;
     try{ nvCarMk.setLatLng([p.lat, p.lon]);
-      if(nv.follow && now - A.lastPan > 33){ A.lastPan = now; nvMap.setView([p.lat, p.lon], Math.max(nvMap.getZoom(), 16), {animate:false}); } }catch(e){}
+      if(nv.follow && now - A.lastPan > (window.__fsd3dOK ? 4000 : 33)){   /* v831: com a vista 3D por cima, o mapa 2D escondido não anda atrás do carro 30 vezes por segundo */ A.lastPan = now; nvMap.setView([p.lat, p.lon], Math.max(nvMap.getZoom(), 16), {animate:false}); } }catch(e){}
     if(k <= 1 || (A.s != null && A.v > 1.5 && now - A.t0 - A.dur < 1600)) A.raf = requestAnimationFrame(frame);
   };
   /* depois de recalcular, a linha nova aparece logo com o carro em cima */
@@ -28057,7 +28057,9 @@ body.fsdOn .navmapbox .leaflet-control-zoom{display:none}
 #fsd3d{position:absolute;left:0;top:0;z-index:451;display:none;touch-action:none}
 #fsdGl{position:absolute;left:0;top:0;right:0;z-index:451;display:none;touch-action:none;height:100%}
 /* v776: com a vista 3D por cima, o mapa 2D por baixo deixa de desenhar mosaicos e marcadores */
-body.fsd3d #navMap .leaflet-pane{visibility:hidden}
+body.fsd3d #navMap .leaflet-pane{display:none}   /* v831: display (antes visibility): o browser não calcula nada do mapa 2D */
+/* v831: sem desfoque por trás dos painéis — obrigava a placa gráfica a copiar e desfocar o mapa em cada imagem */
+body.fsd3d .navmapbox *,body.fsd3d #nvFullInfo,body.fsd3d .nvbanner,body.fsd3d .nvmapbtns,body.fsd3d #nfAlerts *,body.fsd3d #trBanner,body.fsd3d #rdBanner{backdrop-filter:none !important;-webkit-backdrop-filter:none !important}
 #fsdGl .maplibregl-ctrl-attrib{font-size:10px;opacity:.6}
 .fsdMk{display:flex;flex-direction:column;align-items:center;pointer-events:none}
 .fsdMk b{font-size:30px;line-height:1;filter:drop-shadow(0 3px 6px #000a)}
