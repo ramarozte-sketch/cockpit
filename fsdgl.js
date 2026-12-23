@@ -952,7 +952,7 @@
         if(!/roundabout|rotary|arrive|depart/.test(ty) && !/straight/.test(m)){ if(/left|↰|←|↖/.test(m)) side = -1; else if(/right|↱|→|↗/.test(m)) side = 1; } } } }catch(e){}
     const on = false;   /* v800: piscas desligados (o Rui não os quer) */ side = 0;
     if(car.sig){ car.sig.L.forEach(sp => { sp.visible = on && side < 0; }); car.sig.R.forEach(sp => { sp.visible = on && side > 0; }); }
-    if((side || anim.v > .5) && !anim.rp){ anim.rp = setTimeout(() => { anim.rp = 0; try{ map.triggerRepaint(); }catch(e){} }, side ? 90 : 60); } };
+    if((side || anim.v > .5) && !anim.rp && !window.__fsdPhoto){ anim.rp = setTimeout(() => { anim.rp = 0; try{ map.triggerRepaint(); }catch(e){} }, side ? 90 : 60); } };
   const addCar = () => { if(!T || map.getLayer("car")) return;
     map.addLayer({id:"car", type:"custom", renderingMode:"3d",
       onAdd(m, gl){ car.cam = new T.Camera(); car.scene = new T.Scene();
@@ -1079,8 +1079,8 @@
     document.body.classList.toggle("fsd3d", on); window.__fsd3dOK = on; if(!on || !map) return;
     if(t - last < (ema > 45 ? 30 : 15)) return; const dt = last ? Math.min(200, t - last) : 33; last = t; ema = ema * .95 + dt * .05;
     /* v802: se ficar lento (mais de 30 ms por imagem durante 8 s), desliga primeiro as sombras e depois os carros estacionados */
-    if(ema > 30 && document.visibilityState === "visible" && !cfg.fsdQualFix){ if(!Q2.lowT) Q2.lowT = t; else if(t - Q2.lowT > 8000){ Q2.lowT = t; if(Q2.shadows){ Q2.shadows = false; log("vista 3D: qualidade reduzida", {sem:"sombras", ms:Math.round(ema)}); } else if(Q2.parked){ Q2.parked = false; propKey = ""; log("vista 3D: qualidade reduzida", {sem:"carros estacionados", ms:Math.round(ema)}); } } } else Q2.lowT = 0;
-    if(t - lastLog > 120000){ lastLog = t; if(ready) log("vista 3D: fluidez", {ms:Math.round(ema), motor:"maplibre"}); }
+    if(ema > 30 && document.visibilityState === "visible" && !cfg.fsdQualFix && !window.__fsdPhoto){ if(!Q2.lowT) Q2.lowT = t; else if(t - Q2.lowT > 8000){ Q2.lowT = t; if(Q2.shadows){ Q2.shadows = false; log("vista 3D: qualidade reduzida", {sem:"sombras", ms:Math.round(ema)}); } else if(Q2.parked){ Q2.parked = false; propKey = ""; log("vista 3D: qualidade reduzida", {sem:"carros estacionados", ms:Math.round(ema)}); } } } else Q2.lowT = 0;
+    if(t - lastLog > 120000 && !window.__fsdPhoto){ lastLog = t; if(ready) log("vista 3D: fluidez", {ms:Math.round(ema), motor:"maplibre"}); }
     const H = document.body.classList.contains("nvFull") ? box.clientHeight : box.clientHeight - 66;
     if(Math.abs(el.clientHeight - H) > 2){ el.style.height = H + "px"; map.resize(); }
     if(t - (frame.rt || 0) > 900){ frame.rt = t; setRoute(); try{ if(props.arr) props.arr.children.forEach(m => { m.visible = m.userData.s > (nv.s || 0) - 3; }); }catch(e){} }
