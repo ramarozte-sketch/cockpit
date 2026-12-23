@@ -15,26 +15,52 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - name: Preparar cópia (JavaScript em ficheiros separados)
         run: python3 .github/split.py ${{ github.sha }}
-      - name: Enviar por FTP (só os ficheiros alterados)
-        uses: SamKirkland/FTP-Deploy-Action@v4.3.5
-        with:
-          server: ${{ secrets.FTP_SERVER }}
-          username: ${{ secrets.FTP_USERNAME }}
-          password: ${{ secrets.FTP_PASSWORD }}
-          server-dir: ${{ secrets.FTP_DIR || '/htdocs/' }}
-          local-dir: ./dist/
-          protocol: ftp
-          port: 21
-          timeout: 120000
-          exclude: |
-            **/.git*
-            **/.git*/**
-            .github/**
-            emu/ps2/Play.wasm
-            emu/ps2/Play.js
-            emu/data/cores/ppsspp*
+      # v822: o envio pelo FTP-Deploy-Action falhava quase sempre («Server sent FIN packet unexpectedly»): o servidor do
+      # InfinityFree corta ligações longas. Agora cada ficheiro vai numa ligação curta própria (curl), com novas tentativas,
+      # e só se enviam os ficheiros que mudaram desde a última publicação bem-sucedida (guardada em deployed.txt no servidor).
+      - name: Enviar por FTP (ficheiro a ficheiro, com novas tentativas)
+        env:
+          S: ${{ secrets.FTP_SERVER }}
+          U: ${{ secrets.FTP_USERNAME }}
+          P: ${{ secrets.FTP_PASSWORD }}
+          D: ${{ secrets.FTP_DIR || '/htdocs/' }}
+        run: |
+          set -u
+          D="${D%/}/"
+          OLD=$(curl -s --max-time 30 --retry 4 --retry-all-errors "ftp://$S${D}deployed.txt" --user "$U:$P" | tr -dc '0-9a-f' | head -c 40 || true)
+          : > list.txt
+          if [ -n "$OLD" ] && git cat-file -e "$OLD^{commit}" 2>/dev/null; then
+            echo "Última publicação: $OLD"
+            git worktree add -q /tmp/old "$OLD"
+            (cd /tmp/old && python3 "$GITHUB_WORKSPACE/.github/split.py" "${{ github.sha }}" >/dev/null)
+            (cd dist && find . -type f | sed 's|^\./||') | while read -r f; do
+              if [ ! -f "/tmp/old/dist/$f" ] || ! cmp -s "dist/$f" "/tmp/old/dist/$f"; then echo "$f" >> list.txt; fi
+            done
+          else
+            echo "Sem registo da última publicação: envio tudo"
+            (cd dist && find . -type f | sed 's|^\./||') > list.txt
+          fi
+          grep -vE '^(emu/ps2/Play\.(wasm|js)|emu/data/cores/ppsspp.*|\.git.*)$' list.txt > send.txt || true
+          echo "Ficheiros a enviar: $(wc -l < send.txt)"
+          fail=0
+          while read -r f; do
+            ok=0
+            for i in 1 2 3 4 5 6; do
+              if curl -s -S --max-time 300 --connect-timeout 20 --ftp-create-dirs -T "dist/$f" "ftp://$S${D}$f" --user "$U:$P"; then ok=1; break; fi
+              echo "  nova tentativa ($i) para $f"; sleep $((i * 5))
+            done
+            [ $ok = 1 ] && echo "✓ $f" || { echo "::warning title=InfinityFree::não consegui enviar $f"; fail=1; }
+          done < send.txt
+          if [ $fail = 0 ]; then
+            echo "${{ github.sha }}" > deployed.txt
+            curl -s -S --retry 4 --retry-all-errors -T deployed.txt "ftp://$S${D}deployed.txt" --user "$U:$P" && echo "registo atualizado"
+          else
+            echo "::error title=InfinityFree::alguns ficheiros não foram enviados; a próxima publicação volta a tentá-los"; exit 1
+          fi
       - name: Confirmar que o index.html ficou no servidor
         env:
           S: ${{ secrets.FTP_SERVER }}
@@ -42,6 +68,6 @@ jobs:
           P: ${{ secrets.FTP_PASSWORD }}
         run: |
           sleep 20
-          L=$(curl -s "ftp://$S/htdocs/" --user "$U:$P")
+          L=$(curl -s --retry 4 --retry-all-errors "ftp://$S/htdocs/" --user "$U:$P")
           echo "$L" | grep -qE " index\.html\s*$" || { echo "::error title=InfinityFree::o index.html desapareceu do servidor"; exit 1; }
           echo "::notice title=InfinityFree::index.html presente"
