@@ -1,0 +1,37 @@
+# Publica o Cockpit no GitHub Pages a partir do index.html do repositório (que continua a ser um só ficheiro, para o poderes
+# editar diretamente). Antes de publicar, cada bloco <script> embutido passa para app/N.js?v=<hash do conteúdo>:
+#  - o browser do Tesla guarda o código já compilado dos ficheiros separados (com o JavaScript embutido isso não acontece),
+#    por isso a app arranca mais depressa a partir da segunda vez;
+#  - numa versão nova só se descarregam os blocos que mudaram (os outros mantêm o mesmo endereço e vêm da cache).
+name: Publicar no GitHub Pages
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: true
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.dep.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Separar o JavaScript em ficheiros
+        run: python3 .github/split.py ${{ github.sha }}
+      - name: Verificar
+        run: |
+          test -s dist/index.html && ls dist/app/*.js >/dev/null
+          touch dist/.nojekyll
+          echo "index.html: $(wc -c < dist/index.html) bytes · blocos: $(ls dist/app | wc -l)"
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+      - id: dep
+        uses: actions/deploy-pages@v4

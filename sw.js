@@ -7,7 +7,7 @@
    - Nunca guarda: outros sites (mapas, APIs, rádio, TV, YouTube), pedidos com Range, vídeo/áudio, jogos e emuladores.
    - Abrir a página com ?nosw desliga e apaga tudo. */
 "use strict";
-const VER = "v821";
+const VER = "v822";
 const PAGE = "cockpit-page-" + VER, LIB = "cockpit-lib", ASSET = "cockpit-asset";
 const SKIP = /\/(emu|games|musica|sons|libav|decoder|voz|proxy|relay|box|tools)\//;
 const ASSET_EXT = /\.(png|svg|jpg|jpeg|webp|ico|woff2?|ttf|glb|webmanifest)$/i;
@@ -23,8 +23,8 @@ self.addEventListener("activate", e => {
   })());
 });
 
-/* a cache das bibliotecas não cresce para sempre: guarda as 60 entradas mais recentes */
-async function trimLib(){ try{ const c = await caches.open(LIB), ks = await c.keys(); for(let i = 0; i < ks.length - 60; i++) await c.delete(ks[i]); }catch(e){} }
+/* a cache das bibliotecas não cresce para sempre: guarda as 300 entradas mais recentes (a app tem ~115 blocos app/N.js) */
+async function trimLib(){ try{ const c = await caches.open(LIB), ks = await c.keys(); for(let i = 0; i < ks.length - 300; i++) await c.delete(ks[i]); }catch(e){} }
 
 const timeout = (p, ms) => new Promise((ok, no) => { const t = setTimeout(() => no(new Error("tempo")), ms); p.then(r => { clearTimeout(t); ok(r); }, x => { clearTimeout(t); no(x); }); });
 
