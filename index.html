@@ -3691,7 +3691,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v823";
+const APP_VERSION = "v824";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -28908,10 +28908,10 @@ body.dgFull #z100Box .zt{font-size:28px;min-width:96px}
 </script>
 <style>
 /* v823: vista 3D foto-realista (Google Photorealistic 3D Tiles através do Cesium ion) */
-#cesBox{position:absolute;left:0;top:0;right:0;z-index:5;background:#9cc3e6;display:none}
+#cesBox{position:absolute;left:0;top:0;right:0;z-index:452;background:#9cc3e6;display:none}   /* v824: por cima do mapa 3D (z-index 451) — antes ficava por baixo e o mapa parecia bloqueado */
 #cesBox .cesium-viewer-bottom{right:auto;left:8px;bottom:4px}
 #cesBox .cesium-widget-credits{font-size:10px}
-#cesMsg{position:absolute;left:50%;top:40%;transform:translate(-50%,-50%);z-index:6;padding:10px 16px;border-radius:12px;background:rgba(10,14,20,.82);color:#fff;font:600 15px system-ui;display:none;text-align:center;max-width:80%}
+#cesMsg{position:absolute;left:50%;top:40%;transform:translate(-50%,-50%);z-index:453;padding:10px 16px;border-radius:12px;background:rgba(10,14,20,.82);color:#fff;font:600 15px system-ui;display:none;text-align:center;max-width:80%}
 #fsdZoomUi button[data-ph]{font-size:22px}
 body.photo3d #fsdZoomUi button[data-ph]{background:#2f86ff55}
 </style>
@@ -28954,9 +28954,14 @@ body.photo3d #fsdZoomUi button[data-ph]{background:#2f86ff55}
       toast(/401|403|Invalid access token|token/i.test(m) ? "O token do Cesium ion foi recusado — confirma-o nas Definições (e os endereços permitidos)." : "Vista foto-realista indisponível: " + m.slice(0, 90), true);
       return false; }
   }
-  function stop(){ window.__fsdPhoto = false; document.body.classList.remove("photo3d"); if(div) div.style.display = "none"; say(""); cfg.fsdPhoto = false; saveCfg(); }
+  function stop(){ onT = 0; window.__fsdPhoto = false; document.body.classList.remove("photo3d"); if(div) div.style.display = "none"; say(""); cfg.fsdPhoto = false; saveCfg(); }
+  let fr = 0, frT = 0, frLog = 0, tilesOk = false, onT = 0;
   function tick(){
     if(!window.__fsdPhoto || !V) return; fit();
+    const tn = performance.now(); fr++; if(!frT) frT = tn; if(!onT) onT = tn;
+    if(tn - frLog > 120000 && tn - frT > 5000){ frLog = tn; log("vista foto-realista: fluidez", {ms:Math.round((tn - frT) / fr)}); fr = 0; frT = tn; }
+    if(!tilesOk && tiles && tiles.tilesLoaded){ tilesOk = true; say(""); log("vista foto-realista: imagens carregadas", {s:Math.round((tn - onT) / 1000)}); }
+    if(!tilesOk && tn - onT > 25000 && tn - onT < 25100) say("As imagens estão a demorar — confirma a rede e o token…");
     const P = window.__fsdCar; if(!P) return;
     const now = performance.now();
     /* altura do chão debaixo do carro (o modelo encosta-se sozinho; a câmara precisa de saber a altura) */
