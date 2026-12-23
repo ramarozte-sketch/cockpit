@@ -322,7 +322,7 @@
     const t = DR.S[hi] > DR.S[lo] ? (s - DR.S[lo]) / (DR.S[hi] - DR.S[lo]) : 0;
     return {la:DR.LA[lo] + (DR.LA[hi] - DR.LA[lo]) * t, lo:DR.LO[lo] + (DR.LO[hi] - DR.LO[lo]) * t, e:DR.HE[lo] + (DR.HE[hi] - DR.HE[lo]) * t, n:DR.HN[lo] + (DR.HN[hi] - DR.HN[lo]) * t}; };
   const drCheck = () => { if(typeof nv === "undefined" || !nv.r || !nv.r.cum){ DR = null; return; } const sN = nv.s || 0; segGrid();
-    if(!DR || DR.r !== nv.r || DR.t !== SGt || sN > DR.s0 + 1500 || sN < DR.s0 - 50){ try{ DR = buildDR(sN); drV++; if(DR && !drCheck.lg){ drCheck.lg = 1; log("vista 3D: percurso colado às ruas", {colado:Math.round(DR.snap * 100) + "%"}); } }catch(e){ DR = null; } } };
+    if(!DR || DR.r !== nv.r || DR.t !== SGt || sN > DR.s0 + 1500 || sN < DR.s0 - 50){ try{ DR = buildDR(sN); drV++; if(DR && window.__fsdData && window.__fsdData.roads && window.__fsdData.roads.length && Date.now() - (drCheck.lg || 0) > 90000){ drCheck.lg = Date.now(); log("vista 3D: percurso colado às ruas", {colado:Math.round(DR.snap * 100) + "%", ruas:window.__fsdData.roads.length}); }   /* v827: regista de 90 em 90 s (e só com ruas carregadas) */ }catch(e){ DR = null; } } };
   /* trânsito no percurso: troços [s1, s2] lentos (laranja) ou parados (vermelho), das filas da TomTom/Waze */
   let jamKey = "", JR = [];
   /* v810: correspondência tolerante — cada ponto da fila (amostrado a ~15 m) é projetado no percurso; conta o troço coberto

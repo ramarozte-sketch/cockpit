@@ -3691,7 +3691,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v826";
+const APP_VERSION = "v827";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -9596,27 +9596,39 @@ function dashGaugeBuild(){
 }
 /* v726: os mostradores ajustam-se à resolução do ecrã: o tamanho de cada um é o maior que cabe na largura e na altura
    disponíveis (sem cortar nem passar por cima dos botões), lado a lado ou um por cima do outro */
+/* v827: tamanho dos mostradores — uma só função (antes eram três camadas: esta, a do ecrã total v739 e a correção v810/811).
+   · ocupa quase toda a área disponível, normal e em ecrã total, e nunca sai dela (mede o tamanho realmente desenhado);
+   · «Anos 80»/«Clássico anos 80» não desenham conta-rotações: o bloco vazio é escondido para não roubar espaço;
+   · com conta-rotações: redondos lado a lado (ou um por cima do outro, se couberem maiores assim), largos um por cima do outro. */
 function dgFit(){
+  if(dgFit.busy) return; dgFit.busy = true;
   try{
-    const row = document.querySelector(".dg-row"), card = $("dashSpeedCard"); if(!row || !card || !card.offsetParent) return;
-    const g = $("dashGauge"), t = $("dashTach"), two = t && !t.hidden, stack = row.classList.contains("dgStack");
-    const top = document.querySelector(".top"), topH = top ? top.getBoundingClientRect().height : 70;
-    const rowH = row.getBoundingClientRect().height, other = Math.max(90, card.getBoundingClientRect().height - rowH);
-    /* espaço desde o topo do cartão (com a página no início) até ao fundo do ecrã; se o título já saiu do ecrã, usa o ecrã todo */
-    let sc = card.parentElement; while(sc && sc !== document.body && !(sc.scrollHeight > sc.clientHeight + 4 && /auto|scroll/.test(getComputedStyle(sc).overflowY))) sc = sc.parentElement;
-    const scTop = sc && sc !== document.body ? sc.scrollTop : scrollY, cardTop = card.getBoundingClientRect().top + scTop;
-    const full = innerHeight - topH - other - 24, fromTop = innerHeight - cardTop - other - 16;
-    const FS = document.body.classList.contains("dgFull"), CAP = FS ? 4000 : 1000;   /* v809: todos os mostradores aproveitam a área disponível (antes no máximo 620 px) */   /* v808: em ecrã total os mostradores usam o ecrã inteiro */
-    const availH = FS ? innerHeight - 36 : Math.max(150, fromTop > full*.6 ? fromTop : full), W = row.clientWidth || card.clientWidth;
-    const ar = stack || DG.st === "futuro" ? 3 : DG.st === "oitenta" ? 30 / 13 : DG.st === "classico80" ? 16 / 9 : 1;   /* v796: «Anos 80» é largo (30:13) */
-    let w;
-    if(stack || ar > 1){ const n = two ? 2 : 1; w = Math.min(W, (availH - (n - 1)*14)/n*ar, FS ? 4000 : 1500); }
-    else if(two){ const sideBySide = Math.min((W - 18)/2, availH, CAP), stacked = Math.min(W, (availH - 14)/2, CAP);
-      w = sideBySide >= stacked*.8 ? sideBySide : stacked; row.style.flexWrap = sideBySide >= stacked*.8 ? "nowrap" : "wrap"; }
-    else w = Math.min(W, availH, CAP);
-    w = Math.max(100, Math.floor(w));
-    [g, t].forEach(el => { if(!el) return; el.style.setProperty("max-width", w + "px", "important"); el.style.setProperty("width", w + "px", "important"); el.style.flex = "0 0 auto"; });
-  }catch(e){}
+    const t0 = $("dashTach"); if(t0){ const empty = !t0.childElementCount;
+      if(empty && !t0.hidden){ t0.hidden = true; t0.dataset.autoHid = "1"; }
+      else if(!empty && t0.dataset.autoHid){ delete t0.dataset.autoHid; if(cfg.dgTach) t0.hidden = false; } }
+    const card = $("dashSpeedCard"), row = card && card.querySelector(".dg-row"), g = $("dashGauge"), t = $("dashTach");
+    if(!row || !g || !card.getClientRects().length) return;   /* em ecrã total o cartão é «fixed»: offsetParent é null */
+    const two = !!(t && !t.hidden), FS = document.body.classList.contains("dgFull"), vh = (window.visualViewport && visualViewport.height) || innerHeight;
+    const AR = row.classList.contains("dgStack") || DG.st === "futuro" ? 3 : DG.st === "oitenta" ? 30 / 13 : DG.st === "classico80" ? 16 / 9 : 1;
+    let maxW, maxH;
+    if(FS){ row.style.flexWrap = ""; const rr = row.getBoundingClientRect(); maxW = rr.width - 24; maxH = Math.min(rr.height, vh - Math.max(0, rr.top) - 8) - 4; }
+    else { const top = document.querySelector(".top"), topH = top ? top.getBoundingClientRect().height : 60; maxW = row.clientWidth || card.clientWidth - 32; maxH = vh - topH - 34; }
+    if(maxW < 80 || maxH < 80) return;
+    let w, stackFS = false;
+    if(!two) w = Math.min(maxW, maxH * AR);
+    else if(AR > 1){ w = Math.min(maxW, (maxH - 14) / 2 * AR); if(FS) stackFS = true; else row.style.flexWrap = "wrap"; }
+    else { const side = Math.min((maxW - 24) / 2, maxH), st = Math.min(maxW, (maxH - 14) / 2), sbs = side >= st * .8; w = sbs ? side : st;
+      if(FS) stackFS = !sbs; else row.style.flexWrap = sbs ? "nowrap" : "wrap"; }
+    row.classList.toggle("dgFullStack", FS && stackFS);
+    const els = [g, t], setW = v => els.forEach(el => { if(!el) return; el.style.setProperty("max-width", v + "px", "important"); el.style.setProperty("width", v + "px", "important"); el.style.flex = "0 0 auto"; });
+    setW(Math.max(100, Math.floor(w)));
+    /* corrige pelo que ficou desenhado (alguns estilos têm margens próprias): se passar do espaço, encolhe na mesma proporção */
+    const box = el => { const r = el.getBoundingClientRect(); let a = r.top, b = r.bottom, l = r.left, rt = r.right;
+      el.querySelectorAll(":scope > *").forEach(c => { const q = c.getBoundingClientRect(); if(q.width && q.height){ a = Math.min(a, q.top); b = Math.max(b, q.bottom); l = Math.min(l, q.left); rt = Math.max(rt, q.right); } }); return {a, b, l, rt}; };
+    for(let k = 0; k < 3; k++){ const B = [box(g)].concat(two ? [box(t)] : []);
+      const f = Math.min(maxH / (Math.max(...B.map(x => x.b)) - Math.min(...B.map(x => x.a))), (maxW + (two ? 24 : 0)) / (Math.max(...B.map(x => x.rt)) - Math.min(...B.map(x => x.l))));
+      if(!(f < .99)) break; setW(Math.max(100, Math.floor(parseFloat(g.style.width) * f))); }
+  }catch(e){} finally{ dgFit.busy = false; }
 }
 (function(){ let tm; const go = () => { clearTimeout(tm); tm = setTimeout(dgFit, 60); };
   addEventListener("resize", go); document.addEventListener("fullscreenchange", go);
@@ -14457,6 +14469,8 @@ async function solPoll(){
   const K = solKeys(), rb = (typeof ytRelayBase === "function") ? ytRelayBase() : ""; if(!K || !rb){ SOL.err = !K ? "falta a chave do proxy" : "sem endereço do relay"; return; }
   try{
     let r = await ytFetchT(rb + "/r/" + K.id + "/t/" + K.tok + "/sc", 6000).catch(e => ({ok:false, status:String(e && e.message || e)}));
+    /* v827: um 503 isolado do relay é a box a religar-se (acontece uns segundos de vez em quando): tenta outra vez 1,5 s depois */
+    if(!r.ok && String(r.status) === "503"){ await new Promise(ok => setTimeout(ok, 1500)); r = await ytFetchT(rb + "/r/" + K.id + "/t/" + K.tok + "/sc", 6000).catch(e => ({ok:false, status:String(e && e.message || e)})); }
     /* v696: relay da SolarCharge sem resposta (HTTP 503): pergunta pela box do YouTube (https direto), que fala com a SolarCharge na própria box */
     if(!r.ok){ const st = r.status; try{ const KY = ytPhoneKeys(), dir = String(LS.get("ytBoxDir", "") || "https://ramaro.ddns.net").trim().replace(/\/+$/, "");
         const r2 = await ytFetchT(dir + "/t/" + KY.tok + "/scx/sc?sctok=" + encodeURIComponent(K.tok), 6000); if(r2.ok){ r = r2; SOL.via = "box direta (relay da SolarCharge: " + st + ")"; } }catch(e){}
@@ -14464,7 +14478,7 @@ async function solPoll(){
     else SOL.via = "relay";
     const j = await r.json(); if(!j || j.app !== "solarcharge-box") throw new Error("resposta inesperada");
     SOL.j = j; SOL.at = Date.now(); SOL.fails = 0; SOL.err = "";
-  }catch(e){ SOL.err = "box: " + String(e && e.message || e).slice(0, 60); if(++SOL.fails >= 3) SOL.j = null; try{ LZ.log("solar: a box não respondeu", {erro:SOL.err, relay:rb, id:K.id}); }catch(x){} }
+  }catch(e){ SOL.err = "box: " + String(e && e.message || e).slice(0, 60); if(++SOL.fails >= 3) SOL.j = null; if(SOL.fails >= 2) try{ LZ.log("solar: a box não respondeu", {erro:SOL.err, relay:rb, id:K.id, seguidas:SOL.fails}); }catch(x){} }   /* v827: só regista a partir de 2 falhas seguidas */
   solPaint();
 }
 function solSchedule(){
@@ -27002,21 +27016,7 @@ body.layout-tesla .view.navview{height:calc(100vh - 160px)}
 <script>/* v739: tamanho dos mostradores em ecrã total */
 (function(){
   try{
-    const _fit = dgFit;
-    dgFit = function(){
-      if(!document.body.classList.contains("dgFull")) return _fit.apply(this, arguments);
-      try{ const row = document.querySelector("#dashSpeedCard .dg-row"); if(!row) return;
-        const g = $("dashGauge"), t = $("dashTach"), two = t && !t.hidden;
-        const W = row.clientWidth - 28, H = innerHeight - 44; if(W < 50 || H < 50) return;   /* v808: altura do ecrã (a da linha dependia do próprio mostrador) */
-        const AR = row.classList.contains("dgStack") || DG.st === "futuro" ? 3 : DG.st === "oitenta" ? 30 / 13 : DG.st === "classico80" ? 16 / 9 : 0, wide = AR > 0;
-        let w, stack = false;
-        if(wide){ const n = two ? 2 : 1; w = Math.min(W, (H - (n - 1) * 12) / n * AR); stack = two; }
-        else if(two){ const side = Math.min((W - 24) / 2, H), st = Math.min(W, (H - 12) / 2); if(side >= st * .8) w = side; else { w = st; stack = true; } }
-        else w = Math.min(W, H);
-        w = Math.max(100, Math.floor(w)); row.classList.toggle("dgFullStack", stack);
-        [g, t].forEach(el => { if(!el) return; el.style.setProperty("max-width", w + "px", "important"); el.style.setProperty("width", w + "px", "important"); el.style.flex = "0 0 auto"; });
-      }catch(e){}
-    };
+    /* v827: o cálculo do ecrã total passou para a própria dgFit (uma só função) */
     document.addEventListener("click", e => { if(e.target.closest && e.target.closest("#dgFullX")){ setTimeout(() => { const row = document.querySelector("#dashSpeedCard .dg-row"); if(row) row.classList.remove("dgFullStack"); try{ dgFit(); }catch(x){} }, 30); } }, true);
   }catch(e){ console.log("v739", e); }
 })();
@@ -27871,7 +27871,7 @@ body.fsdOn .navmapbox .leaflet-control-zoom{display:none}
     if(D.busy) return; D.busy = true;
     const lat = Math.round(lat0 / GRID) * GRID, lon = Math.round(lon0 / GRID) * GRID, key = lat.toFixed(3) + "," + lon.toFixed(3);
     try{ const c = await IDB.get(key); if(c && c.d && Date.now() - c.t < 30 * 864e5){ Object.assign(D, c.d, {at:{lat:lat0, lon:lon0}, t:Date.now(), fromCache:1, st:"ok"}); try{ LZ.log("vista 3D: mapa da cache", {ruas:c.d.roads.length, edificios:c.d.bld.length}); }catch(e){}
-        if(Date.now() - c.t < 7 * 864e5 && !c.pre){ D.busy = false; return; } } }catch(e){}
+        if(Date.now() - c.t < 7 * 864e5 && !c.pre){ D.busy = false; setTimeout(() => { try{ window.__fsdMergeAhead && window.__fsdMergeAhead(true); }catch(e){} }, 50); return; } } }catch(e){}
     const Q = f => `[out:json][timeout:${f < 1 ? 15 : 25}];(way["highway"~"^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|service|motorway_link|trunk_link|primary_link|secondary_link|tertiary_link)$"](around:${Math.round(700 * f)},${lat.toFixed(5)},${lon.toFixed(5)});way["building"](around:${Math.round(320 * f)},${lat.toFixed(5)},${lon.toFixed(5)});node["highway"~"^(traffic_signals|stop)$"](around:${Math.round(600 * f)},${lat.toFixed(5)},${lon.toFixed(5)});node["highway"="street_lamp"](around:${Math.round(350 * f)},${lat.toFixed(5)},${lon.toFixed(5)});node["natural"="tree"](around:${Math.round(260 * f)},${lat.toFixed(5)},${lon.toFixed(5)});node["highway"="crossing"](around:${Math.round(450 * f)},${lat.toFixed(5)},${lon.toFixed(5)});way["leisure"~"^(park|garden|pitch)$"](around:${Math.round(400 * f)},${lat.toFixed(5)},${lon.toFixed(5)});way["landuse"~"^(grass|forest|meadow|recreation_ground)$"](around:${Math.round(400 * f)},${lat.toFixed(5)},${lon.toFixed(5)}););out geom tags;`;
     try{
       let j = null; const errs = []; D.st = "load";
@@ -27887,7 +27887,7 @@ body.fsdOn .navmapbox .leaflet-control-zoom{display:none}
       D.roads = roads; D.bld = bld; D.sig = sig; D.trees = trees; D.green = green; D.cross = cross; D.lamps = lamps || []; D.at = {lat:lat0, lon:lon0}; D.t = Date.now(); D.fromCache = 0; D.st = "ok";
       IDB.put(key, {t:Date.now(), d:{roads, bld, sig, trees, green, cross}}).then(() => IDB.trim());
       try{ LZ.log("vista 3D: mapa", {ruas:roads.length, edificios:bld.length, sinais:sig.length, via:dd ? "box" : "direto"}); }catch(e){}
-    }finally{ D.busy = false; } };
+    }finally{ D.busy = false; setTimeout(() => { try{ window.__fsdMergeAhead && window.__fsdMergeAhead(true); }catch(e){} }, 50); } };
   /* v763: ao iniciar a navegação, descarrega de uma vez as ruas e os edifícios ao longo da rota (primeiros 12 km, em troços de 4 km)
      e guarda-os por zona no próprio carro — se o servidor do mapa falhar a meio da viagem, a vista 3D continua completa */
   const PF = {key:"", busy:false, tf:0};
@@ -27930,8 +27930,22 @@ body.fsdOn .navmapbox .leaflet-control-zoom{display:none}
       if(nC){ try{ LZ.log("vista 3D: rota pré-carregada", {zonas:nC, ruas:nR, edificios:nB, via:boxB() ? "box" : "direto"}); }catch(e){} if(!D.roads.length && !D.busy){ D.at = null; } }
     }catch(e){ PF.key = ""; PF.tf = Date.now(); }finally{ PF.busy = false; } };
   window.__fsdPrefetch = prefetch;
+  /* v827: as ruas dos próximos 1,6 km do percurso (zonas já guardadas pela pré-carga) juntam-se às da zona do carro, para o percurso
+     ficar colado às ruas desenhadas também mais à frente (antes só havia ruas num raio de ~700 m e parte do percurso ficava solto) */
+  const MA = {s:-1e9, busy:false};
+  const mergeAhead = async force => { try{ const r = nv.r; if(!r || !r.pts || !r.cum || MA.busy || !D.roads) return;
+      let s0 = 0; try{ const p = nvCarMk && nvCarMk.getLatLng(); const pr = p && nvProject(p.lat, p.lng); if(pr) s0 = pr.s; }catch(e){}
+      if(!force && Math.abs(s0 - MA.s) < 400) return; MA.busy = true; MA.s = s0;
+      const at = ss => { const c = r.cum, P = r.pts; ss = Math.max(0, Math.min(r.total, ss)); let lo = 0, hi = c.length - 1; while(hi - lo > 1){ const m = (lo + hi) >> 1; if(c[m] < ss) lo = m; else hi = m; } const t = c[hi] > c[lo] ? (ss - c[lo]) / (c[hi] - c[lo]) : 0; return [P[lo][0] + (P[hi][0] - P[lo][0]) * t, P[lo][1] + (P[hi][1] - P[lo][1]) * t]; };
+      const keys = new Set(); for(let ss = s0 - 100; ss <= s0 + 1600; ss += 60){ const p = at(ss); keys.add(cellKey(p[0], p[1])); }
+      const own = D.at ? cellKey(D.at.lat, D.at.lon) : ""; keys.delete(own);
+      const kOf = x => x.pts[0].join() + "|" + x.pts[x.pts.length - 1].join(), have = new Set(D.roads.map(kOf)); let add = 0;
+      for(const k of keys){ const v = await IDB.get(k); if(!(v && v.d && v.d.roads)) continue; v.d.roads.forEach(x => { const kk = kOf(x); if(!have.has(kk)){ have.add(kk); D.roads.push(x); add++; } }); }
+      if(add){ D.t = Date.now(); try{ LZ.log("vista 3D: ruas à frente juntadas", {ruas:add, zonas:keys.size}); }catch(e){} }
+    }catch(e){}finally{ MA.busy = false; } };
+  window.__fsdMergeAhead = mergeAhead;
   const far = (a, b) => { const dl = (a.lat - b.lat) * 111000, dn = (a.lon - b.lon) * 111000 * Math.cos(a.lat * Math.PI / 180); return Math.hypot(dl, dn); };
-  setInterval(() => { try{ if((cfg.nvMapSrc || "osm") !== "fsd" || typeof nv === "undefined" || !nv.r || !nvCarMk) return; const p = nvCarMk.getLatLng(); if(!p) return; const gl = cfg.fsdEngine !== "three" && !window.__fsdGLFail; if(!gl) prefetch();
+  setInterval(() => { try{ if((cfg.nvMapSrc || "osm") !== "fsd" || typeof nv === "undefined" || !nv.r || !nvCarMk) return; const p = nvCarMk.getLatLng(); if(!p) return; const gl = cfg.fsdEngine !== "three" && !window.__fsdGLFail; prefetch().then(() => mergeAhead()).catch(() => {});   /* v827: também com o mapa vetorial (era só no motor antigo) */
     /* v774: com o mapa vetorial só se usam daqui os semáforos, sinais, passadeiras, árvores e rotundas — recarrega menos vezes */
     const c = {lat:p.lat, lon:p.lng}; if(!D.at || far(c, D.at) > (gl ? 450 : 280) || (D.fail && !D.roads.length && Date.now() - (D.tf || 0) > 20000)) load(c.lat, c.lon); }catch(e){} }, 3000);
 
@@ -28768,39 +28782,7 @@ body.dgFull #dashSpeedCard .dg-row{top:54px !important;bottom:10px !important}
    a janela é pequena (≈ 970×650) e o «Anos 80»/«Clássico» saíam cortados em cima. */
 (function(){
   try{
-    const _f = dgFit;
-    const realBox = el => { const r = el.getBoundingClientRect(); let t = r.top, b = r.bottom, l = r.left, rt = r.right;
-      el.querySelectorAll(":scope > *").forEach(c => { const q = c.getBoundingClientRect(); if(q.width && q.height){ t = Math.min(t, q.top); b = Math.max(b, q.bottom); l = Math.min(l, q.left); rt = Math.max(rt, q.right); } });
-      return {t, b, l, r:rt}; };
-    const setW = (els, w) => els.forEach(el => { if(!el) return; el.style.setProperty("max-width", w + "px", "important"); el.style.setProperty("width", w + "px", "important"); el.style.flex = "0 0 auto"; });
-    let busy = false;
-    dgFit = function(){
-      /* v811: «Anos 80» e «Clássico anos 80» não desenham conta-rotações (já têm a potência no próprio mostrador): o bloco vazio
-         contava como segundo mostrador e o principal ficava a metade do tamanho, em cima */
-      try{ const t0 = $("dashTach"); if(t0){ const empty = !t0.childElementCount;
-        if(empty && !t0.hidden){ t0.hidden = true; t0.dataset.autoHid = "1"; }
-        else if(!empty && t0.dataset.autoHid){ delete t0.dataset.autoHid; t0.hidden = cfg.dgTach === false || cfg.dgTach === undefined ? t0.hidden : false; } } }catch(e){}
-      _f.apply(this, arguments); if(busy) return; busy = true;
-      try{
-        const card = $("dashSpeedCard"), row = card && card.querySelector(".dg-row"), g = $("dashGauge"), t = $("dashTach"); if(!row || !g || !card.getClientRects().length) return;   /* em ecrã total o cartão é «fixed»: offsetParent é null */
-        const two = t && !t.hidden, FS = document.body.classList.contains("dgFull"), vh = (window.visualViewport && visualViewport.height) || innerHeight;
-        const AR = row.classList.contains("dgStack") || DG.st === "futuro" ? 3 : DG.st === "oitenta" ? 30 / 13 : DG.st === "classico80" ? 16 / 9 : 1;
-        let maxW, maxH;
-        if(FS){ row.style.flexWrap = ""; const rr = row.getBoundingClientRect(); maxW = rr.width - 24; maxH = Math.min(rr.height, vh - Math.max(0, rr.top) - 8) - 4; }
-        else { const top = document.querySelector(".top"), topH = top ? top.getBoundingClientRect().height : 60; maxW = row.clientWidth || card.clientWidth - 32; maxH = vh - topH - 34; }
-        if(maxW < 80 || maxH < 80) return;
-        const els = [g, t];
-        if(!two){ setW(els, Math.max(100, Math.floor(Math.min(maxW, maxH * AR)))); }   /* um só: o maior que cabe */
-        else if(!FS){   /* v811: com conta-rotações, fora do ecrã total também crescem (lado a lado os redondos, um por cima do outro os largos) */
-          if(AR > 1){ row.style.flexWrap = "wrap"; setW(els, Math.max(100, Math.floor(Math.min(maxW, (maxH - 14) / 2 * AR)))); }
-          else { const side = Math.min((maxW - 18) / 2, maxH), st2 = Math.min(maxW, (maxH - 14) / 2); const sbs = side >= st2 * .8; row.style.flexWrap = sbs ? "nowrap" : "wrap"; setW(els, Math.max(100, Math.floor(sbs ? side : st2))); } }
-        /* corrige pelo que ficou desenhado: se for mais alto do que o espaço, encolhe na mesma proporção */
-        for(let k = 0; k < 3; k++){ const B = [realBox(g)].concat(two ? [realBox(t)] : []);
-          const T = Math.min(...B.map(x => x.t)), Bo = Math.max(...B.map(x => x.b)), L = Math.min(...B.map(x => x.l)), R = Math.max(...B.map(x => x.r));
-          const f = Math.min(maxH / (Bo - T), (maxW + (two ? 24 : 0)) / (R - L)); if(!(f < .99)) break;
-          setW(els, Math.max(100, Math.floor(parseFloat(g.style.width) * f))); }
-      }catch(e){} finally{ busy = false; }
-    };
+    /* v827: a correção pelo tamanho desenhado e o conta-rotações vazio passaram para a própria dgFit */
     /* ao entrar/sair do ecrã total e quando a janela muda, volta a medir (o layout do Tesla assenta tarde) */
     let last = "";
     setInterval(() => { try{ const k = document.body.classList.contains("dgFull") + ":" + innerWidth + "x" + innerHeight + ":" + (window.visualViewport ? Math.round(visualViewport.height) : 0) + ":" + (DG && DG.st);
