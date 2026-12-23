@@ -219,7 +219,75 @@
   let errs = 0;
   map.on("styleimagemissing", e => { try{ if(!map.hasImage(e.id)){ const I = IMG(th); if(I[e.id]) map.addImage(e.id, I[e.id], {pixelRatio:PR(e.id)}); } }catch(x){} });
   map.on("error", e => { errs++; if(errs <= 3) log("vista 3D (mapa vetorial): erro", {erro:String(e && e.error && e.error.message || e).slice(0, 160)}); });
-  map.on("load", () => { ready = true; log("vista 3D: mapa vetorial (MapLibre) pronto", {ms:Math.round(performance.now() - t0)}); putImgs(th); addCar(); setRoute(true); });
+  map.on("load", () => { ready = true; log("vista 3D: mapa vetorial (MapLibre) pronto", {ms:Math.round(performance.now() - t0)}); putImgs(th); addCar(); setRoute(true); try{ reliefApply(); }catch(e){} });
+  /* ---------- v828: relevo do terreno. Alturas abertas (Terrarium, AWS Open Data / Mapzen) — o MapLibre deforma o chão e as ruas
+     e cada objeto 3D (casas, árvores, candeeiros, sinais, carro) é posto à altura do terreno no seu sítio. Botão ⛰ liga/desliga. ---------- */
+  const DEM_URL = "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png", DZ = 14;
+  const RLF = () => cfg.fsdRelief !== false;
+  const DEM = {t:new Map(), fail:0};
+  const demKey = (x, y) => DZ + "/" + x + "/" + y;
+  const demLoad = (x, y) => { const k = demKey(x, y); if(DEM.t.has(k)) return DEM.t.get(k).p;
+    const e = {d:null}; e.p = fetch(DEM_URL.replace("{z}", DZ).replace("{x}", x).replace("{y}", y)).then(r => { if(!r.ok) throw new Error("HTTP " + r.status); return r.blob(); }).then(b => createImageBitmap(b, {colorSpaceConversion:"none", premultiplyAlpha:"none"})).then(im => {
+        const c = document.createElement("canvas"); c.width = c.height = 256; const g = c.getContext("2d", {willReadFrequently:true}); g.drawImage(im, 0, 0); const px = g.getImageData(0, 0, 256, 256).data, d = new Float32Array(65536);
+        for(let i = 0; i < 65536; i++) d[i] = px[i * 4] * 256 + px[i * 4 + 1] + px[i * 4 + 2] / 256 - 32768; e.d = d; return d; }).catch(er => { DEM.fail++; if(DEM.fail <= 2) log("vista 3D: relevo — alturas falharam", {erro:String(er && er.message || er).slice(0, 80)}); e.d = null; DEM.t.delete(k); return null; });
+    DEM.t.set(k, e); if(DEM.t.size > 60){ const k0 = DEM.t.keys().next().value; DEM.t.delete(k0); } return e.p; };
+  const tXY = (lat, lon) => { const n = 2 ** DZ, x = (lon + 180) / 360 * n, la = lat * Math.PI / 180, y = (1 - Math.log(Math.tan(la) + 1 / Math.cos(la)) / Math.PI) / 2 * n; return [x, y]; };
+  /* altura igual à do chão que o MapLibre desenha (quando o pedaço de terreno já está carregado); senão, a das alturas descarregadas aqui */
+  const elevAt = (lat, lon) => { try{ if(map && RLF() && map.getTerrain && map.getTerrain()){ const q = map.queryTerrainElevation([lon, lat]); if(q != null && isFinite(q)) return q; } }catch(e){} return elevRaw(lat, lon); };
+  const elevRaw = (lat, lon) => { const [fx, fy] = tXY(lat, lon), tx = Math.floor(fx), ty = Math.floor(fy), e = DEM.t.get(demKey(tx, ty)); if(!e || !e.d){ if(!e) demLoad(tx, ty); return null; }
+    const px = Math.min(254.999, Math.max(0, (fx - tx) * 256 - .5)), py = Math.min(254.999, Math.max(0, (fy - ty) * 256 - .5)), ix = Math.floor(px), iy = Math.floor(py), ax = px - ix, ay = py - iy, d = e.d, i = iy * 256 + ix;
+    return (d[i] * (1 - ax) + d[i + 1] * ax) * (1 - ay) + (d[i + 256] * (1 - ax) + d[i + 257] * ax) * ay; };
+  const demEnsure = (lat, lon, m) => { const [x0, y0] = tXY(lat + m / 110540, lon - m / 87000), [x1, y1] = tXY(lat - m / 110540, lon + m / 87000), ps = [];
+    for(let x = Math.floor(x0); x <= Math.floor(x1); x++) for(let y = Math.floor(y0); y <= Math.floor(y1); y++) ps.push(demLoad(x, y)); return Promise.all(ps); };
+  window.__fsdElev = elevAt;
+  const reliefApply = () => { if(!map || !ready) return; try{
+      if(RLF()){ if(!map.getSource("dem")) map.addSource("dem", {type:"raster-dem", tiles:[DEM_URL], encoding:"terrarium", tileSize:256, maxzoom:15, attribution:"Relevo: Terrarium (Mapzen/AWS Open Data)"});
+        map.setTerrain({source:"dem", exaggeration:1}); }
+      else map.setTerrain(null);
+      propKey = ""; arrKey = ""; }catch(e){ log("vista 3D: relevo falhou", {erro:String(e && e.message || e).slice(0, 100)}); } };
+  /* põe um grupo de objetos 3D à altura do terreno (e constrói as pontes) */
+  const BRG = [];
+  const elevGroup = async (G, withBridges) => { if(!RLF() || !G || G.userData.elev || !PO) return; G.userData.elev = 1;
+    try{ await demEnsure(PO.lat, PO.lon, 900); }catch(e){}
+    if(G.parent !== props.root) return;   /* entretanto foi substituído */
+    const kx = 111320 * Math.cos(PO.lat * Math.PI / 180), ll = (x, z) => [PO.lat - z / 110540, PO.lon + x / kx], hAt = (x, z) => { const [la, lo] = ll(x, z), h = elevAt(la, lo); return h == null ? 0 : h; };
+    const M = new T.Matrix4(), V = new T.Vector3(); let nV = 0, nI = 0, nO = 0;
+    G.updateMatrixWorld(true);
+    G.traverse(o => { if(!o.isMesh) return;
+      if(o.isInstancedMesh){ for(let i = 0; i < o.count; i++){ o.getMatrixAt(i, M); const e = M.elements; e[13] += hAt(e[12], e[14]); o.setMatrixAt(i, M); nI++; } o.instanceMatrix.needsUpdate = true; o.frustumCulled = false; return; }
+      const g = o.geometry; if(!g || !g.attributes || !g.attributes.position) return; if(!g.boundingBox) g.computeBoundingBox(); const bb = g.boundingBox;
+      /* geometria já em coordenadas do local (desenhos juntos por material): cada vértice à altura do seu sítio; objetos posicionados: inteiros */
+      if(o.position.lengthSq() < 1e-6 && o.parent === G){ const P = g.attributes.position; for(let i = 0; i < P.count; i++){ P.setY(i, P.getY(i) + hAt(P.getX(i), P.getZ(i))); nV++; } P.needsUpdate = true; g.computeBoundingBox(); g.computeBoundingSphere(); }
+      else { V.setFromMatrixPosition(o.matrixWorld); props.root.worldToLocal(V); o.position.y += hAt(V.x, V.z); nO++; } });
+    if(withBridges) try{ buildBridges(G, hAt); }catch(e){ log("vista 3D: pontes falharam", {e:String(e).slice(0, 90)}); }
+    try{ map.triggerRepaint(); }catch(e){}
+    if(withBridges) log("vista 3D: relevo aplicado", {vertices:nV, instancias:nI, objetos:nO, pontes:BRG.length, alturaCarro:carLL ? Math.round(elevAt(carLL.lat, carLL.lng) || 0) : null}); };
+  /* pontes: tabuleiro reto entre os encontros (altura do terreno nas pontas), guardas laterais e pilares até ao chão */
+  const buildBridges = (G, hAt) => { BRG.length = 0; const D = window.__fsdData; if(!D || !D.roads) return;
+    const kx = 111320 * Math.cos(PO.lat * Math.PI / 180), mxp = p => ({x:(p[1] - PO.lon) * kx, z:-(p[0] - PO.lat) * 110540});
+    const pos = [], posS = [], col = []; const quad = (A, a, b, c, d) => A.push(...a, ...b, ...c, ...a, ...c, ...d);
+    D.roads.forEach(r => { if(!r.br || !r.pts || r.pts.length < 2 || /^(footway|path|steps|cycleway|track|bridleway|pedestrian|corridor)$/.test(r.hw || "")) return;
+      const P = r.pts.map(mxp); if(!P.some(q => Math.hypot(q.x, q.z) < 900)) return;
+      const cum = [0]; for(let i = 1; i < P.length; i++) cum.push(cum[i - 1] + Math.hypot(P[i].x - P[i - 1].x, P[i].z - P[i - 1].z)); const L = cum[cum.length - 1]; if(L < 8 || L > 3000) return;
+      const h0 = hAt(P[0].x, P[0].z), h1 = hAt(P[P.length - 1].x, P[P.length - 1].z), H = s2 => h0 + (h1 - h0) * s2 / L + .35, w = (typeof DWf === "function" ? DWf(r) : (r.w || 7) * 1.45) / 2;
+      const seg = []; for(let i = 1; i < P.length; i++){ const a = P[i - 1], b = P[i], dx = b.x - a.x, dz = b.z - a.z, l = Math.hypot(dx, dz) || 1, nx = -dz / l * w, nz = dx / l * w, ya = H(cum[i - 1]), yb = H(cum[i]);
+        quad(pos, [a.x + nx, ya, a.z + nz], [b.x + nx, yb, b.z + nz], [b.x - nx, yb, b.z - nz], [a.x - nx, ya, a.z - nz]);   /* tabuleiro */
+        for(const sd of [1, -1]){ const ox = nx * sd, oz = nz * sd; quad(posS, [a.x + ox, ya - 1.2, a.z + oz], [b.x + ox, yb - 1.2, b.z + oz], [b.x + ox, yb + 1, b.z + oz], [a.x + ox, ya + 1, a.z + oz]); }   /* vigas e guardas */
+        seg.push({ax:a.x, az:a.z, bx:b.x, bz:b.z, ya, yb, w, ux:dx / l, uz:dz / l, l});
+        for(let s2 = Math.ceil(cum[i - 1] / 28) * 28; s2 < cum[i]; s2 += 28){ const t = (s2 - cum[i - 1]) / l, x = a.x + dx * t, z = a.z + dz * t, top = ya + (yb - ya) * t - 1.2, g0 = hAt(x, z); if(top - g0 < 2.5) continue;
+          const q = 1.1;
+          const C = [[x - q, z - q], [x + q, z - q], [x + q, z + q], [x - q, z + q]]; for(let k = 0; k < 4; k++){ const A = C[k], B2 = C[(k + 1) % 4]; quad(posS, [A[0], g0, A[1]], [B2[0], g0, B2[1]], [B2[0], top, B2[1]], [A[0], top, A[1]]); } } }
+      if(seg.length) BRG.push({seg}); });
+    const mk = (arr, mat) => { if(!arr.length) return; const g = new T.BufferGeometry(); g.setAttribute("position", new T.Float32BufferAttribute(arr, 3)); g.computeVertexNormals(); const m = new T.Mesh(g, mat); m.userData.elev = 1; G.add(m); };
+    const night = th === "night";
+    mk(pos, new T.MeshLambertMaterial({color:night ? 0x23262b : 0x55595f, side:T.DoubleSide}));
+    mk(posS, new T.MeshLambertMaterial({color:night ? 0x34373c : 0xb9bcbe, side:T.DoubleSide})); };
+  /* altura do carro: terreno, ou o tabuleiro da ponte se estiver em cima dela (no mesmo sentido da ponte) */
+  const carAlt = () => { if(!RLF() || !carLL) return 0; let h = elevAt(carLL.lat, carLL.lng); if(h == null) h = carAlt.last || 0;
+    if(BRG.length && PO){ const kx = 111320 * Math.cos(PO.lat * Math.PI / 180), x = (carLL.lng - PO.lon) * kx, z = -(carLL.lat - PO.lat) * 110540, hr = carHd * Math.PI / 180, hx = Math.sin(hr), hz = -Math.cos(hr);
+      for(const b of BRG) for(const g of b.seg){ const t = ((x - g.ax) * g.ux + (z - g.az) * g.uz) / g.l; if(t < 0 || t > 1) continue; const d = Math.abs((x - g.ax) * -g.uz + (z - g.az) * g.ux); if(d > g.w + .5) continue;
+        if(Math.abs(hx * g.ux + hz * g.uz) < .85) continue; h = Math.max(h, g.ya + (g.yb - g.ya) * t); } }
+    carAlt.last = h; return h; };
   let tilesOk = false, actT = 0;
   map.on("data", e => { if(e.sourceId === "omt" && e.tile){ tilesOk = true; checkSoon(); } });
   /* se ao fim de 20 s com a vista aberta não chegou nenhum mosaico do mapa, volta à vista 3D antiga (Overpass / box) */
@@ -687,7 +755,7 @@
     const dl = props.dl; dl.castShadow = true; dl.shadow.mapSize.set(2048, 2048); const c = dl.shadow.camera; c.left = -130; c.right = 130; c.top = 130; c.bottom = -130; c.near = 1; c.far = 600; dl.shadow.bias = -.0006; dl.shadow.normalBias = .04;
     props.scene.add(dl.target);
     props.gnd = new T.Mesh(new T.PlaneGeometry(320, 320).rotateX(-Math.PI / 2), new T.ShadowMaterial({opacity:.3, depthWrite:false, side:T.DoubleSide})); props.gnd.position.y = .04; props.gnd.receiveShadow = true; props.gnd.renderOrder = -1; props.root.add(props.gnd); };
-  const shadowFrame = gl => { if(!props.shOn || !props.g || !PO) return false; const want = Q2.shadows && th !== "night" && SUN.alt > 3 && cfg.fsdShadows !== false;
+  const shadowFrame = gl => { if(!props.shOn || !props.g || !PO) return false; const want = Q2.shadows && th !== "night" && SUN.alt > 3 && cfg.fsdShadows !== false && !RLF();   /* v828: com relevo o chão das sombras (plano) ficava enterrado */
     props.gnd.visible = want; props.dl.castShadow = want; if(!want) return false;
     const q = mx(carLL.lat, carLL.lng), moved = SUN.cx == null || Math.hypot(q.x - SUN.cx, q.z - SUN.cz) > 25;
     if(!moved && !SUN.upd && props.shV === propKey) return false; SUN.cx = q.x; SUN.cz = q.z; SUN.upd = 0; props.shV = propKey;
@@ -902,6 +970,7 @@
         nRoof++; });
       if(pos.length){ const g = new T.BufferGeometry(); g.setAttribute("position", new T.Float32BufferAttribute(pos, 3)); g.computeVertexNormals();
         G.add(new T.Mesh(g, new T.MeshStandardMaterial({color:night ? 0x4a2219 : 0x8f3f2a, roughness:.9, side:T.DoubleSide, flatShading:true}))); } }catch(e){}
+    try{ elevGroup(G, true); }catch(e){}
     try{ log("vista 3D: objetos", {telhados:nRoof, candeeiros:nLamp, arvores:TR.length, arvoresPostas:nFake, semaforos:SG.length, stop:ST.length, passadeiras:zDone.length, passeios:nSwk, edificios3d:H3.n, marcas:nMk, ...RX}); }catch(e){} };
   /* v780: setas brancas pintadas no chão 25 m e 60 m antes de cada manobra, na faixa do percurso */
   let arrKey = ""; window.__fsdProps = props; window.__fsdCar = car;
@@ -935,7 +1004,7 @@
         const ex = st.maneuver && /roundabout|rotary/.test(st.maneuver.type || "") && st.maneuver.exit; if(ex && back === 25){
           const cv = document.createElement("canvas"); cv.width = cv.height = 128; const cg = cv.getContext("2d"); cg.fillStyle = th === "night" ? "#d8e0ea" : "#ffffff"; cg.font = "bold 92px system-ui, sans-serif"; cg.textAlign = "center"; cg.textBaseline = "middle"; cg.fillText(String(ex), 64, 70);
           const tx = new T.CanvasTexture(cv), nm = new T.Mesh(new T.PlaneGeometry(1.6, 1.6).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({map:tx, transparent:true, depthWrite:false}));
-          nm.position.set(q.x + OX + ux * 4.2, .08, q.z + OZ + uz * 4.2); nm.rotation.y = Math.atan2(-ux, -uz); nm.userData.s = sAt + 4; G.add(nm); } }); }); };
+          nm.position.set(q.x + OX + ux * 4.2, .08, q.z + OZ + uz * 4.2); nm.rotation.y = Math.atan2(-ux, -uz); nm.userData.s = sAt + 4; G.add(nm); } }); }); try{ elevGroup(G, false); }catch(e){} };
   /* v792: rodas a girar com a velocidade, luzes de travagem a acender ao abrandar, pisca antes das viragens */
   const anim = {t:0, ang:0, v:0, gt:0, gv:0, dec:0, rp:0};
   const animCar = () => { const now = performance.now(), dt = Math.min(.12, anim.t ? (now - anim.t) / 1000 : 0); anim.t = now;
@@ -972,7 +1041,7 @@
         try{ shadowSetup(); }catch(e){} setInterval(() => { if(active()) waterTick(); }, 300);
         loadGLB(); buildCar(); },
       render(gl, args){ if(!car.rend || !carLL) return; buildCar(); try{ animCar(); }catch(e){}
-        const mc = ML.MercatorCoordinate.fromLngLat([carLL.lng, carLL.lat], 0), s = mc.meterInMercatorCoordinateUnits(), hr = carHd * Math.PI / 180;
+        const mc = ML.MercatorCoordinate.fromLngLat([carLL.lng, carLL.lat], carAlt()), s = mc.meterInMercatorCoordinateUnits(), hr = carHd * Math.PI / 180;
         if(!mov.on){ mc.x += s * LANE * Math.cos(hr); mc.y += s * LANE * Math.sin(hr); }   /* na faixa da direita, como o percurso (v793: na linha colada já vem na faixa) */
         const M = new T.Matrix4().fromArray(args.defaultProjectionData ? args.defaultProjectionData.mainMatrix : args);
         const K = 1.45, L = new T.Matrix4().makeTranslation(mc.x, mc.y, mc.z).multiply(new T.Matrix4().makeScale(s * K, s * K, s * K))
@@ -1054,9 +1123,10 @@
   /* v793: ângulos de câmara — atrás (normal), perto, alto, por cima */
   const VIEWS = [{n:"atrás do carro", p:0, z:0, top:.42}, {n:"perto", p:9, z:.7, top:.5}, {n:"alto", p:-20, z:-1, top:.34}, {n:"por cima", p:-50, z:-1.5, top:.1}];
   const ui = document.createElement("div"); ui.id = "fsdZoomUi";
-  ui.innerHTML = '<button type="button" data-ph="1" aria-label="Vista foto-realista" title="Vista foto-realista (Cesium ion)">🌍</button><button type="button" data-z="1" aria-label="Aproximar">+</button><button type="button" data-z="-1" aria-label="Afastar">−</button><button type="button" data-z="0" aria-label="Distância normal">⤒</button><button type="button" data-th="1" aria-label="Dia ou noite">🌓</button><button type="button" data-v="1" aria-label="Ângulo da câmara">🎥</button>';
+  ui.innerHTML = '<button type="button" data-rl="1" aria-label="Relevo do terreno" title="Relevo do terreno">⛰</button><button type="button" data-ph="1" aria-label="Vista foto-realista" title="Vista foto-realista (Cesium ion)">🌍</button><button type="button" data-z="1" aria-label="Aproximar">+</button><button type="button" data-z="-1" aria-label="Afastar">−</button><button type="button" data-z="0" aria-label="Distância normal">⤒</button><button type="button" data-th="1" aria-label="Dia ou noite">🌓</button><button type="button" data-v="1" aria-label="Ângulo da câmara">🎥</button>';
   box.appendChild(ui);
   ui.addEventListener("click", e => { const b = e.target.closest("button"); if(!b || !map) return;
+    if(b.dataset.rl){ cfg.fsdRelief = !RLF(); saveCfg(); reliefApply(); try{ toast("Vista 3D: relevo " + (RLF() ? "ligado" : "desligado")); }catch(x){} return; }
     if(b.dataset.ph){ try{ window.__photo3d && window.__photo3d.toggle(); }catch(x){} return; }
     if(b.dataset.v){ cfg.fsdView = ((cfg.fsdView | 0) + 1) % VIEWS.length; saveCfg(); orb.yaw = 0; orb.pitch = 0; frame.k = ""; try{ toast("Vista 3D: " + VIEWS[cfg.fsdView].n); }catch(x){} return; }
     if(b.dataset.th){ const o = ["auto", "day", "night"], i = o.indexOf(cfg.fsdTheme || "auto"); cfg.fsdTheme = o[(i + 1) % 3]; saveCfg(); setTheme(); try{ toast("Vista 3D: " + ({auto:"dia/noite automático", day:"dia", night:"noite"})[cfg.fsdTheme]); }catch(x){} return; }
@@ -1079,7 +1149,8 @@
     document.body.classList.toggle("fsd3d", on); window.__fsd3dOK = on; if(!on || !map) return;
     if(t - last < (ema > 45 ? 30 : 15)) return; const dt = last ? Math.min(200, t - last) : 33; last = t; ema = ema * .95 + dt * .05;
     /* v802: se ficar lento (mais de 30 ms por imagem durante 8 s), desliga primeiro as sombras e depois os carros estacionados */
-    if(ema > 30 && document.visibilityState === "visible" && !cfg.fsdQualFix && !window.__fsdPhoto){ if(!Q2.lowT) Q2.lowT = t; else if(t - Q2.lowT > 8000){ Q2.lowT = t; if(Q2.shadows){ Q2.shadows = false; log("vista 3D: qualidade reduzida", {sem:"sombras", ms:Math.round(ema)}); } else if(Q2.parked){ Q2.parked = false; propKey = ""; log("vista 3D: qualidade reduzida", {sem:"carros estacionados", ms:Math.round(ema)}); } } } else Q2.lowT = 0;
+    if(ema > 30 && document.visibilityState === "visible" && !cfg.fsdQualFix && !window.__fsdPhoto){ if(!Q2.lowT) Q2.lowT = t; else if(t - Q2.lowT > 8000){ Q2.lowT = t; if(Q2.shadows){ Q2.shadows = false; log("vista 3D: qualidade reduzida", {sem:"sombras", ms:Math.round(ema)}); } else if(Q2.parked){ Q2.parked = false; propKey = ""; log("vista 3D: qualidade reduzida", {sem:"carros estacionados", ms:Math.round(ema)}); }
+      else if(RLF() && !Q2.noRelief && ema > 40){ Q2.noRelief = true; cfg.fsdRelief = false; reliefApply(); log("vista 3D: qualidade reduzida", {sem:"relevo", ms:Math.round(ema)}); try{ toast("Vista 3D: relevo desligado para ficar mais fluido (⛰ volta a ligar)"); }catch(e){} } } } else Q2.lowT = 0;
     if(t - lastLog > 120000 && !window.__fsdPhoto){ lastLog = t; if(ready) log("vista 3D: fluidez", {ms:Math.round(ema), motor:"maplibre"}); }
     const H = document.body.classList.contains("nvFull") ? box.clientHeight : box.clientHeight - 66;
     if(Math.abs(el.clientHeight - H) > 2){ el.style.height = H + "px"; map.resize(); }
