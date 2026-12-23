@@ -49,10 +49,7 @@
     sources:{
       omt:{type:"vector", url:"https://tiles.openfreemap.org/planet"},
       route:{type:"geojson", maxzoom:16, tolerance:.1, data:{type:"FeatureCollection", features:[]}},
-      isl:{type:"geojson", maxzoom:16, tolerance:.1, data:{type:"FeatureCollection", features:[]}},
-      lanes:{type:"geojson", maxzoom:16, tolerance:.1, data:{type:"FeatureCollection", features:[]}},
-      swk:{type:"geojson", maxzoom:16, tolerance:.1, data:{type:"FeatureCollection", features:[]}},
-      marks:{type:"geojson", maxzoom:16, tolerance:.1, data:{type:"FeatureCollection", features:[]}}
+      gx:{type:"geojson", maxzoom:16, tolerance:.1, data:{type:"FeatureCollection", features:[]}}   /* v834: ilhas, faixas, passeios e riscas numa só fonte (eram 4: cada uma custava processador em todas as imagens) */
     },
     sky:skyFor(th),
     light:{anchor:"map", position:[1.4, 210, 40], intensity:th === "night" ? .35 : .5, color:th === "night" ? "#bcd2ff" : "#ffffff"},
@@ -64,11 +61,11 @@
       {id:"lugrass", type:"fill", source:"omt", "source-layer":"landuse", filter:["in", ["get", "class"], ["literal", ["grass", "cemetery", "pitch", "playground", "garden"]]], paint:{"fill-pattern":"grass"}},
       {id:"water", type:"fill", source:"omt", "source-layer":"water", paint:{"fill-pattern":"agua"}},
       {id:"walk", type:"line", source:"omt", "source-layer":"transportation", filter:["all", ["==", ["get", "class"], "path"], ["!=", ["get", "brunnel"], "tunnel"]], layout:{"line-cap":"round", "line-join":"round"}, paint:{"line-pattern":"calc", "line-width":W(2.2)}},
-      {id:"islG", type:"fill", source:"isl", paint:{"fill-pattern":"grass"}},
+      {id:"islG", type:"fill", source:"gx", filter:["==", ["get", "g"], "isl"], paint:{"fill-pattern":"grass"}},
       {id:"rail", type:"line", source:"omt", "source-layer":"transportation", filter:["all", ["==", ["get", "class"], "rail"], ["!=", ["get", "brunnel"], "tunnel"]], paint:{"line-color":pick("rail", th), "line-width":W(1.6)}},
       /* v798: passeios ao lado das ruas (calçada) com lancil do lado da estrada */
-      {id:"swk", type:"line", source:"swk", minzoom:15, layout:{"line-cap":"butt", "line-join":"round"}, paint:{"line-pattern":"calc", "line-width":W(2.3)}},
-      {id:"swkK", type:"line", source:"swk", minzoom:15, layout:{"line-join":"round"}, paint:{"line-color":pick("kerb", th), "line-width":W(.3), "line-offset":["interpolate", ["exponential", 2], ["zoom"], 12, ["*", ["get", "s"], -1.15 * .53 / 16], 20, ["*", ["get", "s"], -1.15 * .53 * 16], 24, ["*", ["get", "s"], -1.15 * .53 * 256]]}},
+      {id:"swk", type:"line", source:"gx", filter:["==", ["get", "g"], "swk"], minzoom:15, layout:{"line-cap":"butt", "line-join":"round"}, paint:{"line-pattern":"calc", "line-width":W(2.3)}},
+      {id:"swkK", type:"line", source:"gx", filter:["==", ["get", "g"], "swk"], minzoom:15, layout:{"line-join":"round"}, paint:{"line-color":pick("kerb", th), "line-width":W(.3), "line-offset":["interpolate", ["exponential", 2], ["zoom"], 12, ["*", ["get", "s"], -1.15 * .53 / 16], 20, ["*", ["get", "s"], -1.15 * .53 * 16], 24, ["*", ["get", "s"], -1.15 * .53 * 256]]}},
       {id:"kerb", type:"line", source:"omt", "source-layer":"transportation", filter:["all", ["in", ["get", "class"], ["literal", Object.keys(RW)]], ["!=", ["get", "brunnel"], "tunnel"]], layout:{"line-cap":"round", "line-join":"round"},
         paint:{"line-color":pick("kerb", th), "line-width":["interpolate", ["exponential", 2], ["zoom"], 12, ["*", roadW, .53 / 16 * 1.25], 20, ["*", roadW, .53 * 16 * 1.06], 24, ["*", roadW, .53 * 256 * 1.06]]}},
       {id:"road", type:"line", source:"omt", "source-layer":"transportation", filter:["all", ["in", ["get", "class"], ["literal", Object.keys(RW)]], ["!=", ["get", "brunnel"], "tunnel"]], layout:{"line-cap":"round", "line-join":"round"},
@@ -78,10 +75,10 @@
         paint:{"line-color":pick("dash", th), "line-width":W(.2), "line-opacity":.9, "line-dasharray":[12, 18]}},
       {id:"centerFast", type:"line", source:"omt", "source-layer":"transportation", minzoom:15, filter:["all", ["in", ["get", "class"], ["literal", ["motorway", "trunk"]]], ["!=", ["get", "oneway"], 1], ["!=", ["get", "brunnel"], "tunnel"]],
         paint:{"line-color":pick("dash", th), "line-width":W(.2), "line-opacity":.9}},
-      {id:"edgeL", type:"line", source:"marks", minzoom:16, filter:["==", ["get", "k"], 0], paint:{"line-color":pick("dash", th), "line-width":W(.16), "line-opacity":.9}},
-      {id:"yieldL", type:"line", source:"marks", minzoom:16, filter:["==", ["get", "k"], 1], paint:{"line-color":pick("dash", th), "line-width":W(.45), "line-opacity":.95, "line-dasharray":[1, 1]}},
-      {id:"lanes", type:"line", source:"lanes", minzoom:16, paint:{"line-color":pick("dash", th), "line-width":W(.18), "line-opacity":.85, "line-dasharray":[12, 18]}},
-      {id:"islK", type:"line", source:"isl", paint:{"line-color":pick("kerb", th), "line-width":W(.8)}},
+      {id:"edgeL", type:"line", source:"gx", minzoom:16, filter:["all", ["==", ["get", "g"], "marks"], ["==", ["get", "k"], 0]], paint:{"line-color":pick("dash", th), "line-width":W(.16), "line-opacity":.9}},
+      {id:"yieldL", type:"line", source:"gx", minzoom:16, filter:["all", ["==", ["get", "g"], "marks"], ["==", ["get", "k"], 1]], paint:{"line-color":pick("dash", th), "line-width":W(.45), "line-opacity":.95, "line-dasharray":[1, 1]}},
+      {id:"lanes", type:"line", source:"gx", filter:["==", ["get", "g"], "lanes"], minzoom:16, paint:{"line-color":pick("dash", th), "line-width":W(.18), "line-opacity":.85, "line-dasharray":[12, 18]}},
+      {id:"islK", type:"line", source:"gx", filter:["==", ["get", "g"], "isl"], paint:{"line-color":pick("kerb", th), "line-width":W(.8)}},
       {id:"routeGlow", type:"line", source:"route", filter:["==", ["get", "t"], 0], layout:{"line-cap":"round", "line-join":"round"}, paint:{"line-color":["match", ["get", "c"], 1, "#ff9a1f", 2, "#ff3b30", pick("routeGlow", th)], "line-width":W(5.6), "line-blur":W(2.4), "line-opacity":.45}},
       {id:"route", type:"line", source:"route", filter:["==", ["get", "t"], 0], layout:{"line-cap":"round", "line-join":"round"}, paint:{"line-color":["match", ["get", "c"], 1, "#ff9a1f", 2, "#ff3b30", pick("route", th)], "line-width":W(3.2), "line-opacity":.92}},
       /* v783: troço do percurso dentro de um túnel — tracejado e esbatido */
@@ -209,6 +206,12 @@
   const putImgs = (t, upd) => { const I = IMG(t); Object.entries(I).forEach(([k, v]) => { try{ if(map.hasImage(k)) map.updateImage(k, v); else map.addImage(k, v, {pixelRatio:PR(k)}); }catch(e){} }); };
 
   /* ---------- mapa ---------- */
+  const GX = {}; let gxT = 0; const setGx = (g, F) => { F.forEach(f => { (f.properties = f.properties || {}).g = g; }); GX[g] = F; clearTimeout(gxT); gxT = setTimeout(() => { try{ const s = map.getSource("gx"); if(s) s.setData({type:"FeatureCollection", features:[].concat(...Object.values(GX))}); }catch(e){} }, 0); };
+  /* v834: escolher os mosaicos à vista é metade do trabalho de processador de cada imagem. Com o carro a andar em frente a escolha
+     quase não muda: refaz-se no máximo a cada 130 ms, ou logo que ande 3 m, rode 1,5° ou mude o zoom */
+  const poupa = f => { let u = 0, k = null; return function(tr){ const n = performance.now(), c = tr.center, q = [c.lat, c.lng, tr.bearing, tr.zoom, tr.pitch, tr.height, tr.width];
+      if(k && n - u < 130 && Math.abs(q[0] - k[0]) * 110540 < 3 && Math.abs(q[1] - k[1]) * 87000 < 3 && Math.abs(((q[2] - k[2] + 540) % 360) - 180) < 1.5 && Math.abs(q[3] - k[3]) < .02 && Math.abs(q[4] - k[4]) < .5 && q[5] === k[5] && q[6] === k[6]){ map._sourcesDirty = true; return; }
+      u = n; k = q; return f.apply(this, arguments); }; };
   let ligT = 0;   /* quando o relevo mudou: dá 6 s para carregar antes de avaliar a fluidez */
   const BL = {max:0, n:0, q:0, s:0, js:0, jn:0};   /* v830: pior bloqueio e número de bloqueios (> 250 ms) entre registos — a média escondia-os */
   let map = null, th = themeName(), ready = false, t0 = performance.now();
@@ -222,7 +225,7 @@
   let errs = 0;
   map.on("styleimagemissing", e => { try{ if(!map.hasImage(e.id)){ const I = IMG(th); if(I[e.id]) map.addImage(e.id, I[e.id], {pixelRatio:PR(e.id)}); } }catch(x){} });
   map.on("error", e => { errs++; if(errs <= 3) log("vista 3D (mapa vetorial): erro", {erro:String(e && e.error && e.error.message || e).slice(0, 160)}); });
-  map.on("load", () => { ready = true; log("vista 3D: mapa vetorial (MapLibre) pronto", {ms:Math.round(performance.now() - t0)}); putImgs(th); addCar(); setRoute(true); try{ reliefApply(); }catch(e){} });
+  map.on("load", () => { ready = true; try{ map.style._updateSources = poupa(map.style._updateSources.bind(map.style)); }catch(e){} log("vista 3D: mapa vetorial (MapLibre) pronto", {ms:Math.round(performance.now() - t0)}); putImgs(th); addCar(); setRoute(true); try{ reliefApply(); }catch(e){} });
   /* ---------- v828: relevo do terreno. Alturas abertas (Terrarium, AWS Open Data / Mapzen) — o MapLibre deforma o chão e as ruas
      e cada objeto 3D (casas, árvores, candeeiros, sinais, carro) é posto à altura do terreno no seu sítio. Botão ⛰ liga/desliga. ---------- */
   const DEM_URL = "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png", DZ = 14;
@@ -247,13 +250,13 @@
   window.__fsdElev = elevAt;
   /* v831: relevo leve. O MapLibre desenhava o terreno com 33 mil triângulos por mosaico (um ponto a cada 80 cm, com alturas que só mudam de
      8 em 8 m), duas vezes por imagem; a segunda só servia para saber se os marcadores ficavam atrás de um monte, e para isso
-     parava a placa gráfica uma vez por marcador (readPixels). Agora: malha de 24 × 24 e sem essa segunda passagem. */
-  const leveTerr = () => { try{ const tr = map.terrain, pt = map.painter; if(tr && tr.meshSize === 128){ tr.meshSize = 24; tr._meshCache = {}; }
+     parava a placa gráfica uma vez por marcador (readPixels). Agora: malha de 32 × 32 e sem essa segunda passagem. */
+  const leveTerr = () => { try{ const tr = map.terrain, pt = map.painter; if(tr && tr.meshSize === 128){ tr.meshSize = 32; tr._meshCache = {}; }
       /* v832: o chão com relevo é pintado em mosaicos guardados na placa gráfica. O MapLibre só guardava 30: com mais do que isso à vista
          (câmara baixa, encostas) nenhum servia para a imagem seguinte e eram todos repintados em cada imagem. Agora: espaço para 120,
-         com 768 px (com 512 as riscas ao longe desapareciam) e, quando os dados mudam, repinta no máximo 2 por imagem (os outros ficam como estavam) */
-      const R = pt && pt.renderToTexture; if(R && R.pool && !R._leve){ R._leve = 1; R.pool._size = 120; if(!R.pool._objects.length) R.pool._tileSize = 768; const go = R.pool.getOrCreateFreeObject.bind(R.pool); R.pool.getOrCreateFreeObject = () => { const P = R.pool; if(P._objects.length < 44){ const n = P._createObject(P._objects.length); P._objects.push(n); return n; } return go(); };   /* enche primeiro, para não tirar o lugar a um mosaico à vista */ try{ const cx = pt.context; if(cx.extTextureFilterAnisotropicMax > 4) cx.extTextureFilterAnisotropicMax = 4; }catch(e){}
-        const tm = tr.tileManager, live = q => q.rtt && q.rtt.length && q.rtt.every(r => { const o = r && R.pool._objects[r.id]; return o && o.stamp === r.stamp; });
+         com 1024 px e, quando os dados mudam, repinta no máximo 2 por imagem (os outros ficam como estavam) */
+      const R = pt && pt.renderToTexture; if(R && R.pool && !R._leve){ R._leve = 1; R.pool._size = 120; if(!R.pool._objects.length) R.pool._tileSize = 1024; const go = R.pool.getOrCreateFreeObject.bind(R.pool); R.pool.getOrCreateFreeObject = () => { const P = R.pool; if(P._objects.length < 26){ const n = P._createObject(P._objects.length); P._objects.push(n); return n; } return go(); };   /* enche primeiro, para não tirar o lugar a um mosaico à vista */ try{ const cx = pt.context; if(cx.extTextureFilterAnisotropicMax > 4) cx.extTextureFilterAnisotropicMax = 4; }catch(e){}
+        const tm = tr.tileManager; tm.tileSize = 1024;   /* v834: mosaicos com o dobro do lado — um quarto da quantidade */ tm.update = poupa(tm.update.bind(tm)); const live = q => q.rtt && q.rtt.length && q.rtt.every(r => { const o = r && R.pool._objects[r.id]; return o && o.stamp === r.stamp; });
         tm.freeRtt = e => { for(const k in tm._tiles){ const q = tm._tiles[k]; if(!e || q.tileID.equals(e) || q.tileID.isChildOf(e) || e.isChildOf(q.tileID)) q._suja = 1; } };
         const pr = R.prepareForRender.bind(R); R.prepareForRender = (st, z) => { const L = tm.getRenderableTiles(), old = L.map(q => live(q) ? q.rtt : null); pr(st, z); const w = [];
           L.forEach((q, i) => { if(!old[i]){ q._suja = 0; q.rtt = []; return; } if(q._suja || !q.rtt.length){ q.rtt = old[i]; if(!q._suja) q._suja = 1; w.push(q); } });
@@ -914,7 +917,7 @@
           const ux = (q[1] - p[1]) * 87000 / L, uy = (q[0] - p[0]) * 110540 / L, W = DWf(r) / 2, s0 = r.oneway ? -W : 0;   /* faixa de entrada = do lado direito de quem chega */
           const side = e === 0 ? -1 : 1, P0 = [c[1] + uy * s0 * side / 87000, c[0] - ux * s0 * side / 110540], P1 = [c[1] + uy * W * side / 87000, c[0] - ux * W * side / 110540];
           F.push({type:"Feature", properties:{k:1}, geometry:{type:"LineString", coordinates:[P0, P1]}}); }); });
-    }catch(e){} const s = map.getSource("marks"); if(s) s.setData({type:"FeatureCollection", features:F}); return F.length; };
+    }catch(e){} setGx("marks", F); return F.length; };
   /* água a mexer e estrada molhada */
   let wetOn = null;
   const waterTick = () => { try{ if(!ready || !map.hasImage("agua") || RLF() || ema > 30 || window.__fsdPhoto) return;   /* v831: a água só mexe se houver água à vista e folga */
@@ -978,13 +981,13 @@
     try{ const F = []; roads.filter(r => r.round && r.pts.length > 5).forEach(r => { const P = r.pts, cl = P.reduce((a, p) => a + p[0], 0) / P.length, co = P.reduce((a, p) => a + p[1], 0) / P.length;
         const rad = P.reduce((a, p) => a + Math.hypot((p[0] - cl) * 110540, (p[1] - co) * 87000), 0) / P.length - (r.w || 7) * RK / 2 - .5; if(!(rad > 1.5) || rad > 80) return;
         const ring = []; for(let i = 0; i <= 32; i++){ const a = i / 32 * 2 * Math.PI; ring.push([co + Math.sin(a) * rad / 87000, cl + Math.cos(a) * rad / 110540]); } F.push({type:"Feature", geometry:{type:"Polygon", coordinates:[ring]}}); });
-      const src = map.getSource("isl"); if(src) src.setData({type:"FeatureCollection", features:F}); }catch(e){}
+      setGx("isl", F); }catch(e){}
     let nSwk = 0, nMk = 0;
     /* v778: separadores de faixas onde o OpenStreetMap diz quantas vias tem a rua */
     try{ const LF = [], off = (P, d) => { const o = []; for(let i = 0; i < P.length; i++){ const a = P[Math.max(0, i - 1)], c = P[Math.min(P.length - 1, i + 1)], k = Math.cos(P[i][0] * Math.PI / 180); let dx = (c[1] - a[1]) * k, dy = c[0] - a[0]; const nn = Math.hypot(dx, dy) || 1; dx /= nn; dy /= nn; o.push([P[i][1] + dy * d / 111320 / k, P[i][0] - dx * d / 110540]); } return o; };
       roadsG.forEach(r => { const n = r.lanes || 0; if(n < 2 || r.round) return; const RWd = Math.max(DWf(r), n * 3.3), lw = RWd / n;
         for(let j = 1; j < n; j++){ const d = j * lw - RWd / 2; if(!r.oneway && Math.abs(d) < .4) continue; LF.push({type:"Feature", geometry:{type:"LineString", coordinates:off(r.pts, d)}}); } });
-      const ls = map.getSource("lanes"); if(ls) ls.setData({type:"FeatureCollection", features:LF});
+      setGx("lanes", LF);
       /* v798: passeios — onde o OSM diz que há (sidewalk=both/left/right); sem essa etiqueta, nas ruas urbanas com casas ao lado */
       const SW = [], BC = new Map(), CC = .0004; (D.bld || []).forEach(bb => { const p = bb.pts && bb.pts[0]; if(!p || !near(p, 900)) return; const k = Math.floor(p[0] / CC) + "," + Math.floor(p[1] / CC); BC.set(k, (BC.get(k) || 0) + 1); });
       const built = r => { let n = 0; for(let i = 0; i < r.pts.length; i += 2){ const p = r.pts[i]; for(let a = -1; a <= 1; a++) for(let b2 = -1; b2 <= 1; b2++) n += BC.get((Math.floor(p[0] / CC) + a) + "," + (Math.floor(p[1] / CC) + b2)) || 0; if(n >= 3) return true; } return false; };
@@ -992,7 +995,7 @@
         if(/^(both|yes)$/.test(sw)) sides = [1, -1]; else if(sw === "right") sides = [1]; else if(sw === "left") sides = [-1];
         else if(!sw && /^(residential|unclassified|living_street|tertiary|secondary|primary|tertiary_link|secondary_link)$/.test(r.hw || "residential") && DWf(r) < 22 && built(r)) sides = [1, -1];
         const d = DWf(r) / 2 + 1.15; sides.forEach(sd => SW.push({type:"Feature", properties:{s:sd}, geometry:{type:"LineString", coordinates:off(r.pts, d * sd)}})); });
-      const ss = map.getSource("swk"); if(ss) ss.setData({type:"FeatureCollection", features:SW}); nSwk = SW.length; nMk = markRoads(D, roadsG, near, off); }catch(e){}
+      setGx("swk", SW); nSwk = SW.length; nMk = markRoads(D, roadsG, near, off); }catch(e){}
     /* v780: linhas de paragem brancas antes dos semáforos e dos STOP (uma em cada sentido, na metade direita da rua) */
     try{ const SL = []; (D.sig || []).filter(x => near([x.lat, x.lon], 600)).forEach(x => { const o = brg([x.lat, x.lon]), q = mx(x.lat, x.lon), hw = o.w * RK / 2;
         /* v783: se o semáforo está no percurso, uma só linha, no sentido em que vais, antes do semáforo */
@@ -1130,7 +1133,9 @@
         car.rend.resetState();
         if(props.g && PO){ const po = ML.MercatorCoordinate.fromLngLat([PO.lon, PO.lat], 0), ps = po.meterInMercatorCoordinateUnits();
           const LP = new T.Matrix4().makeTranslation(po.x, po.y, po.z).multiply(new T.Matrix4().makeScale(ps, ps, ps)).multiply(new T.Matrix4().makeRotationX(Math.PI / 2));
-          car.cam.projectionMatrix = M.clone().multiply(LP); try{ shadowFrame(gl); }catch(e){} car.rend.render(props.scene, car.cam); }
+          car.cam.projectionMatrix = M.clone().multiply(LP); let sf = false; try{ sf = shadowFrame(gl); }catch(e){}
+          props.scene.matrixWorldAutoUpdate = false; if(sf || props.mg !== props.g || !(props.mn = ((props.mn || 0) + 1) % 10)){ props.mg = props.g; props.scene.updateMatrixWorld(); }   /* v834: casas, árvores e sinais estão parados */
+          car.rend.render(props.scene, car.cam); }
         car.cam.projectionMatrix = M.multiply(L); car.rend.toneMapping = T.ACESFilmicToneMapping; car.rend.toneMappingExposure = th === "night" ? 1 : 1.15; car.rend.render(car.scene, car.cam); car.rend.toneMapping = T.NoToneMapping; }});
   };
 
