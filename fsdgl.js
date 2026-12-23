@@ -397,7 +397,7 @@
   /* ---------- v793: percurso colado às ruas desenhadas (OSM), na faixa certa, e carro a andar por cima dele sem saltos ---------- */
   /* grelha de troços de rua (dados da box/Overpass, os mesmos do mapa) */
   let SG = null, SGt = null; const SGC = .0005;
-  const segGrid = () => { const D = window.__fsdData; if(!D || !D.roads || !D.roads.length) return null; if(SGt === D.t) return SG; SGt = D.t; SG = new Map();
+  const segGrid = () => { const D = window.__fsdData; if(!D || !D.roads || !D.roads.length) return null; const sk = Math.max(D.t || 0, D.tr || 0); if(SGt === sk) return SG; SGt = sk; SG = new Map();
     D.roads.forEach((r, ri) => { if((r.w || 6) < 3.5) return; for(let i = 1; i < r.pts.length; i++){ const a = r.pts[i - 1], b = r.pts[i];
       const la0 = Math.min(a[0], b[0]) - .00015, la1 = Math.max(a[0], b[0]) + .00015, lo0 = Math.min(a[1], b[1]) - .0002, lo1 = Math.max(a[1], b[1]) + .0002;
       for(let x = Math.floor(la0 / SGC); x <= Math.floor(la1 / SGC); x++) for(let y = Math.floor(lo0 / SGC); y <= Math.floor(lo1 / SGC); y++){ const k = x + "," + y; if(!SG.has(k)) SG.set(k, []); SG.get(k).push([a, b, r, ri]); } } });
@@ -454,11 +454,7 @@
   const jamRanges = () => { const TR = window.__TR, off = cfg.trafficOn === false, J = off ? [] : (TR && TR.jams || []), A = off ? [] : (TR && TR.alerts || []).filter(a => a.jam), ol = ownJam();
     const k = (nv.r && nv.r.total) + ":" + J.length + ":" + (J[0] && J[0].id) + ":" + (J.length && J[J.length - 1].id) + ":" + A.length + ":" + ol + ":" + (ol ? Math.round((nv.s || 0) / 25) : 0);
     if(k === jamKey) return JR; jamKey = k; JR = []; const P = nv.r.pts, C = nv.r.cum; if(!P) return JR;
-    let s0 = 90, n0 = -90, w0 = 180, e0 = -180; P.forEach(p => { s0 = Math.min(s0, p[0]); n0 = Math.max(n0, p[0]); w0 = Math.min(w0, p[1]); e0 = Math.max(e0, p[1]); });
-    const inBox = q => !(q[0] < s0 - .01 || q[0] > n0 + .01 || q[1] < w0 - .012 || q[1] > e0 + .012);
-    const proj = (la, lo, near) => { const kx = KX(la); let b = null; for(let i = 0; i < P.length - 1; i++){ const ax = (P[i][1] - lo) * kx, ay = (P[i][0] - la) * KY, dx = (P[i + 1][1] - P[i][1]) * kx, dy = (P[i + 1][0] - P[i][0]) * KY, L2 = dx * dx + dy * dy;
-        const t = L2 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / L2)) : 0, d = Math.hypot(ax + dx * t, ay + dy * t), sv = C[i] + (C[i + 1] - C[i]) * t;
-        if(!b || d < b.d - .5 || (Math.abs(d - b.d) <= .5 && near != null && Math.abs(sv - near) < Math.abs(b.s - near))) b = {d, s:sv}; } return b; };
+    if(P.length < 2) return JR; const IX = routeIdx(P, C), inBox = () => true, proj = (la, lo, near) => IX.q(la, lo, 45, near);   /* v830: índice do percurso */
     const dens = pts => { const o = []; for(let i = 0; i < pts.length; i++){ o.push(pts[i]); if(i < pts.length - 1){ const a = pts[i], z = pts[i + 1], L = Math.hypot((z[0] - a[0]) * KY, (z[1] - a[1]) * KX(a[0])), n = Math.min(40, Math.floor(L / 15)); for(let q = 1; q < n; q++) o.push([a[0] + (z[0] - a[0]) * q / n, a[1] + (z[1] - a[1]) * q / n]); } } return o.length > 120 ? o.filter((_, i) => i % Math.ceil(o.length / 120) === 0 || i === o.length - 1) : o; };
     const seen = new Set();
     J.forEach(j => { const pts = j.pts; if(!pts || pts.length < 2 || !(j.level >= 2) || !pts.some(inBox)) return;
@@ -906,7 +902,7 @@
   const wetTick = () => { try{ const w = /rain|storm/.test(wxKind()); if(w === wetOn || !ready) return; wetOn = w; const I = IMG(th); if(w){ const c = document.createElement("canvas"); c.width = c.height = 64; const g = c.getContext("2d"); g.putImageData(I.asph, 0, 0);
         g.fillStyle = th === "night" ? "rgba(0,0,0,.35)" : "rgba(30,40,55,.32)"; g.fillRect(0, 0, 64, 64); for(let i = 0; i < 14; i++){ g.fillStyle = th === "night" ? "rgba(255,220,160,.10)" : "rgba(255,255,255,.22)"; g.fillRect(Math.random() * 64, Math.random() * 64, 1 + Math.random() * 2, 6 + Math.random() * 14); }
         map.updateImage("asph", g.getImageData(0, 0, 64, 64)); } else map.updateImage("asph", I.asph); log("vista 3D: estrada", {molhada:w}); }catch(e){} };
-  const buildProps = () => { const D = window.__fsdData; if(!props.scene || !D || !carLL) return;
+  const buildProps = () => { const D = window.__fsdData; if(!props.scene || !D || !carLL || D.hold > Date.now()) return;   /* v830: espera pela junção das ruas da frente, para não construir duas vezes */
     if(!PO || Math.hypot((carLL.lng - PO.lon) * 87000, (carLL.lat - PO.lat) * 110540) > 1500) PO = {lat:carLL.lat, lon:carLL.lng};
     const key = D.t + ":" + PO.lat + th; if(key === propKey) return; propKey = key; arrKey = "";
     if(props.g){ props.root.remove(props.g); props.g.traverse(o => { if(o.geometry) o.geometry.dispose(); }); } const G = props.g = new T.Group(); props.root.add(G);
@@ -916,9 +912,14 @@
     const near = (p, r) => Math.abs(p[0] - carLL.lat) * 110540 < r && Math.abs(p[1] - carLL.lng) * 87000 < r;
     /* passadeiras: riscas brancas alinhadas com a rua mais próxima */
     const roads = (D.roads || []).filter(r => r.pts.some(p => near(p, 800))), br3 = bridgeSet(D), roadsG = br3.size ? roads.filter(r => !br3.has(r)) : roads;   /* roadsG: sem as pontes 3D (essas têm as suas próprias riscas) */
-    const brg = p => { let best = 1e9, b = 0, w = 7, nx = 0, nz = 0; roads.forEach(r => { for(let i = 1; i < r.pts.length; i++){ const a = mx(r.pts[i - 1][0], r.pts[i - 1][1]), c = mx(r.pts[i][0], r.pts[i][1]), q = mx(p[0], p[1]);
-        const dx = c.x - a.x, dz = c.z - a.z, L = dx * dx + dz * dz || 1, t = Math.max(0, Math.min(1, ((q.x - a.x) * dx + (q.z - a.z) * dz) / L)), d = Math.hypot(a.x + dx * t - q.x, a.z + dz * t - q.z);
-        if(d < best){ best = d; b = Math.atan2(dx, dz); w = DWf(r) / RK; nx = a.x + dx * t; nz = a.z + dz * t; } } }); return {b, w, d:best, nx, nz}; };   /* v798: w × RK = largura desenhada */
+    /* rua mais próxima de um ponto. v830: por quadrículas de 40 m (antes percorria todas as ruas para cada árvore, candeeiro e sinal) */
+    const RG = new Map(), RC = 40, RS = []; roads.forEach(r => { const w = DWf(r) / RK; for(let i = 1; i < r.pts.length; i++){ const a = mx(r.pts[i - 1][0], r.pts[i - 1][1]), c = mx(r.pts[i][0], r.pts[i][1]), sg = {x:a.x, z:a.z, dx:c.x - a.x, dz:c.z - a.z, w, m:0}; RS.push(sg);
+      const x1 = Math.floor(Math.max(a.x, c.x) / RC), z1 = Math.floor(Math.max(a.z, c.z) / RC); for(let x = Math.floor(Math.min(a.x, c.x) / RC); x <= x1; x++) for(let z = Math.floor(Math.min(a.z, c.z) / RC); z <= z1; z++){ const k = x * 100003 + z, L = RG.get(k); if(L) L.push(sg); else RG.set(k, [sg]); } } });
+    let bN = 0; const brg = p => { const q = mx(p[0], p[1]), gx = Math.floor(q.x / RC), gz = Math.floor(q.z / RC); let best = 1e9, bs = null, bt = 0; bN++;
+      const tr = g => { if(g.m === bN) return; g.m = bN; const L = g.dx * g.dx + g.dz * g.dz || 1, t = Math.max(0, Math.min(1, ((q.x - g.x) * g.dx + (q.z - g.z) * g.dz) / L)), ex = g.x + g.dx * t - q.x, ez = g.z + g.dz * t - q.z, d = Math.sqrt(ex * ex + ez * ez); if(d < best){ best = d; bs = g; bt = t; } };
+      for(let R = 1; R <= 3 && best > (R - 1) * RC; R++) for(let x = gx - R; x <= gx + R; x++) for(let z = gz - R; z <= gz + R; z++){ if(R > 1 && Math.abs(x - gx) < R && Math.abs(z - gz) < R) continue; const L = RG.get(x * 100003 + z); if(L) L.forEach(tr); }
+      if(best > 3 * RC) RS.forEach(tr); if(!bs) return {b:0, w:7, d:1e9, nx:0, nz:0};
+      return {b:Math.atan2(bs.dx, bs.dz), w:bs.w, d:best, nx:bs.x + bs.dx * bt, nz:bs.z + bs.dz * bt}; };   /* v798: w × RK = largura desenhada */
     /* v798: ponto (coordenadas locais) fora de todas as ruas desenhadas? (nos cruzamentos um poste podia cair na outra rua) */
     const unmx = (x, z) => [PO.lat - z / 110540, PO.lon + x / (111320 * Math.cos(PO.lat * Math.PI / 180))];
     const clearOf = (x, z) => { const o = brg(unmx(x, z)); return o.d > o.w * RK / 2 + .4; };
@@ -1182,7 +1183,7 @@
   ui.innerHTML = '<button type="button" data-rl="1" aria-label="Relevo do terreno" title="Relevo do terreno">⛰</button><button type="button" data-ph="1" aria-label="Vista foto-realista" title="Vista foto-realista (Cesium ion)">🌍</button><button type="button" data-z="1" aria-label="Aproximar">+</button><button type="button" data-z="-1" aria-label="Afastar">−</button><button type="button" data-z="0" aria-label="Distância normal">⤒</button><button type="button" data-th="1" aria-label="Dia ou noite">🌓</button><button type="button" data-v="1" aria-label="Ângulo da câmara">🎥</button>';
   box.appendChild(ui);
   ui.addEventListener("click", e => { const b = e.target.closest("button"); if(!b || !map) return;
-    if(b.dataset.rl){ cfg.fsdRelief = !RLF(); saveCfg(); reliefApply(); try{ toast("Vista 3D: relevo " + (RLF() ? "ligado" : "desligado")); }catch(x){} return; }
+    if(b.dataset.rl){ cfg.fsdRelief = !RLF(); saveCfg(); reliefApply(); log("vista 3D: relevo", {ligado:RLF(), por:"botão"}); try{ toast("Vista 3D: relevo " + (RLF() ? "ligado" : "desligado")); }catch(x){} return; }
     if(b.dataset.ph){ try{ window.__photo3d && window.__photo3d.toggle(); }catch(x){} return; }
     if(b.dataset.v){ cfg.fsdView = ((cfg.fsdView | 0) + 1) % VIEWS.length; saveCfg(); orb.yaw = 0; orb.pitch = 0; frame.k = ""; try{ toast("Vista 3D: " + VIEWS[cfg.fsdView].n); }catch(x){} return; }
     if(b.dataset.th){ const o = ["auto", "day", "night"], i = o.indexOf(cfg.fsdTheme || "auto"); cfg.fsdTheme = o[(i + 1) % 3]; saveCfg(); setTheme(); try{ toast("Vista 3D: " + ({auto:"dia/noite automático", day:"dia", night:"noite"})[cfg.fsdTheme]); }catch(x){} return; }
@@ -1200,14 +1201,15 @@
 
   /* ---------- ciclo: segue o carro ---------- */
   let last = 0, ema = 33, lastLog = 0, wasOn = false;
+  const BL = {max:0, n:0};   /* v830: pior bloqueio e número de bloqueios (> 250 ms) entre registos — a média escondia-os */
   const frame = t => { if(window.__fsdGLFail){ try{ map && map.remove(); }catch(e){} map = null; return; } requestAnimationFrame(frame);
     const on = active(); if(on !== wasOn){ wasOn = on; el.style.display = on ? "block" : "none"; if(on && map) map.resize(); }
     document.body.classList.toggle("fsd3d", on); window.__fsd3dOK = on; if(!on || !map) return;
-    if(t - last < (ema > 45 ? 30 : 15)) return; const dt = last ? Math.min(200, t - last) : 33; last = t; ema = ema * .95 + dt * .05;
+    if(t - last < (ema > 45 ? 30 : 15)) return; const dt0 = last ? t - last : 33, dt = Math.min(200, dt0); if(dt0 < 60000 && document.visibilityState === "visible"){ if(dt0 > BL.max) BL.max = dt0; if(dt0 > 250) BL.n++; } last = t; ema = ema * .95 + dt * .05;
     /* v802: se ficar lento (mais de 30 ms por imagem durante 8 s), desliga primeiro as sombras e depois os carros estacionados */
-    if(ema > 30 && document.visibilityState === "visible" && !cfg.fsdQualFix && !window.__fsdPhoto){ if(!Q2.lowT) Q2.lowT = t; else if(t - Q2.lowT > 8000){ Q2.lowT = t; if(Q2.shadows){ Q2.shadows = false; log("vista 3D: qualidade reduzida", {sem:"sombras", ms:Math.round(ema)}); } else if(Q2.parked){ Q2.parked = false; propKey = ""; log("vista 3D: qualidade reduzida", {sem:"carros estacionados", ms:Math.round(ema)}); }
-      else if(RLF() && !Q2.noRelief && ema > 40){ Q2.noRelief = true; cfg.fsdRelief = false; reliefApply(); log("vista 3D: qualidade reduzida", {sem:"relevo", ms:Math.round(ema)}); try{ toast("Vista 3D: relevo desligado para ficar mais fluido (⛰ volta a ligar)"); }catch(e){} } } } else Q2.lowT = 0;
-    if(t - lastLog > 120000 && !window.__fsdPhoto){ lastLog = t; if(ready) log("vista 3D: fluidez", {ms:Math.round(ema), motor:"maplibre"}); }
+    if(ema > 30 && document.visibilityState === "visible" && !cfg.fsdQualFix && !window.__fsdPhoto){ if(!Q2.lowT) Q2.lowT = t; else if(t - Q2.lowT > 8000){ Q2.lowT = t; if(RLF() && !Q2.noRelief && ema > 40){ Q2.noRelief = true; cfg.fsdRelief = false; reliefApply(); log("vista 3D: qualidade reduzida", {sem:"relevo", ms:Math.round(ema)}); try{ toast("Vista 3D: relevo desligado para ficar mais fluido (⛰ volta a ligar)"); }catch(e){} }   /* v830: o relevo é o mais pesado, sai primeiro */
+      else if(Q2.shadows && !RLF()){ Q2.shadows = false; log("vista 3D: qualidade reduzida", {sem:"sombras", ms:Math.round(ema)}); } else if(Q2.parked){ Q2.parked = false; propKey = ""; log("vista 3D: qualidade reduzida", {sem:"carros estacionados", ms:Math.round(ema)}); } } } else Q2.lowT = 0;
+    if(t - lastLog > 120000 && !window.__fsdPhoto){ lastLog = t; if(ready) log("vista 3D: fluidez", {ms:Math.round(ema), pior_ms:Math.round(BL.max), bloqueios:BL.n, relevo:RLF(), filas:(window.__TR && window.__TR.jams || []).length, motor:"maplibre"}); BL.max = 0; BL.n = 0; }
     const H = document.body.classList.contains("nvFull") ? box.clientHeight : box.clientHeight - 66;
     if(Math.abs(el.clientHeight - H) > 2){ el.style.height = H + "px"; map.resize(); }
     if(t - (frame.rt || 0) > 900){ frame.rt = t; setRoute(); try{ if(props.arr) props.arr.children.forEach(m => { m.visible = m.userData.s > (nv.s || 0) - 3; }); }catch(e){} }
