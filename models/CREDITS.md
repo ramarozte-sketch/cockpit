@@ -13,3 +13,5 @@
 
 - GLTFLoader do three.js r149 (licença MIT) e descodificador meshoptimizer (licença MIT, Arseny Kapoulkine),
   convertidos para script clássico pelo Cockpit.
+
+juniper.vis: lista dos triângulos do modelo que se veem de fora (gerada a partir do juniper.glb, mesma licença).
