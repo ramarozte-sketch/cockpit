@@ -209,6 +209,7 @@
   const putImgs = (t, upd) => { const I = IMG(t); Object.entries(I).forEach(([k, v]) => { try{ if(map.hasImage(k)) map.updateImage(k, v); else map.addImage(k, v, {pixelRatio:PR(k)}); }catch(e){} }); };
 
   /* ---------- mapa ---------- */
+  let ligT = 0;   /* quando o relevo mudou: dá 6 s para carregar antes de avaliar a fluidez */
   const BL = {max:0, n:0, q:0, s:0, js:0, jn:0};   /* v830: pior bloqueio e número de bloqueios (> 250 ms) entre registos — a média escondia-os */
   let map = null, th = themeName(), ready = false, t0 = performance.now();
   try{
@@ -248,12 +249,21 @@
      8 em 8 m), duas vezes por imagem; a segunda só servia para saber se os marcadores ficavam atrás de um monte, e para isso
      parava a placa gráfica uma vez por marcador (readPixels). Agora: malha de 24 × 24 e sem essa segunda passagem. */
   const leveTerr = () => { try{ const tr = map.terrain, pt = map.painter; if(tr && tr.meshSize === 128){ tr.meshSize = 24; tr._meshCache = {}; }
+      /* v832: o chão com relevo é pintado em mosaicos guardados na placa gráfica. O MapLibre só guardava 30: com mais do que isso à vista
+         (câmara baixa, encostas) nenhum servia para a imagem seguinte e eram todos repintados em cada imagem. Agora: espaço para 120,
+         com 768 px (com 512 as riscas ao longe desapareciam) e, quando os dados mudam, repinta no máximo 2 por imagem (os outros ficam como estavam) */
+      const R = pt && pt.renderToTexture; if(R && R.pool && !R._leve){ R._leve = 1; R.pool._size = 120; if(!R.pool._objects.length) R.pool._tileSize = 768; const go = R.pool.getOrCreateFreeObject.bind(R.pool); R.pool.getOrCreateFreeObject = () => { const P = R.pool; if(P._objects.length < 44){ const n = P._createObject(P._objects.length); P._objects.push(n); return n; } return go(); };   /* enche primeiro, para não tirar o lugar a um mosaico à vista */ try{ const cx = pt.context; if(cx.extTextureFilterAnisotropicMax > 4) cx.extTextureFilterAnisotropicMax = 4; }catch(e){}
+        const tm = tr.tileManager, live = q => q.rtt && q.rtt.length && q.rtt.every(r => { const o = r && R.pool._objects[r.id]; return o && o.stamp === r.stamp; });
+        tm.freeRtt = e => { for(const k in tm._tiles){ const q = tm._tiles[k]; if(!e || q.tileID.equals(e) || q.tileID.isChildOf(e) || e.isChildOf(q.tileID)) q._suja = 1; } };
+        const pr = R.prepareForRender.bind(R); R.prepareForRender = (st, z) => { const L = tm.getRenderableTiles(), old = L.map(q => live(q) ? q.rtt : null); pr(st, z); const w = [];
+          L.forEach((q, i) => { if(!old[i]){ q._suja = 0; q.rtt = []; return; } if(q._suja || !q.rtt.length){ q.rtt = old[i]; if(!q._suja) q._suja = 1; w.push(q); } });
+          if(w.length){ w.sort((a, b) => (b._sv || 0) - (a._sv || 0) || b.tileID.canonical.z - a.tileID.canonical.z); w.forEach((q, i) => { if(i < 2){ q.rtt = []; q._suja = 0; q._sv = 0; } else q._sv = (q._sv || 0) + 1; }); map.triggerRepaint(); } BL.rt = w.length; BL.mt = Math.max(BL.mt || 0, L.length); }; }
       if(pt && !pt._leve && pt.maybeDrawDepth){ pt._leve = 1; const o = pt.maybeDrawDepth.bind(pt); pt.maybeDrawDepth = ex => ex ? o(ex) : undefined; } }catch(e){} };
   const reliefApply = () => { if(!map || !ready) return; try{
       if(RLF()){ if(!map.getSource("dem")) map.addSource("dem", {type:"raster-dem", tiles:[DEM_URL], encoding:"terrarium", tileSize:256, maxzoom:14, attribution:"Relevo: Terrarium (Mapzen/AWS Open Data)"});
         map.setTerrain({source:"dem", exaggeration:1}); leveTerr(); }
       else { map.setTerrain(null); clearBridges(); setRoute(true); }
-      propKey = ""; arrKey = ""; }catch(e){ log("vista 3D: relevo falhou", {erro:String(e && e.message || e).slice(0, 100)}); } };
+      BL.max = BL.n = BL.q = BL.s = BL.js = BL.jn = BL.mt = 0; ligT = performance.now(); propKey = ""; arrKey = ""; }catch(e){ log("vista 3D: relevo falhou", {erro:String(e && e.message || e).slice(0, 100)}); } };
   /* põe um grupo de objetos 3D à altura do terreno (e constrói as pontes) */
   const BRG = [];
   const elevGroup = async (G, withBridges) => { if(!RLF() || !G || G.userData.elev || !PO) return; G.userData.elev = 1;
@@ -481,7 +491,7 @@
   let routeR = null;
   let routeS = -1, routeDV = -1, routeJK = "";
   const setRoute = force => { const sNow = Math.max(0, (nv.s || 0) + 4); drCheck(); try{ jamRanges(); }catch(e){}
-    if(!ready || (!force && nv.r === routeR && Math.abs(sNow - routeS) < 12 && routeDV === drV && routeJK === jamKey)) return; routeR = nv.r; routeS = sNow; routeDV = drV; routeJK = jamKey;
+    if(!ready || (!force && nv.r === routeR && Math.abs(sNow - routeS) < (RLF() ? 30 : 12) && routeDV === drV && routeJK === jamKey)) return; routeR = nv.r; routeS = sNow; routeDV = drV; routeJK = jamKey;
     const src = map.getSource("route"); if(!src) return;
     /* pontos: a janela colada (DR) e, depois dela, o resto do percurso deslocado como antes */
     const P = nv.r && nv.r.pts || [], C = nv.r && nv.r.cum || [], out = [], SS = [];
@@ -1217,14 +1227,14 @@
     document.body.classList.toggle("fsd3d", on); window.__fsd3dOK = on; if(!on || !map) return;
     if(t - last < (ema > 45 ? 30 : 15)) return; const dt0 = last ? t - last : 33, dt = Math.min(200, dt0); if(dt0 < 60000 && document.visibilityState === "visible"){ if(frame.mv){ if(dt0 > BL.max) BL.max = dt0; if(dt0 > 250) BL.n++; BL.q++; BL.s += dt; } } last = t; if(frame.mv) ema = ema * .95 + dt * .05;   /* v831: só conta quando o mapa está mesmo a desenhar — parado dava 19 ms e escondia a lentidão */
     /* v831: se ficar lento em andamento (mais de 38 ms por imagem durante 4 s), baixa um degrau de cada vez: resolução, sombras, relevo, carros estacionados, resolução */
-    if(ema > 38 && frame.mv && document.visibilityState === "visible" && !cfg.fsdQualFix && !window.__fsdPhoto){ if(!Q2.lowT) Q2.lowT = t; else if(t - Q2.lowT > 4000){ Q2.lowT = t; const m0 = Math.round(ema);
+    if(ema > 38 && frame.mv && t - ligT > 6000 && document.visibilityState === "visible" && !cfg.fsdQualFix && !window.__fsdPhoto){ if(!Q2.lowT) Q2.lowT = t; else if(t - Q2.lowT > 4000){ Q2.lowT = t; const m0 = Math.round(ema);
       const ql = o => log("vista 3D: qualidade reduzida", Object.assign(o, {ms:m0})), res = r => { Q2.res = r; map.setPixelRatio(r); ql({sem:"resolução", para:r}); };
       if(Q2.res === 1) res(.85);
       else if(Q2.shadows && !RLF()){ Q2.shadows = false; ql({sem:"sombras"}); }
-      else if(RLF()){ cfg.fsdRelief = false; reliefApply(); ql({sem:"relevo"}); try{ toast("Vista 3D: relevo desligado para ficar mais fluido (⛰ volta a ligar)"); }catch(e){} }
       else if(Q2.parked){ Q2.parked = false; propKey = ""; ql({sem:"carros estacionados"}); }
-      else if(Q2.res > .7) res(.7); } } else if(ema <= 38) Q2.lowT = 0;
-    if(t - lastLog > (BL.first ? 60000 : 25000) && BL.q > 60 && !window.__fsdPhoto){ BL.first = 1; lastLog = t; if(!frame.gpu){ try{ frame.gpu = String(window.__carTier().gpu || "?").slice(0, 90); }catch(e){ frame.gpu = "?"; } } const cv = map.getCanvas(); if(ready) log("vista 3D: fluidez", {ms:Math.round(BL.s / BL.q), js_ms:+(BL.js / Math.max(1, BL.jn)).toFixed(1), imagens:BL.q, tela:cv.width + "x" + cv.height, sombras:Q2.shadows, placa:frame.gpu, marcadores:marks.size, pior_ms:Math.round(BL.max), bloqueios:BL.n, relevo:RLF(), filas:(window.__TR && window.__TR.jams || []).length, motor:"maplibre"}); BL.max = BL.n = BL.q = BL.s = BL.js = BL.jn = 0; }
+      else if(Q2.res > .7) res(.7);
+      else if(RLF() && ema > 60){ cfg.fsdRelief = false; reliefApply(); ql({sem:"relevo"}); try{ toast("Vista 3D: relevo desligado para ficar mais fluido (⛰ volta a ligar)"); }catch(e){} } } } else if(ema <= 38) Q2.lowT = 0;   /* v832: o relevo é escolha tua — só sai no fim, se continuar mesmo lento */
+    if(t - lastLog > (BL.first ? 60000 : 25000) && BL.q > 60 && !window.__fsdPhoto){ BL.first = 1; lastLog = t; if(!frame.gpu){ try{ frame.gpu = String(window.__carTier().gpu || "?").slice(0, 90); }catch(e){ frame.gpu = "?"; } } const cv = map.getCanvas(); if(ready) log("vista 3D: fluidez", {ms:Math.round(BL.s / BL.q), js_ms:+(BL.js / Math.max(1, BL.jn)).toFixed(1), imagens:BL.q, tela:cv.width + "x" + cv.height, sombras:Q2.shadows, placa:frame.gpu, marcadores:marks.size, pior_ms:Math.round(BL.max), bloqueios:BL.n, relevo:RLF(), mosaicos:RLF() ? BL.mt || 0 : 0, vista:cfg.fsdView | 0, filas:(window.__TR && window.__TR.jams || []).length, motor:"maplibre"}); BL.mt = BL.max = BL.n = BL.q = BL.s = BL.js = BL.jn = 0; }
     const H = document.body.classList.contains("nvFull") ? box.clientHeight : box.clientHeight - 66;
     if(Math.abs(el.clientHeight - H) > 2){ el.style.height = H + "px"; map.resize(); }
     if(t - (frame.rt || 0) > 900){ frame.rt = t; setRoute(); try{ if(props.arr) props.arr.children.forEach(m => { m.visible = m.userData.s > (nv.s || 0) - 3; }); }catch(e){} }
