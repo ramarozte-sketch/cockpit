@@ -259,10 +259,13 @@
           L.forEach((q, i) => { if(!old[i]){ q._suja = 0; q.rtt = []; return; } if(q._suja || !q.rtt.length){ q.rtt = old[i]; if(!q._suja) q._suja = 1; w.push(q); } });
           if(w.length){ w.sort((a, b) => (b._sv || 0) - (a._sv || 0) || b.tileID.canonical.z - a.tileID.canonical.z); w.forEach((q, i) => { if(i < 2){ q.rtt = []; q._suja = 0; q._sv = 0; } else q._sv = (q._sv || 0) + 1; }); map.triggerRepaint(); } BL.rt = w.length; BL.mt = Math.max(BL.mt || 0, L.length); }; }
       if(pt && !pt._leve && pt.maybeDrawDepth){ pt._leve = 1; const o = pt.maybeDrawDepth.bind(pt); pt.maybeDrawDepth = ex => ex ? o(ex) : undefined; } }catch(e){} };
+  /* v833: o botão ⛰ mostra se o relevo está ligado */
+  const reliefBt = () => { try{ const b = document.querySelector('#fsdZoomUi [data-rl]'); if(b){ b.classList.toggle("lig", RLF()); b.setAttribute("aria-pressed", RLF() ? "true" : "false"); } }catch(e){} };
   const reliefApply = () => { if(!map || !ready) return; try{
       if(RLF()){ if(!map.getSource("dem")) map.addSource("dem", {type:"raster-dem", tiles:[DEM_URL], encoding:"terrarium", tileSize:256, maxzoom:14, attribution:"Relevo: Terrarium (Mapzen/AWS Open Data)"});
         map.setTerrain({source:"dem", exaggeration:1}); leveTerr(); }
       else { map.setTerrain(null); clearBridges(); setRoute(true); }
+      reliefBt(); if(BL.q > 15) log("vista 3D: fluidez até mudar o relevo", {relevo:!!BL.rl, ms:Math.round(BL.s / BL.q), js_ms:+(BL.js / Math.max(1, BL.jn)).toFixed(1), imagens:BL.q, pior_ms:Math.round(BL.max), mosaicos:BL.mt || 0, vista:cfg.fsdView | 0}); BL.rl = RLF();
       BL.max = BL.n = BL.q = BL.s = BL.js = BL.jn = BL.mt = 0; ligT = performance.now(); propKey = ""; arrKey = ""; }catch(e){ log("vista 3D: relevo falhou", {erro:String(e && e.message || e).slice(0, 100)}); } };
   /* põe um grupo de objetos 3D à altura do terreno (e constrói as pontes) */
   const BRG = [];
@@ -1202,7 +1205,7 @@
   const VIEWS = [{n:"atrás do carro", p:0, z:0, top:.42}, {n:"perto", p:9, z:.7, top:.5}, {n:"alto", p:-20, z:-1, top:.34}, {n:"por cima", p:-50, z:-1.5, top:.1}];
   const ui = document.createElement("div"); ui.id = "fsdZoomUi";
   ui.innerHTML = '<button type="button" data-rl="1" aria-label="Relevo do terreno" title="Relevo do terreno">⛰</button><button type="button" data-ph="1" aria-label="Vista foto-realista" title="Vista foto-realista (Cesium ion)">🌍</button><button type="button" data-z="1" aria-label="Aproximar">+</button><button type="button" data-z="-1" aria-label="Afastar">−</button><button type="button" data-z="0" aria-label="Distância normal">⤒</button><button type="button" data-th="1" aria-label="Dia ou noite">🌓</button><button type="button" data-v="1" aria-label="Ângulo da câmara">🎥</button>';
-  box.appendChild(ui);
+  box.appendChild(ui); reliefBt();
   ui.addEventListener("click", e => { const b = e.target.closest("button"); if(!b || !map) return;
     if(b.dataset.rl){ cfg.fsdRelief = !RLF(); saveCfg(); reliefApply(); log("vista 3D: relevo", {ligado:RLF(), por:"botão"}); try{ toast("Vista 3D: relevo " + (RLF() ? "ligado" : "desligado")); }catch(x){} return; }
     if(b.dataset.ph){ try{ window.__photo3d && window.__photo3d.toggle(); }catch(x){} return; }
