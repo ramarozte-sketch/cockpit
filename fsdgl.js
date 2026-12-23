@@ -1054,9 +1054,10 @@
   /* v793: ângulos de câmara — atrás (normal), perto, alto, por cima */
   const VIEWS = [{n:"atrás do carro", p:0, z:0, top:.42}, {n:"perto", p:9, z:.7, top:.5}, {n:"alto", p:-20, z:-1, top:.34}, {n:"por cima", p:-50, z:-1.5, top:.1}];
   const ui = document.createElement("div"); ui.id = "fsdZoomUi";
-  ui.innerHTML = '<button type="button" data-z="1" aria-label="Aproximar">+</button><button type="button" data-z="-1" aria-label="Afastar">−</button><button type="button" data-z="0" aria-label="Distância normal">⤒</button><button type="button" data-th="1" aria-label="Dia ou noite">🌓</button><button type="button" data-v="1" aria-label="Ângulo da câmara">🎥</button>';
+  ui.innerHTML = '<button type="button" data-ph="1" aria-label="Vista foto-realista" title="Vista foto-realista (Cesium ion)">🌍</button><button type="button" data-z="1" aria-label="Aproximar">+</button><button type="button" data-z="-1" aria-label="Afastar">−</button><button type="button" data-z="0" aria-label="Distância normal">⤒</button><button type="button" data-th="1" aria-label="Dia ou noite">🌓</button><button type="button" data-v="1" aria-label="Ângulo da câmara">🎥</button>';
   box.appendChild(ui);
   ui.addEventListener("click", e => { const b = e.target.closest("button"); if(!b || !map) return;
+    if(b.dataset.ph){ try{ window.__photo3d && window.__photo3d.toggle(); }catch(x){} return; }
     if(b.dataset.v){ cfg.fsdView = ((cfg.fsdView | 0) + 1) % VIEWS.length; saveCfg(); orb.yaw = 0; orb.pitch = 0; frame.k = ""; try{ toast("Vista 3D: " + VIEWS[cfg.fsdView].n); }catch(x){} return; }
     if(b.dataset.th){ const o = ["auto", "day", "night"], i = o.indexOf(cfg.fsdTheme || "auto"); cfg.fsdTheme = o[(i + 1) % 3]; saveCfg(); setTheme(); try{ toast("Vista 3D: " + ({auto:"dia/noite automático", day:"dia", night:"noite"})[cfg.fsdTheme]); }catch(x){} return; }
     const z = +b.dataset.z; cfg.fsdGlZoom = z ? Math.max(15, Math.min(21.5, (cfg.fsdGlZoom || 20.7) + z * .6)) : 20.7; saveCfg(); });
@@ -1093,7 +1094,8 @@
       const o = {lat:llT.lat + frame.cy / KY, lng:llT.lng + frame.cx / kx}; frame.dl = o; return o; })();
     carLL = ll;
     /* v778: rumo suavizado (sem tremer nas curvas e quando o GPS oscila) e sem redesenhar quando nada mudou (parado no semáforo) */
-    const hd = pz ? pz.hd : window.__nvHead ? window.__nvHead() : 0; let dh = ((hd - carHd + 540) % 360) - 180; carHd = !frame.hd0 ? hd : (carHd + dh * Math.min(1, dt / (Math.abs(dh) > 45 ? 110 : 170)) + 360) % 360; frame.hd0 = 1;   /* v793: o rumo vem da própria estrada à frente; viragens grandes rodam depressa mas sem salto */   /* v785: viragens grandes vão direto (a câmara não varre por dentro dos prédios) */
+    const hd = pz ? pz.hd : window.__nvHead ? window.__nvHead() : 0; let dh = ((hd - carHd + 540) % 360) - 180; carHd = !frame.hd0 ? hd : (carHd + dh * Math.min(1, dt / (Math.abs(dh) > 45 ? 110 : 170)) + 360) % 360; frame.hd0 = 1; window.__fsdCar = {lat:ll.lat, lon:ll.lng, hdg:carHd, t};   /* v823: para a vista foto-realista */
+    if(window.__fsdPhoto) return;   /* v823: com a vista foto-realista por cima, o MapLibre fica parado (não gasta processador) */   /* v793: o rumo vem da própria estrada à frente; viragens grandes rodam depressa mas sem salto */   /* v785: viragens grandes vão direto (a câmara não varre por dentro dos prédios) */
     /* v789: visão 360° — o deslize com um dedo roda a câmara à volta do carro (e para cima/baixo); volta sozinha 6 s depois */
     if(!orb.down && performance.now() - orb.t > 6000 && (Math.abs(orb.yaw) > .3 || Math.abs(orb.pitch) > .3)){ orb.yaw *= .9; orb.pitch *= .9; if(Math.abs(orb.yaw) < .3) orb.yaw = 0; if(Math.abs(orb.pitch) < .3) orb.pitch = 0; }
     const VW = VIEWS[cfg.fsdView | 0] || VIEWS[0], z = (cfg.fsdGlZoom || 20.7) + VW.z, key = ll.lat.toFixed(7) + ll.lng.toFixed(7) + carHd.toFixed(1) + z + H + orb.yaw.toFixed(1) + orb.pitch.toFixed(1) + (cfg.fsdView | 0);

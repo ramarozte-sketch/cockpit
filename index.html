@@ -3691,7 +3691,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v822";
+const APP_VERSION = "v823";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -28904,6 +28904,92 @@ body.dgFull #z100Box .zt{font-size:28px;min-width:96px}
   document.addEventListener("keydown", e => { if(!document.body.classList.contains("pfull") && !(document.fullscreenElement || document.webkitFullscreenElement)) return;
     if(/^(INPUT|TEXTAREA|SELECT)$/.test((e.target || {}).tagName || "") || e.ctrlKey || e.metaKey || e.altKey) return;
     if(e.key === "+" || e.key === "=") { e.preventDefault(); vol(0.05); } else if(e.key === "-") { e.preventDefault(); vol(-0.05); } });   /* ↑/↓ continuam a mudar de canal */
+})();
+</script>
+<style>
+/* v823: vista 3D foto-realista (Google Photorealistic 3D Tiles através do Cesium ion) */
+#cesBox{position:absolute;left:0;top:0;right:0;z-index:5;background:#9cc3e6;display:none}
+#cesBox .cesium-viewer-bottom{right:auto;left:8px;bottom:4px}
+#cesBox .cesium-widget-credits{font-size:10px}
+#cesMsg{position:absolute;left:50%;top:40%;transform:translate(-50%,-50%);z-index:6;padding:10px 16px;border-radius:12px;background:rgba(10,14,20,.82);color:#fff;font:600 15px system-ui;display:none;text-align:center;max-width:80%}
+#fsdZoomUi button[data-ph]{font-size:22px}
+body.photo3d #fsdZoomUi button[data-ph]{background:#2f86ff55}
+</style>
+<script>/* v823: vista 3D foto-realista. Edifícios, árvores e relevo reais (fotografias da Google) carregados em direto pelo Cesium ion
+   com o token do Rui (Definições › Vista 3D foto-realista). Não se guarda nada na box (as regras da Google não o permitem);
+   o browser guarda só a sua própria cache. O carro e a linha do percurso são desenhados por cima, a seguir o GPS. */
+(function(){
+  const CV = "1.124.0", BASE = "https://cdn.jsdelivr.net/npm/cesium@" + CV + "/Build/Cesium/";
+  let loading = null, V = null, C = null, div = null, msg = null, car = null, route = null, rKey = "", groundH = null, lastSample = 0, tiles = null, onRaf = false;
+  const log = (m, o) => { try{ LZ.log(m, o || {}); }catch(e){} };
+  const say = t => { if(!msg) return; msg.textContent = t || ""; msg.style.display = t ? "block" : "none"; };
+  const load = () => loading || (loading = new Promise((ok, no) => { window.CESIUM_BASE_URL = BASE;
+    const l = document.createElement("link"); l.rel = "stylesheet"; l.href = BASE + "Widgets/widgets.css"; document.head.appendChild(l);
+    const sc = document.createElement("script"); sc.src = BASE + "Cesium.js"; sc.onload = () => ok(window.Cesium); sc.onerror = () => { loading = null; no(new Error("não consegui descarregar o Cesium")); }; document.head.appendChild(sc); }));
+  const host = () => document.querySelector(".navmapbox");
+  const fit = () => { const g = document.getElementById("fsdGl"); if(!div || !g) return; div.style.top = g.offsetTop + "px"; div.style.height = g.clientHeight + "px"; div.style.left = g.offsetLeft + "px"; div.style.width = g.clientWidth + "px"; };
+  async function start(){
+    if(!cfg.cesiumTok){ toast("Falta o token do Cesium ion — Definições › Vista 3D foto-realista.", true); try{ show("settings"); setTimeout(() => { const e = document.getElementById("cesTok"); e && e.scrollIntoView({block:"center"}); e && e.focus(); }, 300); }catch(e){} return false; }
+    const h = host(); if(!h) return false;
+    if(!div){ div = document.createElement("div"); div.id = "cesBox"; h.appendChild(div); msg = document.createElement("div"); msg.id = "cesMsg"; h.appendChild(msg); }
+    div.style.display = "block"; fit(); say("A carregar a vista foto-realista…");
+    try{
+      C = await load(); C.Ion.defaultAccessToken = cfg.cesiumTok;
+      if(!V){
+        V = new C.Viewer(div, {baseLayer:false, baseLayerPicker:false, geocoder:false, homeButton:false, sceneModePicker:false, navigationHelpButton:false, animation:false, timeline:false,
+          fullscreenButton:false, infoBox:false, selectionIndicator:false, globe:false, skyAtmosphere:new C.SkyAtmosphere(), msaaSamples:1, useBrowserRecommendedResolution:true});
+        V.scene.skyAtmosphere.show = true; V.scene.fog.enabled = true; V.scene.debugShowFramesPerSecond = false;
+        V.scene.screenSpaceCameraController.enableInputs = false;   /* a câmara segue o carro */
+        tiles = await C.createGooglePhotorealistic3DTileset(undefined, {maximumScreenSpaceError:20, cacheBytes:256 * 1024 * 1024, preloadWhenHidden:false, skipLevelOfDetail:true});
+        V.scene.primitives.add(tiles);
+        car = V.entities.add({position:C.Cartesian3.fromDegrees(-9.14, 38.72, 0), model:{uri:"models/juniper.glb", minimumPixelSize:40, scale:1, heightReference:C.HeightReference.CLAMP_TO_GROUND}});
+        V.scene.preRender.addEventListener(tick);
+        log("vista foto-realista: ligada", {cesium:CV});
+      }
+      say(""); window.__fsdPhoto = true; document.body.classList.add("photo3d"); cfg.fsdPhoto = true; saveCfg();
+      return true;
+    }catch(e){
+      say(""); div.style.display = "none"; window.__fsdPhoto = false; document.body.classList.remove("photo3d");
+      const m = String(e && e.message || e); log("vista foto-realista: falhou", {erro:m.slice(0, 160)});
+      toast(/401|403|Invalid access token|token/i.test(m) ? "O token do Cesium ion foi recusado — confirma-o nas Definições (e os endereços permitidos)." : "Vista foto-realista indisponível: " + m.slice(0, 90), true);
+      return false; }
+  }
+  function stop(){ window.__fsdPhoto = false; document.body.classList.remove("photo3d"); if(div) div.style.display = "none"; say(""); cfg.fsdPhoto = false; saveCfg(); }
+  function tick(){
+    if(!window.__fsdPhoto || !V) return; fit();
+    const P = window.__fsdCar; if(!P) return;
+    const now = performance.now();
+    /* altura do chão debaixo do carro (o modelo encosta-se sozinho; a câmara precisa de saber a altura) */
+    if(now - lastSample > 1200 && tiles){ lastSample = now; const c0 = C.Cartographic.fromDegrees(P.lon, P.lat);
+      V.scene.sampleHeightMostDetailed([c0]).then(r => { if(r && r[0] && isFinite(r[0].height)) groundH = groundH == null ? r[0].height : groundH * .5 + r[0].height * .5; }).catch(() => {}); }
+    const gh = groundH == null ? 0 : groundH, pos = C.Cartesian3.fromDegrees(P.lon, P.lat, gh);
+    car.position = pos; car.orientation = C.Transforms.headingPitchRollQuaternion(pos, new C.HeadingPitchRoll(C.Math.toRadians(P.hdg + 90), 0, 0));
+    const VW = (cfg.fsdView | 0), dist = [42, 24, 80, 150][VW] || 42, pit = [-20, -14, -32, -70][VW] || -20, zk = Math.pow(1.5, 20.7 - (cfg.fsdGlZoom || 20.7));
+    V.camera.lookAt(C.Cartesian3.fromDegrees(P.lon, P.lat, gh + 2), new C.HeadingPitchRange(C.Math.toRadians(P.hdg), C.Math.toRadians(pit), dist * zk));
+    /* linha azul do percurso, colada ao chão */
+    try{ const R = typeof nv !== "undefined" && nv.active && nv.r && nv.r.pts; const k = R ? R.length + ":" + R[0] + ":" + R[R.length - 1] : "";
+      if(k !== rKey){ rKey = k; if(route){ V.entities.remove(route); route = null; }
+        if(R && R.length > 1){ const flat = []; R.forEach(p => flat.push(p[1], p[0])); route = V.entities.add({polyline:{positions:C.Cartesian3.fromDegreesArray(flat), width:9, clampToGround:true, material:C.Color.fromCssColorString("#2f86ff").withAlpha(.9)}}); } } }catch(e){}
+  }
+  window.__photo3d = {toggle(){ if(window.__fsdPhoto) stop(); else start(); }, start, stop};
+  /* volta a ligar sozinha se estava ligada da última vez */
+  setTimeout(() => { try{ if(cfg.fsdPhoto && cfg.cesiumTok){ const w = setInterval(() => { if(window.__fsd3dOK){ clearInterval(w); start(); } }, 1500); } }catch(e){} }, 4000);
+  /* Definições: cartão do token */
+  const mk = () => { const set = document.getElementById("v-settings"); if(!set || document.getElementById("cesCard")) return;
+    const c = document.createElement("div"); c.className = "panel setcard"; c.id = "cesCard";
+    c.innerHTML = `<h2>🌍 Vista 3D foto-realista</h2>
+      <p class="small muted">Edifícios, árvores e relevo reais (fotografias da Google) na vista 3D do mapa, através do Cesium ion (grátis para uso pessoal, ≈ 1000 arranques por mês). Liga-se no botão 🌍 do mapa 3D.</p>
+      <div class="row" style="gap:8px;flex-wrap:wrap"><input type="password" id="cesTok" placeholder="Token do Cesium ion (eyJ…)" autocomplete="off" style="flex:1;min-width:240px">
+      <button class="btn" id="cesSave">Guardar</button><button class="btn" id="cesDel">Apagar</button></div>
+      <p class="small muted" id="cesSt"></p>`;
+    (set.querySelector(".setcard") ? set.querySelector(".setcard").parentElement : set).appendChild(c);
+    const st = () => { document.getElementById("cesSt").textContent = cfg.cesiumTok ? "✓ Token guardado neste browser (" + cfg.cesiumTok.length + " caracteres)." : "Sem token."; };
+    document.getElementById("cesTok").value = cfg.cesiumTok || "";
+    document.getElementById("cesSave").onclick = () => { const v = document.getElementById("cesTok").value.trim().replace(/^["']|["']$/g, ""); if(v && !/^eyJ[\w-]+\.[\w-]+\.[\w-]+$/.test(v)){ toast("Isto não parece um token do Cesium ion (começa por «eyJ» e tem dois pontos).", true); return; }
+      cfg.cesiumTok = v; saveCfg(); st(); toast(v ? "Token guardado. Abre o mapa 3D e toca em 🌍." : "Token apagado."); };
+    document.getElementById("cesDel").onclick = () => { cfg.cesiumTok = ""; cfg.fsdPhoto = false; saveCfg(); document.getElementById("cesTok").value = ""; st(); try{ stop(); }catch(e){} };
+    st(); };
+  mk(); setTimeout(mk, 2000);
 })();
 </script>
 </body>
