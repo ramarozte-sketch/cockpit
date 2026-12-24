@@ -1712,7 +1712,7 @@ body.layout-atv .rail{display:none}
     <div id="tlChip" hidden style="position:fixed;left:12px;bottom:12px;z-index:8600;background:#0d1626ee;border:1px solid #2a4a7a;color:#e8f0ff;border-radius:14px;padding:8px 12px;font-size:15px;box-shadow:0 6px 24px #0008"></div>
     <div id="rdMini" hidden style="position:fixed;right:12px;bottom:12px;z-index:8600;width:230px;height:230px;border-radius:18px;overflow:hidden;border:2px solid #2a4a7a;box-shadow:0 6px 24px #0008;background:#0b0f16">
       <div id="rdMap" style="position:absolute;inset:0"></div>
-      <div style="position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);z-index:500;font-size:22px;filter:drop-shadow(0 0 4px #000)">🔺</div>
+      <div id="rdCar" style="position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);z-index:500;font-size:22px;filter:drop-shadow(0 0 4px #000)">🔺</div>
       <div id="rdNext" style="position:absolute;left:6px;top:6px;z-index:500;background:#000a;color:#fff;border-radius:10px;padding:3px 8px;font-size:13px"></div>
       <button id="rdHide" class="btn" style="position:absolute;right:4px;top:4px;z-index:500;min-height:30px;padding:0 8px"><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" style="vertical-align:-2px"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" fill="none"/></svg></button>
     </div>
@@ -3691,7 +3691,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v839";
+const APP_VERSION = "v840";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -10451,7 +10451,7 @@ function rdTheme(){ const m = cfg.radarTheme || "auto"; if(m !== "auto") return 
 function rdLook(){
   const m = document.getElementById("rdMini"), pos = cfg.radarPos || "br", op = cfg.radarOp != null ? +cfg.radarOp : 85, xy = cfg.radarXY;
   if(!RD.dragging){
-    if(xy){ m.style.left = xy.x * innerWidth + "px"; m.style.top = xy.y * innerHeight + "px"; m.style.right = m.style.bottom = "auto"; }
+    if(xy){ m.style.left = Math.max(0, Math.min(innerWidth - 230, xy.x * innerWidth)) + "px"; m.style.top = Math.max(0, Math.min(innerHeight - 230, xy.y * innerHeight)) + "px";   /* v840: nunca fora do ecrã */ m.style.right = m.style.bottom = "auto"; }
     else { m.style.top = pos[0] === "t" ? "12px" : "auto"; m.style.bottom = pos[0] === "b" ? "12px" : "auto";
       m.style.left = pos[1] === "l" ? "12px" : "auto"; m.style.right = pos[1] === "r" ? "12px" : "auto"; }
   }
@@ -10567,19 +10567,19 @@ async function rdMapInit(){
   rdDrawCams(); return true;
 }
 function rdDrawCams(){
-  if(!RD.map || !window.L) return;
+  const L = window.L; if(!RD.map || !L || !L.divIcon) return;   /* v840: sem isto o L era outra função da app (idioma) e os radares nunca apareciam no mini mapa */
   RD.layer.clearLayers();
   RD.cams.forEach(c => L.marker([c.lat, c.lon], {icon:L.divIcon({className:"", html:'<div style="font-size:20px;filter:drop-shadow(0 0 3px #000)">📷</div>', iconSize:[22, 22], iconAnchor:[11, 11]})}).addTo(RD.layer));
 }
 async function rdTick(){
-  const on = cfg.radarOn || cfg.tollOn;
+  const on = cfg.radarOn || cfg.tollOn || cfg.radarMap;
   { const sh = car?.drive_state?.shift_state; if(!sh || sh === "P") RD.hidden = false; }
   const p = on ? rdPos() : null;
-  const showMini = cfg.radarOn && cfg.radarMap && !RD.hidden && p && $("saver").hidden;
+  const showMini = cfg.radarMap && !RD.hidden && p && $("saver").hidden;
   $("rdMini").hidden = !showMini; rdLook();
   if(!on || !p){ $("rdBanner").hidden = true; $("tlChip").hidden = true; return; }
   /* radares */
-  if(cfg.radarOn){
+  if(cfg.radarOn || showMini){   /* v840: o mini mapa já não depende dos avisos de radar estarem ligados */
     rdLoadCams(p);
     rdFast();   /* v710: o aviso é feito por rdFast (a cada posição do GPS e de 0,5 em 0,5 s) */
     /* radar mais próximo (em qualquer direção): seta a indicar onde fica em relação ao sentido do carro */
@@ -10594,8 +10594,9 @@ async function rdTick(){
       nx.style.fontSize = "16px";
       nx.style.color = near.d < 300 ? "#ffcc33" : "#fff";
     } else { nx.textContent = "Sem radares perto"; nx.style.fontSize = "16px"; nx.style.color = "#fff"; }
-    if(showMini && await rdMapInit()){ RD.map.invalidateSize(); RD.map.setView([p.lat, p.lon], 15, {animate:true}); }
-  } else $("rdBanner").hidden = true;
+    if(showMini && await rdMapInit()){ RD.map.invalidateSize(); RD.map.setView([p.lat, p.lon], 15, {animate:true}); if(p.hd != null) $("rdCar").style.transform = `translate(-50%,-50%) rotate(${Math.round(p.hd)}deg)`; }
+  }
+  if(!cfg.radarOn) $("rdBanner").hidden = true;
   /* portagens: estrada atual com toll=yes */
   if(cfg.tollOn && p.kmh > 30){
     const T = RD.toll;
@@ -10616,10 +10617,10 @@ async function rdTick(){
 $("rdHide").onclick = () => { RD.hidden = true; $("rdMini").hidden = true; toast("Mini mapa escondido até à próxima viagem."); };
 setInterval(rdTick, 2000);
 /* atualiza a posição do carro mais vezes quando os avisos estão ligados */
-setInterval(() => { if((cfg.radarOn || cfg.tollOn) && !RD.gps && typeof driveCheckNow === "function") driveCheckNow(); }, 10000);
+setInterval(() => { if((cfg.radarOn || cfg.tollOn || cfg.radarMap) && !RD.gps && typeof driveCheckNow === "function") driveCheckNow(); }, 10000);
 [["setRadar","radarOn"],["setRadarVoice","radarVoice"],["setRadarMap","radarMap"],["setToll","tollOn"]].forEach(([id, k]) => {
   const el = $(id); el.checked = !!cfg[k];
-  el.onchange = () => { cfg[k] = el.checked; saveCfg(); if(k === "radarMap") RD.hidden = false; rdTick(); };
+  el.onchange = () => { cfg[k] = el.checked; saveCfg(); if(k === "radarMap"){ RD.hidden = false; if(el.checked){ const p = rdPos(); toast(p ? "Mini mapa ligado. Arrasta-o para onde quiseres." : "Mini mapa ligado: aparece assim que houver posição GPS."); try{ LZ.log("mini mapa: ligado", {posicao:!!p, avisosRadar:!!cfg.radarOn}); }catch(e){} } } rdTick(); };
 });
 /* posição, aparência e transparência do mini mapa */
 {
@@ -26923,6 +26924,7 @@ body.dgFull #dgFullBtn{display:none}
 /* v808: em ecrã total só ficam os mostradores e o botão de sair */
 body.dgFull #dashSpeedCard > .row,body.dgFull #dgCredit{display:none !important}
 body.dgFull #dashSpeedCard{padding:10px 12px !important}
+body.dgFull #rdMini{z-index:9100 !important}   /* v840: por cima dos velocímetros em ecrã total (ficava escondido atrás) */
 body.dgFull #dgFullX{top:10px;right:12px;opacity:.75;background:rgba(10,14,20,.7);backdrop-filter:blur(6px)}
 body.dgFull #dgFullX:hover,body.dgFull #dgFullX:active{opacity:1}
 </style>
@@ -28954,7 +28956,7 @@ body.photo3d #fsdZoomUi button[data-ph]{background:#2f86ff55}
   const regista = fim => { if(AQ.tn < 20) return; log("vista foto-realista: fluidez", {ms:Math.round(AQ.ts / AQ.tn), pior_ms:Math.round(AQ.pior), imagens:AQ.tn, qualidade:qOf().n, degrau:autoQ() ? nv3 : null, resolucao:qOf().res, tela:V ? V.canvas.width + "x" + V.canvas.height : "", fim:!!fim}); AQ.tn = AQ.ts = AQ.pior = 0; };
   const mudaNv = (n, ms) => { nv3 = n; AQ.n = AQ.s = AQ.up = AQ.dn = 0; AQ.t0 = performance.now(); applyQ(); try{ localStorage.setItem("ck_cesNv", n); }catch(e){} log("vista foto-realista: ajuste automático", {degrau:n, resolucao:NV[n].res, ms:Math.round(ms)}); };
   /* mede de 4 em 4 s; desce se passar de 45 ms duas vezes seguidas, sobe se ficar 40 s perto do máximo (30 imagens/s) */
-  const mede = tn => { const d = tn - AQ.last; AQ.last = tn; if(d <= 0 || d > 1500 || document.visibilityState !== "visible") return; if(tn - onT < 8000) return;   /* a arrancar */
+  const mede = tn => { if(!V.canvas.clientWidth){ AQ.last = tn; return; } const d = tn - AQ.last; AQ.last = tn; if(d <= 0 || d > 1500 || document.visibilityState !== "visible") return; if(tn - onT < 8000) return;   /* a arrancar */
     AQ.tn++; AQ.ts += d; if(d > AQ.pior) AQ.pior = d; if(!AQ.t1) AQ.t1 = tn; if(tn - AQ.t1 > (AQ.lg ? 60000 : 20000)){ AQ.t1 = tn; AQ.lg = 1; regista(); }
     if(!autoQ()) return; if(!AQ.t0) AQ.t0 = tn; AQ.n++; AQ.s += d; if(tn - AQ.t0 < 4000 || AQ.n < 10) return; const ms = AQ.s / AQ.n; AQ.n = AQ.s = 0; AQ.t0 = tn;
     if(ms > 45){ AQ.up = 0; if(++AQ.dn >= 2 && nv3 < NV.length - 1){ if(AQ.sb && tn - AQ.sb < 30000) AQ.no = nv3; AQ.sb = 0; mudaNv(nv3 + 1, ms); } }   /* não aguentou o degrau para onde tinha acabado de subir: não insiste */

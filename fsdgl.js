@@ -621,7 +621,7 @@
     const S = sai.map(o => { const n = N.get(nKey(o.ll)); if(!n) return null; const m = new T.Mesh(new T.PlaneGeometry(o.w, 5.4), new T.MeshBasicMaterial({color:cor(th === "night" ? 0x27313d : 0xe6f0f8), side:T.DoubleSide})); m.position.set(o.x, n.h + 2.7, o.z); m.rotation.y = o.an; m.frustumCulled = false; G.add(m); return m; }).filter(Boolean);
     if(!TUN.scene){ TUN.scene = new T.Scene(); TUN.root = new T.Group(); TUN.root.scale.z = -1; TUN.scene.add(TUN.root); }
     if(TUN.g){ TUN.root.remove(TUN.g); TUN.g.traverse(o => { if(o.geometry) o.geometry.dispose(); }); } TUN.g = G; TUN.sai = S; TUN.seg = seg; TUN.root.add(G); if(TUN.in) setRoute(true);
-    if(rl){ const T0 = W.reduce((m, {r}) => r.pts.reduce((q, x) => { const h = elevRaw(x[0], x[1]); return h == null ? q : Math.max(q, h); }, m), -1e9), hs = ns.map(n => n.h); log("vista 3D: interior dos túneis", {metros:Math.round(E.reduce((q, e) => q + e.L, 0)), alturas:[Math.round(Math.min(...hs)), Math.round(Math.max(...hs))], monte:Math.round(T0)}); } };
+    if(rl && E.length){ const T0 = W.reduce((m, {r}) => r.pts.reduce((q, x) => { const h = elevRaw(x[0], x[1]); return h == null ? q : Math.max(q, h); }, m), -1e9), hs = ns.map(n => n.h); log("vista 3D: interior dos túneis", {metros:Math.round(E.reduce((q, e) => q + e.L, 0)), alturas:[Math.round(Math.min(...hs)), Math.round(Math.max(...hs))], monte:Math.round(T0)}); } };
   /* altura do chão do túnel neste ponto (mesmo rumo, se dado); null fora dele */
   const tunAlt = (x, z, hx, hz) => { let h = null, bd = 1e9; for(const g of TUN.seg){ const t = ((x - g.ax) * g.ux + (z - g.az) * g.uz) / g.l, m = 2 / g.l; if(t < -m || t > 1 + m) continue; const d = Math.abs((x - g.ax) * -g.uz + (z - g.az) * g.ux); if(d > g.w + 1 || d >= bd || (hx != null && Math.abs(hx * g.ux + hz * g.uz) < .8)) continue; bd = d; h = g.ya + (g.yb - g.ya) * Math.max(0, Math.min(1, t)); } return h; };
   /* desenha o interior: apaga o mapa que já lá está e usa a mesma câmara. As alturas são relativas ao carro, que fica sempre à altura que a câmara está a seguir */
@@ -1351,21 +1351,24 @@
       d.innerHTML = '<div class="sc"><div class="card"><span class="ic">' + (SVG[kind] ? '<svg viewBox="0 0 24 24" aria-hidden="true">' + SVG[kind] + "</svg>" : "<em>" + x.ico + "</em>") + "</span>" +
         (x.lim ? '<span class="lim"><b>' + x.lim + "</b></span>" : "") + '<span class="dst"></span></div><div class="stem"></div><div class="dot"></div></div>';
       if(x.t) d.title = x.t;
-      const mk = new ML.Marker({element:d, anchor:"bottom", pitchAlignment:"viewport", rotationAlignment:"viewport"}); mk._updateOpacity = () => {}; mk._up0 = mk._update; mk._update = e => { if(d.style.display !== "none") mk._up0(e); };   /* v835: os que estão escondidos (longe) não são recolocados */    /* v831: sem ler a placa gráfica por marcador */ mk.setLngLat([x.lon, x.lat]).addTo(map); mk._x = x; marks.set(x.k, mk); });
+      const mk = new ML.Marker({element:d, anchor:"bottom", pitchAlignment:"viewport", rotationAlignment:"viewport"}); mk._updateOpacity = () => {}; mk._up0 = mk._update; mk._update = e => { if(d.style.display !== "none" && !mk._tap) mk._up0(e); };   /* v835: os que estão escondidos (longe) não são recolocados */    /* v831: sem ler a placa gráfica por marcador */ mk.setLngLat([x.lon, x.lat]).addTo(map); mk._x = x; marks.set(x.k, mk); });
     mkTick(true); };
   /* distância, tamanho e opacidade (a cada 0,4 s) */
   let mkT = 0;
   const mkTick = force => { const now = Date.now(); if(!force && now - mkT < 400) return; mkT = now; if(!carLL) return; const kx = 111320 * Math.cos(carLL.lat * Math.PI / 180);
-    for(const [, mk] of marks){ const x = mk._x, el2 = mk.getElement(), dm = Math.hypot((x.lat - carLL.lat) * 110540, (x.lon - carLL.lng) * kx);
-      if(dm > 2500){ if(el2.style.display !== "none") el2.style.display = "none"; continue; } if(el2.style.display === "none"){ el2.style.display = ""; try{ mk._up0(); }catch(e){} }
+    /* v840: com 88 alertas à volta, recolocar todos custava 8 a 11 ms por imagem. Ficam os 24 mais perto que não estejam já para trás */
+    const hr = carHd * Math.PI / 180, ds = []; for(const [, mk] of marks){ const dx = (mk._x.lon - carLL.lng) * kx, dy = (mk._x.lat - carLL.lat) * 110540; mk._d = Math.hypot(dx, dy); if(dx * Math.sin(hr) + dy * Math.cos(hr) < -200) mk._d += 1e5; if(mk._d < 2500) ds.push(mk._d); }
+    ds.sort((a, b) => a - b); const lim = Math.min(2500, ds.length > 24 ? ds[23] : 2500);
+    for(const [, mk] of marks){ const x = mk._x, el2 = mk.getElement(), dm = mk._d;
+      if(dm > lim){ if(el2.style.display !== "none") el2.style.display = "none"; continue; } if(el2.style.display === "none"){ el2.style.display = ""; try{ mk._up0(); }catch(e){} }
       const sc = Math.max(.62, Math.min(1.08, 1.12 - dm / 1800)), op = Math.max(.55, Math.min(1, 1.15 - dm / 2200)); el2.style.setProperty("--s", sc.toFixed(2)); el2.style.setProperty("--o", op.toFixed(2));
       el2.classList.toggle("near", dm < 300); const t = dm < 1000 ? Math.round(dm / 10) * 10 + " m" : (dm / 1000).toFixed(1).replace(".", ",") + " km", sp = el2.querySelector(".dst"); if(sp && sp.textContent !== t) sp.textContent = t; }
     /* v810: sem sobreposições — o mais perto fica; os que tocam num já posto, no cartão da rua ou nos alertas ficam escondidos */
-    try{ const vis = []; for(const [, mk] of marks){ const e2 = mk.getElement(); if(e2.style.display !== "none") vis.push({e:e2, d:Math.hypot((mk._x.lat - carLL.lat) * 110540, (mk._x.lon - carLL.lng) * kx)}); }
+    try{ const vis = []; for(const [, mk] of marks){ const e2 = mk.getElement(); if(e2.style.display !== "none"){ if(mk._tap){ mk._tap = false; try{ mk._up0(); }catch(e){} } vis.push({mk, e:e2, d:Math.hypot((mk._x.lat - carLL.lat) * 110540, (mk._x.lon - carLL.lng) * kx)}); } }
       vis.sort((a, b) => a.d - b.d); const pad = 6, hit = (a, b) => a.left < b.right + pad && a.right > b.left - pad && a.top < b.bottom + pad && a.bottom > b.top - pad;
       const obs = [...document.querySelectorAll("#nvBanner:not([hidden]), #nfAlerts .al, #nfAlerts .more, #trBanner:not([hidden]), #rdBanner:not([hidden]), #fsdZoomUi")].map(o => o.getBoundingClientRect()).filter(r => r.width > 0);
       const kept = []; vis.forEach(v => { v.e.classList.remove("mkHid"); const r = v.e.getBoundingClientRect(); const bad = r.width > 0 && (kept.some(k => hit(r, k)) || obs.some(o => hit(r, o)));
-        v.e.classList.toggle("mkHid", bad); if(!bad && r.width > 0) kept.push(r); }); }catch(e){} };
+        v.e.classList.toggle("mkHid", bad); v.mk._tap = bad;   /* tapado: só volta a ser colocado na próxima verificação */ if(!bad && r.width > 0) kept.push(r); }); }catch(e){} };
 
   /* ---------- botões ---------- */
   /* v793: ângulos de câmara — atrás (normal), perto, alto, por cima */
@@ -1395,6 +1398,9 @@
   const frame = t => { if(window.__fsdGLFail){ try{ map && map.remove(); }catch(e){} map = null; return; } requestAnimationFrame(frame);
     const on = active(); if(on !== wasOn){ wasOn = on; el.style.display = on ? "block" : "none"; if(on && map) map.resize(); if(!on) setTimeout(() => { try{ if(nvMap && nv.follow && nv.pos) nvMap.setView([nv.pos.lat, nv.pos.lon], nvMap.getZoom(), {animate:false}); }catch(e){} }, 60); }
     document.body.classList.toggle("fsd3d", on); window.__fsd3dOK = on; if(!on || !map) return;
+    /* v840: com o mapa fora do ecrã (velocímetros, música, definições…) não se desenha nada. Antes continuava a trabalhar às escondidas, num quadro de 400×300 */
+    if(t - frame.vt > 250 || !frame.vt){ frame.vt = t; const v = el.offsetWidth > 0 && el.offsetHeight > 0; if(v !== !frame.oc){ frame.oc = !v; if(v){ map.resize(); ligT = Math.max(ligT, t - 9000); Q2.lowT = Q2.upT = 0; frame.k = ""; log("vista 3D: mapa à vista outra vez", {parado_s:Math.round((t - (frame.ot || t)) / 1000)}); } else frame.ot = t; } }
+    if(frame.oc){ last = 0; return; }
     if(t - last < (ema > 45 ? 30 : 15)) return; const dt0 = last ? t - last : 33, dt = Math.min(200, dt0); if(dt0 < 60000 && document.visibilityState === "visible"){ if(frame.mv){ if(dt0 > BL.max) BL.max = dt0; if(dt0 > 250) BL.n++; BL.q++; BL.s += dt; } } last = t; if(frame.mv) ema = ema * .95 + dt * .05;   /* v831: só conta quando o mapa está mesmo a desenhar — parado dava 19 ms e escondia a lentidão */
     /* v831: se ficar lento em andamento (mais de 38 ms por imagem durante 4 s), baixa um degrau de cada vez: resolução, sombras, relevo, carros estacionados, resolução */
     if(ema > 38 && frame.mv && t - ligT > 6000 && document.visibilityState === "visible" && !cfg.fsdQualFix && !window.__fsdPhoto){ if(!Q2.lowT) Q2.lowT = t; else if(t - Q2.lowT > 4000){ Q2.lowT = t; const m0 = Math.round(ema);
@@ -1439,7 +1445,7 @@
     if(key === frame.k){ frame.mv = 0; return; } frame.k = key; frame.mv = 1;
     const jA = performance.now(); map.jumpTo({center:[ll.lng, ll.lat], bearing:(carHd + orb.yaw + 360) % 360, zoom:z, pitch:Math.max(0, Math.min(72, 55 + VW.p + orb.pitch)), padding:{top:Math.round(H * VW.top), bottom:0, left:0, right:0}}); if(t - (frame.sk || 0) > 250){ frame.sk = t; skyTick(); } try{ mkTick(); }catch(e){} BL.mv = (BL.mv || 0) + Math.min(500, performance.now() - jA);
   };
-  setInterval(() => { try{ if(map && active()){ setTheme(); setRoute(); setAlerts(); buildProps().catch(e => log("vista 3D: objetos falharam", {e:String(e).slice(0, 90)})); buildArrows(); wxPoll(); skyTick(); sunTick(); wetTick(); if(window.__fsdData && window.__fsdData.t !== bKey) checkSoon(); } }catch(e){} }, 2000);
+  setInterval(() => { try{ if(map && active() && !frame.oc){ setTheme(); setRoute(); setAlerts(); buildProps().catch(e => log("vista 3D: objetos falharam", {e:String(e).slice(0, 90)})); buildArrows(); wxPoll(); skyTick(); sunTick(); wetTick(); if(window.__fsdData && window.__fsdData.t !== bKey) checkSoon(); } }catch(e){} }, 2000);
   requestAnimationFrame(frame);
   log("vista 3D: motor MapLibre ativo", {v:ML.getVersion ? ML.getVersion() : "5"});
 })();
