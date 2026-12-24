@@ -21,12 +21,13 @@
   const themeName = () => { const t = cfg.fsdTheme || "auto"; return t === "auto" ? (sunIsUp() ? "day" : "night") : t; };
   const C = {
     bg:["#eceeec", "#07090d"], land:["#e6e8e4", "#0d1117"], green:["#c9ddbb", "#0f1a13"], water:["#a7c8de", "#081622"],
-    road:["#bfc5cc", "#3b424c"], kerb:["#f7f8f9", "#6b7480"], walk:["#eeebe4", "#262b32"], line:["#f6c445", "#c9a23a"], dash:["#ffffff", "#c9d3df"],
+    road:["#bfc5cc", "#3b424c"], kerb:["#f7f8f9", "#6b7480"], tun:["#8e959d", "#2c323a"], tun0:["#b8bec6", "#3b424c"], tunE:["#6f767e", "#565f69"], walk:["#eeebe4", "#262b32"], line:["#f6c445", "#c9a23a"], dash:["#ffffff", "#c9d3df"],
     bld:["#f1efea", "#3d4550"], rail:["#9aa1a8", "#3a414b"],
     route:["#2f8cff", "#3ea0ff"], routeGlow:["#2f8cff", "#2f8cff"], roof:["#7d848c", "#1d2128"], roof2:["#9a9f9f", "#23272e"], roof3:["#6c7075", "#191c22"]
   };
   const pick = (k, th) => C[k][th === "night" ? 1 : 0];
-  const W = m => ["interpolate", ["exponential", 2], ["zoom"], 12, m * .53 / 16, 20, m * .53 * 16, 24, m * .53 * 256];   /* v791: até ao zoom 24 — antes parava no 20 e, mais perto, as ruas ficavam estreitas em relação ao carro */   /* largura em metros → píxeis, a esta latitude */
+  const MZ = 512 * 65536 / 40075016.7 / Math.cos(39.3 * Math.PI / 180);   /* v838: px por metro no zoom 16 (mosaicos de 512 px, latitude de Portugal). Estava .53 (mosaicos de 256): as ruas saíam com metade da largura e as pontes, em metros a sério, com o dobro */
+  const W = m => ["interpolate", ["exponential", 2], ["zoom"], 12, m * MZ / 16, 20, m * MZ * 16, 24, m * MZ * 256];   /* v791: até ao zoom 24 — antes parava no 20 e, mais perto, as ruas ficavam estreitas em relação ao carro */   /* largura em metros → píxeis, a esta latitude */
   /* v775: larguras perto das reais (antes eram mais largas e a estrada aparecia por baixo das casas nas ruas estreitas) */
   /* v790: larguras como na realidade com passeio incluído (faixas de ~3,5 m + berma): o carro deixou de parecer maior que a rua */
   const RW = {motorway:22, trunk:19, primary:16, secondary:14, tertiary:12, minor:10, service:6, track:4, raceway:12, busway:9};
@@ -34,6 +35,7 @@
   /* v798: largura com que a rua é mesmo desenhada (classe do mapa vetorial ou largura do OSM, a maior) — postes, árvores e passeios ficam fora dela */
   const CLS = hw => !hw ? "" : /^motorway/.test(hw) ? "motorway" : /^trunk/.test(hw) ? "trunk" : /^primary/.test(hw) ? "primary" : /^secondary/.test(hw) ? "secondary" : /^tertiary/.test(hw) ? "tertiary" : hw === "service" ? "service" : hw === "track" ? "track" : hw === "busway" ? "busway" : "minor";
   const DWf = r => Math.max((RW[CLS(r.hw)] || 0), (r.w || 7) * RK);   /* v784: um pouco mais largas (as ruas pareciam estreitas) */
+  const TW = k => ["interpolate", ["exponential", 2], ["zoom"], 12, ["*", ["get", "w"], MZ / 16 * k], 20, ["*", ["get", "w"], MZ * 16 * k], 24, ["*", ["get", "w"], MZ * 256 * k]];
   const roadW = ["match", ["get", "class"], ...Object.entries(RW).flat(), 5];
   /* v785: altura real até 16 m (5 pisos) — os prédios altos encostados à rua tapavam o carro e o percurso, como se viu no vídeo */
   const APTP = ["match", ["%", ["to-number", ["id"], 0], 5], 0, "pre0", 1, "pre1", 2, "pre2", 3, "pre3", "pre4"];
@@ -43,12 +45,14 @@
   const wxKind = () => { const c = WX.code, cl = WX.cloud; if(c == null) return "clear"; if(c >= 95) return "storm"; if(c >= 51) return "rain"; if(c >= 45) return "fog"; if(c === 3 || cl >= 80) return "over"; if(c === 2 || cl >= 35) return "part"; return "clear"; };
   const SKY = {day:{clear:["#4f93d6", "#d9e9f6", "#e2ebf2", .5], part:["#6f9fcc", "#e1e9ef", "#e0e6eb", .55], over:["#9ea8b2", "#cfd5da", "#cdd2d7", .75], rain:["#737d87", "#a5adb5", "#a3abb2", .85], fog:["#bfc5ca", "#d4d8db", "#d2d6d9", 1], storm:["#4b535d", "#828b94", "#858d94", .9]},
     night:{clear:["#02050b", "#13203a", "#0b1017", .5], part:["#060a11", "#192333", "#0d1219", .6], over:["#0e1218", "#20262e", "#141920", .8], rain:["#0b0e13", "#1b2027", "#12161c", .9], fog:["#171b20", "#262b31", "#1c2026", 1], storm:["#08090c", "#161a20", "#0f1216", .9]}};
-  const skyFor = th => { const S = (SKY[th] || SKY.day)[wxKind()] || SKY.day.clear; return {"sky-color":S[0], "horizon-color":S[1], "fog-color":S[2], "fog-ground-blend":S[3], "horizon-fog-blend":.6, "sky-horizon-blend":.65, "atmosphere-blend":0}; };
+  const TUN = {in:false, t:0, L:[], sig:0};   /* v838: túneis */
+  const skyFor = th => { if(TUN.in) return {"sky-color":"#07090c", "horizon-color":"#0c1015", "fog-color":"#0c1015", "fog-ground-blend":.5, "horizon-fog-blend":.6, "sky-horizon-blend":.65, "atmosphere-blend":0}; const S = (SKY[th] || SKY.day)[wxKind()] || SKY.day.clear; return {"sky-color":S[0], "horizon-color":S[1], "fog-color":S[2], "fog-ground-blend":S[3], "horizon-fog-blend":.6, "sky-horizon-blend":.65, "atmosphere-blend":0}; };
   const styleFor = th => ({
     version:8, name:"cockpit-fsd",
     sources:{
       omt:{type:"vector", url:"https://tiles.openfreemap.org/planet"},
       route:{type:"geojson", maxzoom:16, tolerance:.1, data:{type:"FeatureCollection", features:[]}},
+      tun:{type:"geojson", maxzoom:16, tolerance:.1, data:{type:"FeatureCollection", features:[]}},
       gx:{type:"geojson", maxzoom:16, tolerance:.1, data:{type:"FeatureCollection", features:[]}}   /* v834: ilhas, faixas, passeios e riscas numa só fonte (eram 4: cada uma custava processador em todas as imagens) */
     },
     sky:skyFor(th),
@@ -65,11 +69,17 @@
       {id:"rail", type:"line", source:"omt", "source-layer":"transportation", filter:["all", ["==", ["get", "class"], "rail"], ["!=", ["get", "brunnel"], "tunnel"]], paint:{"line-color":pick("rail", th), "line-width":W(1.6)}},
       /* v798: passeios ao lado das ruas (calçada) com lancil do lado da estrada */
       {id:"swk", type:"line", source:"gx", filter:["==", ["get", "g"], "swk"], minzoom:15, layout:{"line-cap":"butt", "line-join":"round"}, paint:{"line-pattern":"calc", "line-width":W(2.3)}},
-      {id:"swkK", type:"line", source:"gx", filter:["==", ["get", "g"], "swk"], minzoom:15, layout:{"line-join":"round"}, paint:{"line-color":pick("kerb", th), "line-width":W(.3), "line-offset":["interpolate", ["exponential", 2], ["zoom"], 12, ["*", ["get", "s"], -1.15 * .53 / 16], 20, ["*", ["get", "s"], -1.15 * .53 * 16], 24, ["*", ["get", "s"], -1.15 * .53 * 256]]}},
+      {id:"swkK", type:"line", source:"gx", filter:["==", ["get", "g"], "swk"], minzoom:15, layout:{"line-join":"round"}, paint:{"line-color":pick("kerb", th), "line-width":W(.3), "line-offset":["interpolate", ["exponential", 2], ["zoom"], 12, ["*", ["get", "s"], -1.15 * MZ / 16], 20, ["*", ["get", "s"], -1.15 * MZ * 16], 24, ["*", ["get", "s"], -1.15 * MZ * 256]]}},
+      /* v838: rua dentro de um túnel — por baixo das ruas da superfície, esbatida; com o carro lá dentro passa para cima de um fundo escuro (tunHi) */
+      {id:"tunLo", type:"line", source:"omt", "source-layer":"transportation", filter:["all", ["in", ["get", "class"], ["literal", Object.keys(RW)]], ["==", ["get", "brunnel"], "tunnel"]], minzoom:13, layout:{"line-cap":"butt", "line-join":"round"}, paint:{"line-color":pick("tun", th), "line-width":["interpolate", ["exponential", 2], ["zoom"], 12, ["*", roadW, MZ / 16], 20, ["*", roadW, MZ * 16], 24, ["*", roadW, MZ * 256]], "line-opacity":.5}},
+      {id:"tunLoE", type:"line", source:"omt", "source-layer":"transportation", filter:["all", ["in", ["get", "class"], ["literal", Object.keys(RW)]], ["==", ["get", "brunnel"], "tunnel"]], minzoom:15, layout:{"line-join":"round"}, paint:{"line-color":pick("tunE", th), "line-gap-width":["interpolate", ["exponential", 2], ["zoom"], 12, ["*", roadW, MZ / 16], 20, ["*", roadW, MZ * 16], 24, ["*", roadW, MZ * 256]], "line-width":W(.35), "line-opacity":.8, "line-dasharray":[6, 5]}},
       {id:"kerb", type:"line", source:"omt", "source-layer":"transportation", filter:["all", ["in", ["get", "class"], ["literal", Object.keys(RW)]], ["!=", ["get", "brunnel"], "tunnel"]], layout:{"line-cap":"round", "line-join":"round"},
-        paint:{"line-color":pick("kerb", th), "line-width":["interpolate", ["exponential", 2], ["zoom"], 12, ["*", roadW, .53 / 16 * 1.25], 20, ["*", roadW, .53 * 16 * 1.06], 24, ["*", roadW, .53 * 256 * 1.06]]}},
-      {id:"road", type:"line", source:"omt", "source-layer":"transportation", filter:["all", ["in", ["get", "class"], ["literal", Object.keys(RW)]], ["!=", ["get", "brunnel"], "tunnel"]], layout:{"line-cap":"round", "line-join":"round"},
-        paint:{"line-pattern":"asph", "line-width":["interpolate", ["exponential", 2], ["zoom"], 12, ["*", roadW, .53 / 16], 20, ["*", roadW, .53 * 16], 24, ["*", roadW, .53 * 256]]}},
+        paint:{"line-color":pick("kerb", th), "line-width":["interpolate", ["exponential", 2], ["zoom"], 12, ["*", roadW, MZ / 16 * 1.25], 20, ["*", roadW, MZ * 16 * 1.06], 24, ["*", roadW, MZ * 256 * 1.06]]}},
+      /* v838: por baixo, a mesma rua em cor lisa com pontas redondas; a textura fica com pontas direitas (nas redondas apanhava a cor da relva) */
+      {id:"roadB", type:"line", source:"omt", "source-layer":"transportation", filter:["all", ["in", ["get", "class"], ["literal", Object.keys(RW)]], ["!=", ["get", "brunnel"], "tunnel"]], layout:{"line-cap":"round", "line-join":"round"},
+        paint:{"line-color":pick("tun0", th), "line-width":["interpolate", ["exponential", 2], ["zoom"], 12, ["*", roadW, MZ / 16], 20, ["*", roadW, MZ * 16], 24, ["*", roadW, MZ * 256]]}},
+      {id:"road", type:"line", source:"omt", "source-layer":"transportation", filter:["all", ["in", ["get", "class"], ["literal", Object.keys(RW)]], ["!=", ["get", "brunnel"], "tunnel"]], layout:{"line-cap":"butt", "line-join":"round"},
+        paint:{"line-pattern":"asph", "line-width":["interpolate", ["exponential", 2], ["zoom"], 12, ["*", roadW, MZ / 16], 20, ["*", roadW, MZ * 16], 24, ["*", roadW, MZ * 256]]}},
       /* v778: marcas como em Portugal — linha do meio branca, tracejada nas ruas e contínua nas vias rápidas */
       {id:"center", type:"line", source:"omt", "source-layer":"transportation", minzoom:15, filter:["all", ["in", ["get", "class"], ["literal", ["primary", "secondary", "tertiary", "minor"]]], ["!=", ["get", "oneway"], 1], ["!=", ["get", "brunnel"], "tunnel"]],
         paint:{"line-color":pick("dash", th), "line-width":W(.2), "line-opacity":.9, "line-dasharray":[12, 18]}},
@@ -79,10 +89,15 @@
       {id:"yieldL", type:"line", source:"gx", minzoom:16, filter:["all", ["==", ["get", "g"], "marks"], ["==", ["get", "k"], 1]], paint:{"line-color":pick("dash", th), "line-width":W(.45), "line-opacity":.95, "line-dasharray":[1, 1]}},
       {id:"lanes", type:"line", source:"gx", filter:["==", ["get", "g"], "lanes"], minzoom:16, paint:{"line-color":pick("dash", th), "line-width":W(.18), "line-opacity":.85, "line-dasharray":[12, 18]}},
       {id:"islK", type:"line", source:"gx", filter:["==", ["get", "g"], "isl"], paint:{"line-color":pick("kerb", th), "line-width":W(.8)}},
-      {id:"routeGlow", type:"line", source:"route", filter:["==", ["get", "t"], 0], layout:{"line-cap":"round", "line-join":"round"}, paint:{"line-color":["match", ["get", "c"], 1, "#ff9a1f", 2, "#ff3b30", pick("routeGlow", th)], "line-width":W(5.6), "line-blur":W(2.4), "line-opacity":.45}},
-      {id:"route", type:"line", source:"route", filter:["==", ["get", "t"], 0], layout:{"line-cap":"round", "line-join":"round"}, paint:{"line-color":["match", ["get", "c"], 1, "#ff9a1f", 2, "#ff3b30", pick("route", th)], "line-width":W(3.2), "line-opacity":.92}},
+      {id:"tunDk", type:"background", layout:{visibility:TUN.in ? "visible" : "none"}, paint:{"background-color":"#090c10", "background-opacity":.93}},
+      {id:"tunK", type:"line", source:"tun", layout:{visibility:TUN.in ? "visible" : "none", "line-cap":"butt", "line-join":"round"}, paint:{"line-color":"#7d848c", "line-width":TW(1.08)}},
+      {id:"tunHi", type:"line", source:"tun", layout:{visibility:TUN.in ? "visible" : "none", "line-cap":"butt", "line-join":"round"}, paint:{"line-color":"#3f454d", "line-width":TW(1)}},
+      {id:"tunE", type:"line", source:"tun", layout:{visibility:TUN.in ? "visible" : "none", "line-join":"round"}, paint:{"line-color":"#e8ecf0", "line-gap-width":TW(.9), "line-width":W(.16), "line-opacity":.85}},
+      {id:"tunC", type:"line", source:"tun", filter:["==", ["get", "o"], 0], layout:{visibility:TUN.in ? "visible" : "none"}, paint:{"line-color":"#e8ecf0", "line-width":W(.18), "line-opacity":.85, "line-dasharray":[12, 18]}},
+      {id:"routeGlow", type:"line", source:"route", filter:["==", ["get", "t"], 0], layout:{"line-cap":"round", "line-join":"round"}, paint:{"line-color":["match", ["get", "c"], 1, "#ff9a1f", 2, "#ff3b30", pick("routeGlow", th)], "line-width":W(3.9), "line-blur":W(1.7), "line-opacity":.45}},
+      {id:"route", type:"line", source:"route", filter:["==", ["get", "t"], 0], layout:{"line-cap":"round", "line-join":"round"}, paint:{"line-color":["match", ["get", "c"], 1, "#ff9a1f", 2, "#ff3b30", pick("route", th)], "line-width":W(2.1), "line-opacity":.92}},
       /* v783: troço do percurso dentro de um túnel — tracejado e esbatido */
-      {id:"routeTun", type:"line", source:"route", filter:["==", ["get", "t"], 1], paint:{"line-color":["match", ["get", "c"], 1, "#ff9a1f", 2, "#ff3b30", pick("route", th)], "line-width":W(3.2), "line-opacity":.45, "line-dasharray":[1.2, 1]}},
+      {id:"routeTun", type:"line", source:"route", filter:["==", ["get", "t"], 1], paint:{"line-color":["match", ["get", "c"], 1, "#ff9a1f", 2, "#ff3b30", pick("route", th)], "line-width":W(2.1), "line-opacity":.45, "line-dasharray":[1.2, 1]}},
       /* v764: edifícios como moradias modernas de 2 pisos (rés-do-chão + 1.º andar) */
       /* v774: altura real quando o OpenStreetMap a tem (mínimo 2 pisos), fachadas com janelas (3 cores), cobertura à parte */
       {id:"bld", type:"fill-extrusion", source:"omt", "source-layer":"building", minzoom:14,
@@ -322,7 +337,7 @@
     L.forEach((r, i) => { const g = f(i); let l = 0; for(let j = 1; j < r.pts.length; j++) l += Math.hypot((r.pts[j][1] - r.pts[j - 1][1]) * kx, (r.pts[j][0] - r.pts[j - 1][0]) * 110540); len.set(g, (len.get(g) || 0) + l); if(r.pts.some(p => Math.hypot((p[1] - PO.lon) * kx, (p[0] - PO.lat) * 110540) < 900)) ok.add(g); });
     return bridgeSet.v = new Set(L.filter((r, i) => { const g = f(i); return ok.has(g) && len.get(g) >= 5 && len.get(g) < 20000; })); };
   /* esconde no mapa plano as pontes que estão desenhadas em 3D (e só essas) */
-  const BRL = ["kerb", "road", "center", "centerFast"], BRF = {};
+  const BRL = ["kerb", "roadB", "road", "center", "centerFast"], BRF = {};
   const hideFlat = list => { const k = list.map(r => nKey(r.pts[0]) + nKey(r.pts[r.pts.length - 1])).sort().join("|"); if(k === (hideFlat.k || "")) return; hideFlat.k = k;
     const geo = {type:"MultiLineString", coordinates:list.map(r => r.pts.map(p => [p[1], p[0]]))};
     BRL.forEach(id => { try{ if(!map.getLayer(id)) return; if(!BRF[id]) BRF[id] = map.getFilter(id); map.setFilter(id, list.length ? ["all", BRF[id], ["any", ["!=", ["get", "brunnel"], "bridge"], [">", ["distance", geo], 3]]] : BRF[id]); }catch(e){ log("vista 3D: não consegui esconder a ponte plana", {camada:id, e:String(e && e.message || e).slice(0, 90)}); } }); };
@@ -352,7 +367,7 @@
         if(D.roads.some(r2 => { if(set.has(r2) || !r2.pts || NOBR.test(r2.hw || "")) return false; const lim = DWf(r2) / 2 + 1; for(let j = 1; j < r2.pts.length; j++) if(segD(x, z, mxp(r2.pts[j - 1]), mxp(r2.pts[j])) < lim) return true; return false; })) continue;
         for(let k = 0; k < 4; k++){ const A = C[k], B = C[(k + 1) % 4]; q4(posS, [A[0], g0, A[1]], [B[0], g0, B[1]], [B[0], top, B[1]], [A[0], top, A[1]]); } }
       BRG.push({seg}); });
-    const mk = (arr, mat) => { if(!arr.length) return; const g = new T.BufferGeometry(); g.setAttribute("position", new T.Float32BufferAttribute(arr, 3)); g.computeVertexNormals(); const m = new T.Mesh(g, mat); m.userData.elev = 1; G.add(m); }, night = th === "night";
+    const mk = (arr, mat) => { if(!arr.length) return; const g = new T.BufferGeometry(); g.setAttribute("position", new T.Float32BufferAttribute(arr, 3)); g.computeVertexNormals(); const m = new T.Mesh(g, mat); m.userData.elev = 1; m.userData.br = 1; G.add(m); }, night = th === "night";
     mk(pos, new T.MeshBasicMaterial({color:new T.Color(night ? 0x3a3d44 : 0xb9bdc7).convertSRGBToLinear(), side:T.DoubleSide}));   /* cor do asfalto do mapa, que também não leva luz */
     mk(posS, new T.MeshLambertMaterial({color:night ? 0x34373c : 0xb9bcbe, side:T.DoubleSide}));
     mk(posM, new T.MeshBasicMaterial({color:night ? 0xaab2bc : 0xffffff, side:T.DoubleSide, polygonOffset:true, polygonOffsetFactor:-2, polygonOffsetUnits:-2}));
@@ -417,7 +432,7 @@
   const skyDraw = () => { const k = th + wxKind(), W = el.clientWidth, Hh = Math.round(skyFx.hz); if(!skyFx.cv){ const c = skyFx.cv = document.createElement("canvas"); c.style.cssText = "position:absolute;left:0;top:0;width:100%;pointer-events:none;z-index:2;-webkit-mask-image:linear-gradient(#000 55%,transparent);mask-image:linear-gradient(#000 55%,transparent)"; el.appendChild(c);
       skyFx.rain = rainFx.mk();
       const st = document.createElement("style"); st.textContent = "@keyframes fsdRain{from{background-position:0 0}to{background-position:-10px 46px}}"; document.head.appendChild(st); }
-    const cv = skyFx.cv; cv.style.display = Hh > 6 ? "block" : "none"; rainFx.set(wxKind());
+    const cv = skyFx.cv; cv.style.display = Hh > 6 && !TUN.in ? "block" : "none"; rainFx.set(TUN.in ? "clear" : wxKind());
     try{ const S = skyFor(th); el.style.background = S["fog-color"]; }catch(e){}   /* longe, onde ainda não há mapa, vê-se a cor do nevoeiro e não branco */
     if(Hh <= 6) return; const key = k + W + ":" + Hh; if(key === skyFx.key) return; skyFx.key = key;
     cv.width = Math.min(1600, W); cv.height = Hh; cv.style.height = Hh + "px"; const g = cv.getContext("2d"), r = (a => () => (a = (a * 16807) % 2147483647) / 2147483647)(42), kind = wxKind(), night = th === "night"; g.clearRect(0, 0, cv.width, Hh);
@@ -548,15 +563,58 @@
     const a = drAt(mov.sd - 4) || p, b = drAt(mov.sd + 7) || p, kx = KX(p.la); let e = (b.lo - a.lo) * kx, n = (b.la - a.la) * KY; if(Math.hypot(e, n) < .5){ e = p.e; n = p.n; }
     mov.on = true; return {lat:p.la, lng:p.lo, hd:(Math.atan2(e, n) * 180 / Math.PI + 360) % 360}; };
   let tunG = null, tunT = 0;
-  const tunFlags = P => { if(!tunG || performance.now() - tunT > 15000){ tunT = performance.now(); tunG = new Map();
-      try{ map.querySourceFeatures("omt", {sourceLayer:"transportation", filter:["==", ["get", "brunnel"], "tunnel"]}).forEach(f => { const g = f.geometry, Ls = g.type === "LineString" ? [g.coordinates] : g.type === "MultiLineString" ? g.coordinates : [];
+  const tunGrid = () => { if(!tunG || performance.now() - tunT > 15000){ tunT = performance.now(); tunG = new Map();
+      try{ map.querySourceFeatures("omt", {sourceLayer:"transportation", filter:["all", ["==", ["get", "brunnel"], "tunnel"], ["in", ["get", "class"], ["literal", Object.keys(RW)]]]}).forEach(f => { const g = f.geometry, Ls = g.type === "LineString" ? [g.coordinates] : g.type === "MultiLineString" ? g.coordinates : [];
         Ls.forEach(L => { for(let i = 1; i < L.length; i++){ const a = L[i - 1], c = L[i], n = Math.max(1, Math.ceil(Math.hypot((c[0] - a[0]) * 87000, (c[1] - a[1]) * 110540) / 4));
-          const bg = Math.atan2((c[0] - a[0]) * 87000, (c[1] - a[1]) * 110540); for(let k = 0; k <= n; k++){ const lo = a[0] + (c[0] - a[0]) * k / n, la = a[1] + (c[1] - a[1]) * k / n, key = Math.floor(la / .0002) + "," + Math.floor(lo / .0002); if(!tunG.has(key)) tunG.set(key, []); tunG.get(key).push([la, lo, bg]); } } }); }); }catch(e){} }
+          const bg = Math.atan2((c[0] - a[0]) * 87000, (c[1] - a[1]) * 110540); for(let k = 0; k <= n; k++){ const lo = a[0] + (c[0] - a[0]) * k / n, la = a[1] + (c[1] - a[1]) * k / n, key = Math.floor(la / .0002) + "," + Math.floor(lo / .0002); if(!tunG.has(key)) tunG.set(key, []); tunG.get(key).push([la, lo, bg, f.properties.class]); } } }); }); }catch(e){} } return tunG; };
+  const tunFlags = P => { tunGrid();
     /* v787: só conta como túnel se o percurso vai no mesmo sentido do túnel (não uma rua que passa por cima dele) e durante pelo menos 3 pontos seguidos */
     const F = P.map((p, i) => { const L = tunG.get(Math.floor(p[0] / .0002) + "," + Math.floor(p[1] / .0002)); if(!L) return false; const a = P[Math.max(0, i - 1)], c = P[Math.min(P.length - 1, i + 1)], br = Math.atan2((c[1] - a[1]) * 87000, (c[0] - a[0]) * 110540);
       return L.some(q => { if(Math.abs(q[0] - p[0]) * 110540 > 6 || Math.abs(q[1] - p[1]) * 87000 > 6) return false; let d = Math.abs(br - q[2]) % Math.PI; d = Math.min(d, Math.PI - d); return d < .44; }); });
     for(let i = 0; i < F.length;){ if(!F[i]){ i++; continue; } let j = i; while(j < F.length && F[j]) j++; if(j - i < 3) for(let k = i; k < j; k++) F[k] = false; i = j; }
     return F; };
+
+  /* v838: que ruas do OpenStreetMap vão em túnel. Os dados novos trazem a etiqueta (tn); nos que já estavam guardados vê-se pelo mapa vetorial:
+     mesma categoria, mesmo sentido e a menos de 6 m em 80 % do comprimento. Estas ruas deixam de contar para tudo o que é da superfície. */
+  const tnl = r => r.tn != null ? !!r.tn : !!r.tv;
+  const tunMarca = D => { if(!D || !D.roads) return; const G = tunGrid(), kt = D.t + ":" + D.roads.length + ":" + tunT; if(TUN.k === kt) return; TUN.k = kt; const C = .0002, Z = new Set(), zk = (a, b) => a * 1e6 + b; G.forEach(q => { const a = Math.floor(q[0][0] / .001), b = Math.floor(q[0][1] / .001); for(let x = a - 1; x <= a + 1; x++) for(let y = b - 1; y <= b + 1; y++) Z.add(zk(x, y)); }); let sig = 0, n = 0;
+    D.roads.forEach((r, ri) => { if(!r.pts || r.pts.length < 2 || NOBR.test(r.hw || "")) return; if(r.tn == null && !r.tv && G.size && Z.has(zk(Math.floor(r.pts[0][0] / .001), Math.floor(r.pts[0][1] / .001)))){ let ok = 0, tot = 0, sg = 0, mx2 = 0; const cl = CLS(r.hw), lim = i => (tot - ok) > 12 && i < r.pts.length;
+        for(let i = 1; i < r.pts.length; i++){ if(lim(i)) break; const a = r.pts[i - 1], b = r.pts[i], dx = (b[1] - a[1]) * 87000, dy = (b[0] - a[0]) * 110540, L = Math.hypot(dx, dy); if(L < .5) continue; const bg = Math.atan2(dx, dy), m = Math.max(1, Math.round(L / 8));
+          for(let k = 0; k < m; k++){ const la = a[0] + (b[0] - a[0]) * (k + .5) / m, lo = a[1] + (b[1] - a[1]) * (k + .5) / m, gx = Math.floor(la / C), gy = Math.floor(lo / C); tot++; let hit = false;
+            for(let x = gx - 1; x <= gx + 1 && !hit; x++) for(let y = gy - 1; y <= gy + 1 && !hit; y++){ const Q = G.get(x + "," + y); if(Q) hit = Q.some(q => { if(q[3] !== cl || Math.hypot((q[0] - la) * 110540, (q[1] - lo) * 87000) > 6) return false; let d = Math.abs(bg - q[2]) % Math.PI; d = Math.min(d, Math.PI - d); return d < .35; }); } if(hit){ ok++; mx2 = Math.max(mx2, ++sg); } else sg = 0; } }
+        if(tot && (ok / tot >= .8 || mx2 >= 18)) r.tv = 1; }   /* 18 pontos seguidos (≈ 150 m): túnel comprido com parte do mapa ainda por carregar */
+      if(tnl(r)){ n++; sig = (sig * 31 + ri + 1) | 0; } });
+    if(sig !== TUN.sig || (n && TUN.dt !== D.t)){ TUN.sig = sig; TUN.dt = D.t; propKey = ""; bGm.k = ""; bKey = ""; tunLinha(D); if(n) log("vista 3D: túneis", {trocos:n}); } };
+  const tunLinha = D => { try{ const s = map.getSource("tun"); if(s) s.setData({type:"FeatureCollection", features:D.roads.filter(r => r.pts && r.pts.length > 1 && tnl(r) && !NOBR.test(r.hw || "")).map(r => ({type:"Feature", properties:{w:DWf(r), o:r.oneway ? 1 : 0}, geometry:{type:"LineString", coordinates:r.pts.map(p => [p[1], p[0]])}}))}); }catch(e){} };
+  /* conjuntos de troços seguidos (um túnel vem partido em vários) → bocas nas pontas e paredes com luzes lá dentro. Abaixo de 40 m é só uma passagem: sem bocas */
+  const tunObj = (G, near) => { const D = window.__fsdData, L = (D.roads || []).filter(r => r.pts && r.pts.length > 1 && tnl(r) && !NOBR.test(r.hw || "") && r.pts.some(p => near(p, 900))); TUN.L = []; if(!L.length) return 0;
+    const par = L.map((_, i) => i), f = i => par[i] === i ? i : (par[i] = f(par[i])), N = new Map(), len = new Map();
+    L.forEach((r, i) => [r.pts[0], r.pts[r.pts.length - 1]].forEach((p, e) => { const k = nKey(p); if(!N.has(k)) N.set(k, []); const q = N.get(k); if(q.length) par[f(i)] = f(q[0][0]); q.push([i, e]); }));
+    const P = L.map(r => r.pts.map(p => mx(p[0], p[1]))); P.forEach((q, i) => { let l = 0; for(let j = 1; j < q.length; j++) l += Math.hypot(q[j].x - q[j - 1].x, q[j].z - q[j - 1].z); len.set(f(i), (len.get(f(i)) || 0) + l); });
+    const longo = i => len.get(f(i)) >= 40; L.forEach((r, i) => { r.tg = longo(i) ? 1 : 0; });
+    const box = [], boca = [], wall = [], luz = [], q4 = (A, a, b, c, d) => A.push(...a, ...b, ...c, ...a, ...c, ...d);
+    N.forEach(q => { if(q.length !== 1) return; const [i, e] = q[0]; if(!longo(i)) return; const p = P[i], a = e ? p[p.length - 1] : p[0]; let b = null; for(let j = 1; j < p.length; j++){ const c = e ? p[p.length - 1 - j] : p[j]; if(Math.hypot(c.x - a.x, c.z - a.z) > 3 || j === p.length - 1){ b = c; break; } }
+      const l = Math.hypot(a.x - b.x, a.z - b.z) || 1, ux = (a.x - b.x) / l, uz = (a.z - b.z) / l, hw = DWf(L[i]) / 2 + .5, an = Math.atan2(ux, uz), at = (o, d) => ({x:a.x + uz * o + ux * d, z:a.z - ux * o + uz * d});
+      [1, -1].forEach(sd => { box.push({...at(sd * (hw + .6), 0), y:2.1, sx:1.2, sy:7.2, sz:1.8, an}); box.push({...at(sd * (hw + 3.2), -.3), y:1.2, sx:4.2, sy:5, sz:.8, an}); });   /* pilares e muros de lado */
+      box.push({...at(0, 0), y:6.4, sx:hw * 2 + 3.4, sy:1.7, sz:2.2, an}); boca.push({...at(0, -.7), sx:hw * 2, an}); });
+    L.forEach((r, i) => { if(!longo(i)) return; const p = P[i], w = DWf(r) / 2 + .35, nx = p.map((_, j) => { const u = p[Math.max(0, j - 1)], v = p[Math.min(p.length - 1, j + 1)], l = Math.hypot(v.x - u.x, v.z - u.z) || 1; return [-(v.z - u.z) / l, (v.x - u.x) / l]; }); let acc = 0;
+      for(let j = 1; j < p.length; j++){ const a = p[j - 1], b = p[j], l = Math.hypot(b.x - a.x, b.z - a.z); if(l < .1) continue; const n = Math.max(1, Math.ceil(l / 12)); for(let k = 0; k < n; k++){ const t0 = k / n, t1 = (k + 1) / n;
+          for(const sd of [w, -w]){ const V = (t, y, o) => { const ex = nx[j - 1][0] + (nx[j][0] - nx[j - 1][0]) * t, ez = nx[j - 1][1] + (nx[j][1] - nx[j - 1][1]) * t; return [a.x + (b.x - a.x) * t + ex * (sd - Math.sign(sd) * o), y, a.z + (b.z - a.z) * t + ez * (sd - Math.sign(sd) * o)]; };
+            q4(wall, V(t0, -.5, 0), V(t1, -.5, 0), V(t1, 2.6, 0), V(t0, 2.6, 0)); const m = (t0 + t1) / 2, h = Math.min(.5, 1.6 / (l / n)) * (t1 - t0); q4(luz, V(m - h, 2.15, .06), V(m + h, 2.15, .06), V(m + h, 2.45, .06), V(m - h, 2.45, .06)); } } acc += l; } });
+    const M4 = new T.Matrix4(), Q = new T.Quaternion(), up = new T.Vector3(0, 1, 0), V = new T.Vector3(), S = new T.Vector3(), night = th === "night";
+    if(box.length){ const m = new T.InstancedMesh(new T.BoxGeometry(1, 1, 1), new T.MeshLambertMaterial({color:night ? 0x4a4d52 : 0xb7b3aa}), box.length); box.forEach((o, i) => { M4.compose(V.set(o.x, o.y, o.z), Q.setFromAxisAngle(up, o.an), S.set(o.sx, o.sy, o.sz)); m.setMatrixAt(i, M4); }); m.castShadow = m.receiveShadow = true; G.add(m);
+      const d = new T.InstancedMesh(new T.PlaneGeometry(1, 1), new T.MeshBasicMaterial({color:0x030405, side:T.DoubleSide}), boca.length); boca.forEach((o, i) => { M4.compose(V.set(o.x, 2.6, o.z), Q.setFromAxisAngle(up, o.an), S.set(o.sx, 6.2, 1)); d.setMatrixAt(i, M4); }); G.add(d); }
+    const mk = (A, mat) => { if(!A.length) return; const g = new T.BufferGeometry(); g.setAttribute("position", new T.Float32BufferAttribute(A, 3)); const m = new T.Mesh(g, mat); m.userData.tw = 1; m.visible = false; G.add(m); };
+    mk(wall, new T.MeshBasicMaterial({color:new T.Color(0x59616a).convertSRGBToLinear(), side:T.DoubleSide, transparent:true, opacity:.6, depthWrite:false})); mk(luz, new T.MeshBasicMaterial({color:new T.Color(0xffd890).convertSRGBToLinear(), side:T.DoubleSide}));
+    return boca.length; };
+  /* o carro está dentro de um túnel? Rua mais perto (≤ 8 m) com o mesmo rumo; com uma rua por cima, fica como estava */
+  const TUL = ["tunDk", "tunK", "tunHi", "tunE", "tunC"], tunVe = () => { if(!carLL) return; const G = segGrid(); let best = null; if(G){ const la = carLL.lat, lo = carLL.lng, kx = KX(la), hr = carHd * Math.PI / 180, L = G.get(Math.floor(la / SGC) + "," + Math.floor(lo / SGC)) || [];
+      for(const [a, b, r] of L){ const ax = (a[1] - lo) * kx, ay = (a[0] - la) * KY, dx = (b[1] - a[1]) * kx, dy = (b[0] - a[0]) * KY, L2 = dx * dx + dy * dy; if(!L2 || Math.abs(dx * Math.sin(hr) + dy * Math.cos(hr)) / Math.sqrt(L2) < .85) continue;
+        const t = Math.max(0, Math.min(1, -(ax * dx + ay * dy) / L2)), d = Math.hypot(ax + dx * t, ay + dy * t), v = !!(tnl(r) && r.tg); if(d > Math.max(8, DWf(r) / 2)) continue; const e = d + (v !== TUN.in ? 1.5 : 0); if(!best || e < best.e) best = {e, v}; } }
+    const v = !!(best && best.v); if(v !== TUN.in) tunLiga(v); };
+  const tunLiga = v => { TUN.in = v; try{ TUL.forEach(id => map.setLayoutProperty(id, "visibility", v ? "visible" : "none")); ["bld", "bldT", "roof"].forEach(id => map.setLayoutProperty(id, "visibility", v ? "none" : "visible"));
+      map.setPaintProperty("routeTun", "line-opacity", v ? .95 : .45); map.setPaintProperty("routeTun", "line-dasharray", v ? null : [1.2, 1]); map.setSky(skyFor(th)); skyFx.key = ""; skyDraw(); map.triggerRepaint(); }catch(e){} log("vista 3D: " + (v ? "entrou no túnel" : "saiu do túnel"), {}); };
+  const tunObjVe = () => { const G = props.g; if(!G) return; const k = TUN.in ? 1 : 0; if((G.userData.tv || 0) === k) return; G.userData.tv = k; G.children.forEach(m => { m.visible = m.userData.tw ? !!k : k ? !!m.userData.br : true; }); if(props.arr) props.arr.visible = !k; AF.t = 0; SUN.upd = 1; };
 
   /* ---------- carro (three.js numa camada própria do mapa) ---------- */
   const LANE = 2.3;   /* centro da faixa da direita */
@@ -710,7 +768,7 @@
        cada planta é cortada pela linha do fim do passeio (ou da berma, se não houver passeio) de cada rua que lhe toque.
        Se o centro da casa cair dentro da rua/passeio ou sobrar menos de 45 % da planta, não se desenha. */
     const SG = new Map(), SGC = 40; let nCut = 0, nDrop = 0;
-    (D.roads || []).forEach(r => { if(!r.pts || r.pts.length < 2 || /^(footway|path|steps|cycleway|track|bridleway|pedestrian|service|corridor|platform)$/.test(r.hw || "")) return;
+    (D.roads || []).forEach(r => { if(tnl(r) || !r.pts || r.pts.length < 2 || /^(footway|path|steps|cycleway|track|bridleway|pedestrian|service|corridor|platform)$/.test(r.hw || "")) return;
       if(!near(r.pts[0], 700) && !near(r.pts[r.pts.length - 1], 700)) return;
       const sw = r.sw || "", hasSw = /^(both|yes|left|right)$/.test(sw) || (!sw && !r.round && /^(residential|unclassified|living_street|tertiary|secondary|primary|tertiary_link|secondary_link)$/.test(r.hw || "residential") && DWf(r) < 22);
       const c = DWf(r) / 2 + (hasSw ? 2.4 : .35);
@@ -855,7 +913,8 @@
     for(let a = -1; a <= 1; a++) for(let b = -1; b <= 1; b++){ const L = H3.grid.get((a0 + a) + "," + (b0 + b)); if(L) for(const i of L) if(inRing(lo, la, H3.polys[i])) return true; } return false; };
   /* ---------- v802: mais realismo — sol e sombras, árvores por espécie, guardas nas vias rápidas, sinais de limite e placas de rua,
      carros estacionados, rodas da frente a virar, água a mexer, estrada molhada com chuva; desliga o mais pesado se a fluidez cair ---------- */
-  const Q2 = {shadows:true, parked:true, lowT:0, warned:false, res:1};
+  const srG = v => { try{ v ? localStorage.setItem("ck_fsdSR", "1") : localStorage.removeItem("ck_fsdSR"); }catch(e){} };   /* v838: neste ecrã as sombras com relevo aguentaram */
+  const Q2 = {sr:(() => { try{ return localStorage.getItem("ck_fsdSR") === "1"; }catch(e){ return false; } })(), shadows:true, parked:true, lowT:0, warned:false, res:1};
   /* posição do sol (algoritmo simplificado do NOAA/SunCalc): azimute a partir do norte (sentido dos ponteiros) e altura, em graus */
   const sunPos = (d, la, lo) => { const rad = Math.PI / 180, J = d / 86400000 + 2440587.5 - 2451545, M = rad * (357.5291 + .98560028 * J), C = rad * (1.9148 * Math.sin(M) + .02 * Math.sin(2 * M) + .0003 * Math.sin(3 * M)),
       L = M + C + rad * 102.9372 + Math.PI, dec = Math.asin(Math.sin(L) * Math.sin(rad * 23.4397)), ra = Math.atan2(Math.sin(L) * Math.cos(rad * 23.4397), Math.cos(L)),
@@ -883,12 +942,20 @@
       const A = m.instanceMatrix.array, C = m.instanceColor && m.instanceColor.array; let k = 0, h = 0; for(let i = 0; i < U.n; i++){ const x = U.M[i * 16 + 12] - bx, z = U.M[i * 16 + 14] - bz, d2 = x * x + z * z; if(d2 > 176400) continue; if(!top && d2 > 10000){ const d = Math.sqrt(d2); if((x * ux + z * uz) / d < lim) continue; }
         h = (h * 31 + i) | 0; for(let j = 0; j < 16; j++) A[k * 16 + j] = U.M[i * 16 + j]; if(C) for(let j = 0; j < 3; j++) C[k * 3 + j] = U.C[i * 3 + j]; k++; }
       m.count = k; m.visible = k > 0; if(U.h !== h || U.k !== k){ U.h = h; U.k = k; m.instanceMatrix.needsUpdate = true; if(C) m.instanceColor.needsUpdate = true; } }); };
-  const shadowFrame = gl => { if(!props.shOn || !props.g || !PO) return false; const want = Q2.shadows && th !== "night" && SUN.alt > 3 && cfg.fsdShadows !== false && !RLF();   /* v828: com relevo o chão das sombras (plano) ficava enterrado */
-    props.gnd.visible = want; props.dl.castShadow = want; if(!want) return false;
+  /* v838: sombras também com relevo. O chão que as recebe é uma malha com os mesmos pontos das alturas do terreno (um a cada ~7 m), refeita quando o
+     mapa de sombras é refeito (de 25 em 25 m). Com relevo só entram quando há folga e saem sozinhas se pesarem (ver frame) */
+  const shOK = () => th !== "night" && SUN.alt > 3 && cfg.fsdShadows !== false;
+  const GRN = 44; const chaoSombra = () => { if(!props.gndR){ const g = new T.PlaneGeometry(1, 1, GRN, GRN); g.deleteAttribute("uv"); const N = g.attributes.normal; for(let i = 0; i < N.count; i++) N.setXYZ(i, 0, 1, 0);
+        props.gndR = new T.Mesh(g, new T.ShadowMaterial({opacity:.3, depthWrite:false, side:T.DoubleSide, polygonOffset:true, polygonOffsetFactor:-4, polygonOffsetUnits:-4})); props.gndR.receiveShadow = true; props.gndR.renderOrder = -1; props.gndR.frustumCulled = false; props.root.add(props.gndR); }
+    const [fx, fy] = tXY(carLL.lat, carLL.lng), n = 2 ** DZ * 256, x0 = Math.round(fx * 256) - GRN / 2, y0 = Math.round(fy * 256) - GRN / 2, P = props.gndR.geometry.attributes.position; let k = 0;
+    for(let j = 0; j <= GRN; j++){ const la = Math.atan(Math.sinh(Math.PI * (1 - 2 * (y0 + j) / n))) * 180 / Math.PI; for(let i = 0; i <= GRN; i++){ const lo = (x0 + i) / n * 360 - 180, q = mx(la, lo), h = elevRaw(la, lo); if(h == null) return false; P.setXYZ(k++, q.x, h + .12, q.z); } }
+    P.needsUpdate = true; return true; };
+  const shadowFrame = gl => { if(!props.shOn || !props.g || !PO) return false; const rl = RLF(), want = (rl ? Q2.sr : Q2.shadows) && shOK();
+    props.gnd.visible = want && !rl && !TUN.in; if(props.gndR) props.gndR.visible = want && rl && !TUN.in && props.gndR.ok === true; props.dl.castShadow = want; if(!want || TUN.in) return false;
     const q = mx(carLL.lat, carLL.lng), moved = SUN.cx == null || Math.hypot(q.x - SUN.cx, q.z - SUN.cz) > 25;
-    if(!moved && !SUN.upd && props.shV === propKey) return false; SUN.cx = q.x; SUN.cz = q.z; SUN.upd = 0; props.shV = propKey;
+    if(!moved && !SUN.upd && props.shV === propKey + rl) return false; let y = 0; if(rl){ const ok = chaoSombra(); props.gndR.ok = ok; if(!ok) return false; props.gndR.visible = !TUN.in; y = elevRaw(carLL.lat, carLL.lng) || 0; } SUN.cx = q.x; SUN.cz = q.z; SUN.upd = 0; props.shV = propKey + rl;
     /* a raiz está espelhada em z: posições do mundo = (x, y, −z) */
-    const d = props.dl.userData.dir || [.4, .8, .4]; props.dl.target.position.set(q.x, 0, -q.z); props.dl.position.set(q.x + d[0] * 250, d[1] * 250, -q.z - d[2] * 250); props.dl.target.updateMatrixWorld();
+    const d = props.dl.userData.dir || [.4, .8, .4]; props.dl.target.position.set(q.x, y, -q.z); props.dl.position.set(q.x + d[0] * 250, y + d[1] * 250, -q.z - d[2] * 250); props.dl.target.updateMatrixWorld();
     props.gnd.position.x = q.x; props.gnd.position.z = q.z;
     try{ const vp = gl.getParameter(gl.VIEWPORT); car.rend.setViewport(vp[0], vp[1], vp[2], vp[3]); }catch(e){}
     car.rend.shadowMap.needsUpdate = true; return true; };
@@ -984,7 +1051,7 @@
      do terreno. Antes era tudo de seguida: o mapa parava 0,2 a 0,5 s, e as casas desapareciam e voltavam */
   const buildProps = async () => { const D = window.__fsdData; if(!props.scene || !D || !carLL || D.hold > Date.now()) return;   /* v830: espera pela junção das ruas da frente, para não construir duas vezes */
     const PO0 = PO; if(!PO || Math.hypot((carLL.lng - PO.lon) * 87000, (carLL.lat - PO.lat) * 110540) > 1500) PO = {lat:carLL.lat, lon:carLL.lng};
-    const key = D.t + ":" + PO.lat + th; if(key === propKey) return; propKey = key; arrKey = "";
+    tunMarca(D); const key = D.t + ":" + PO.lat + th; if(key === propKey) return; propKey = key; arrKey = "";
     const tok = props.tok = (props.tok || 0) + 1; pT = performance.now();
     const tira = () => { if(!props.g) return; props.root.remove(props.g); props.g.traverse(o => { if(o.geometry) o.geometry.dispose(); if(o.isInstancedMesh && o.dispose) o.dispose(); }); props.g = null; };
     if(PO0 !== PO) tira();   /* a origem das coordenadas mudou: os antigos já não estão no sítio */
@@ -994,7 +1061,7 @@
     const inst = (geo, mat, list, f) => { if(!list.length) return; const m = new T.InstancedMesh(geo, mat, list.length); list.forEach((x, i) => { f(x, i); m.setMatrixAt(i, M4); }); m.instanceMatrix.needsUpdate = true; G.add(m); };
     const near = (p, r) => Math.abs(p[0] - carLL.lat) * 110540 < r && Math.abs(p[1] - carLL.lng) * 87000 < r;
     /* passadeiras: riscas brancas alinhadas com a rua mais próxima */
-    const roads = (D.roads || []).filter(r => r.pts.some(p => near(p, 800))), br3 = bridgeSet(D), roadsG = br3.size ? roads.filter(r => !br3.has(r)) : roads;   /* roadsG: sem as pontes 3D (essas têm as suas próprias riscas) */
+    const roads = (D.roads || []).filter(r => !tnl(r) && r.pts.some(p => near(p, 800))), br3 = bridgeSet(D), roadsG = br3.size ? roads.filter(r => !br3.has(r)) : roads;   /* roadsG: sem as pontes 3D (essas têm as suas próprias riscas) */
     /* rua mais próxima de um ponto. v830: por quadrículas de 40 m (antes percorria todas as ruas para cada árvore, candeeiro e sinal) */
     const RG = new Map(), RC = 40, RS = []; roads.forEach(r => { const w = DWf(r) / RK; for(let i = 1; i < r.pts.length; i++){ const a = mx(r.pts[i - 1][0], r.pts[i - 1][1]), c = mx(r.pts[i][0], r.pts[i][1]), sg = {x:a.x, z:a.z, dx:c.x - a.x, dz:c.z - a.z, w, m:0}; RS.push(sg);
       const x1 = Math.floor(Math.max(a.x, c.x) / RC), z1 = Math.floor(Math.max(a.z, c.z) / RC); for(let x = Math.floor(Math.min(a.x, c.x) / RC); x <= x1; x++) for(let z = Math.floor(Math.min(a.z, c.z) / RC); z <= z1; z++){ const k = x * 100003 + z, L = RG.get(k); if(L) L.push(sg); else RG.set(k, [sg]); } } });
@@ -1118,10 +1185,11 @@
         nRoof++; });
       if(pos.length){ const g = new T.BufferGeometry(); g.setAttribute("position", new T.Float32BufferAttribute(pos, 3)); g.computeVertexNormals();
         G.add(new T.Mesh(g, new T.MeshStandardMaterial({color:night ? 0x4a2219 : 0x8f3f2a, roughness:.9, side:T.DoubleSide, flatShading:true}))); } }catch(e){}
+    let nBoca = 0; try{ nBoca = tunObj(G, near); }catch(e){ log("vista 3D: túneis falharam", {e:String(e).slice(0, 90)}); }
     if(await pausa(tok)) return; const alt = elevGroup(G, true).catch(() => {});
     await Promise.race([alt, new Promise(r => setTimeout(r, 4000))]); if(tok !== props.tok) return;   /* espera pelas alturas (no máximo 4 s) */
     tira(); props.g = G; props.root.add(G); SUN.upd = 1; try{ map.triggerRepaint(); }catch(e){}
-    try{ log("vista 3D: objetos", {telhados:nRoof, candeeiros:nLamp, arvores:TR.length, arvoresPostas:nFake, semaforos:SG.length, stop:ST.length, passadeiras:zDone.length, passeios:nSwk, edificios3d:H3.n, marcas:nMk, ...RX}); }catch(e){} };
+    try{ log("vista 3D: objetos", {telhados:nRoof, candeeiros:nLamp, arvores:TR.length, arvoresPostas:nFake, semaforos:SG.length, stop:ST.length, passadeiras:zDone.length, passeios:nSwk, edificios3d:H3.n, marcas:nMk, bocasTunel:nBoca, ...RX}); }catch(e){} };
   /* v780: setas brancas pintadas no chão 25 m e 60 m antes de cada manobra, na faixa do percurso */
   let arrKey = ""; window.__fsdProps = props; window.__fsdCar = car;
   const buildArrows = () => { try{ if(props.arr) props.arr.children.forEach(m => { m.visible = m.userData.s > (nv.s || 0) - 3; }); }catch(e){}   /* v786: as setas já passadas desaparecem */
@@ -1200,7 +1268,7 @@
         if(props.g && PO){ const po = ML.MercatorCoordinate.fromLngLat([PO.lon, PO.lat], 0), ps = po.meterInMercatorCoordinateUnits();
           const LP = new T.Matrix4().makeTranslation(po.x, po.y, po.z).multiply(new T.Matrix4().makeScale(ps, ps, ps)).multiply(new T.Matrix4().makeRotationX(Math.PI / 2));
           car.cam.projectionMatrix = M.clone().multiply(LP); let sf = false; try{ sf = shadowFrame(gl); }catch(e){}
-          try{ soAFrente(); }catch(e){}
+          try{ tunObjVe(); if(!TUN.in) soAFrente(); }catch(e){}
           props.scene.matrixWorldAutoUpdate = false; if(sf || props.mg !== props.g || !(props.mn = ((props.mn || 0) + 1) % 10)){ props.mg = props.g; props.scene.updateMatrixWorld(); }   /* v834: casas, árvores e sinais estão parados */
           car.rend.render(props.scene, car.cam); }
         car.cam.projectionMatrix = M.multiply(L); car.rend.toneMapping = T.ACESFilmicToneMapping; car.rend.toneMappingExposure = th === "night" ? 1 : 1.15; car.rend.render(car.scene, car.cam); car.rend.toneMapping = T.NoToneMapping; }});
@@ -1209,7 +1277,7 @@
   /* ---------- v775: nenhum edifício em cima de uma estrada — se a linha do meio de uma rua (OpenStreetMap) passa por dentro dele, não é desenhado ---------- */
   let bKey = "", bGrid = null, bDone = new Set(), bHid = 0, bTm = 0, bTall = 0, bH3v = -1; const bIds = new Set(), tIds = new Set();   /* v798: tIds = prédios (camada bldT) */
   let bGm = {k:""}; const bGridOf = D => { const k = D.t + ":" + (D.roads || []).length; if(bGm.k === k) return bGm.G; const G = bGridDe(D); bGm = {k, G}; return G; };   /* v835: era feita duas vezes por reconstrução */
-  const bGridDe = D => { const G = new Map(), CS = .0006; (D.roads || []).filter(r => (r.w || 6) > 4.6).forEach(r => {   /* v783: sem ruas de serviço (entradas de garagens, pátios) */ for(let i = 1; i < r.pts.length; i++){ const a = r.pts[i - 1], c = r.pts[i], n = Math.max(1, Math.ceil(Math.hypot((c[0] - a[0]) * 110540, (c[1] - a[1]) * 87000) / 3));
+  const bGridDe = D => { const G = new Map(), CS = .0006; (D.roads || []).filter(r => (r.w || 6) > 4.6 && !tnl(r)).forEach(r => {   /* v783: sem ruas de serviço (entradas de garagens, pátios) */ for(let i = 1; i < r.pts.length; i++){ const a = r.pts[i - 1], c = r.pts[i], n = Math.max(1, Math.ceil(Math.hypot((c[0] - a[0]) * 110540, (c[1] - a[1]) * 87000) / 3));
       for(let k = 0; k <= n; k++){ const la = a[0] + (c[0] - a[0]) * k / n, lo = a[1] + (c[1] - a[1]) * k / n, key = Math.floor(la / CS) + "," + Math.floor(lo / CS); if(!G.has(key)) G.set(key, []); G.get(key).push([lo, la]); } } }); G.CS = CS; return G; };
   const inRing = (x, y, R) => { let c = false; for(let i = 0, j = R.length - 1; i < R.length; j = i++){ const a = R[i], b = R[j]; if(((a[1] > y) !== (b[1] > y)) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } return c; };
   const checkBld = () => { const D = window.__fsdData; if(!ready || !D || !D.roads || !D.roads.length) return;
@@ -1305,7 +1373,8 @@
     /* v831: se ficar lento em andamento (mais de 38 ms por imagem durante 4 s), baixa um degrau de cada vez: resolução, sombras, relevo, carros estacionados, resolução */
     if(ema > 38 && frame.mv && t - ligT > 6000 && document.visibilityState === "visible" && !cfg.fsdQualFix && !window.__fsdPhoto){ if(!Q2.lowT) Q2.lowT = t; else if(t - Q2.lowT > 4000){ Q2.lowT = t; const m0 = Math.round(ema);
       const ql = o => log("vista 3D: qualidade reduzida", Object.assign(o, {ms:m0})), res = r => { Q2.res = r; map.setPixelRatio(r); ql({sem:"resolução", para:r}); };
-      if(Q2.res === 1) res(.85);
+      if(RLF() && Q2.sr && shOK()){ Q2.sr = false; Q2.srNo = 1; srG(0); ql({sem:"sombras (relevo)"}); }
+      else if(Q2.res === 1) res(.85);
       else if(Q2.shadows && !RLF()){ Q2.shadows = false; ql({sem:"sombras"}); }
       else if(Q2.parked){ Q2.parked = false; propKey = ""; ql({sem:"carros estacionados"}); }
       else if(Q2.res > .7) res(.7);
@@ -1313,13 +1382,18 @@
     /* v836: e volta a subir quando há folga (menos de 20 ms durante 25 s): 0,7 → 0,85 → 1 → resolução nativa do ecrã. Se não aguentar o degrau (mais de 24 ms), desce e não insiste nesta viagem */
     if(frame.mv && !cfg.fsdQualFix && !window.__fsdPhoto && t - ligT > 15000 && document.visibilityState === "visible"){ const nat = Math.max(1, Math.min(1.25, Math.round((window.devicePixelRatio || 1) * 100) / 100)), ST = [.7, .85, 1].concat(nat > 1.05 ? [nat] : []), i = ST.indexOf(Q2.res);
       const muda = (r, e) => { Q2.res = r; Q2.upT = 0; map.setPixelRatio(r); log(e, {para:r, ms:Math.round(ema)}); };
-      if(Q2.subiu && t - Q2.subiu > 4000){ if(ema > 24){ Q2.teto = Q2.res; Q2.subiu = 0; if(i > 0) muda(ST[i - 1], "vista 3D: resolução volta a baixar"); } else if(t - Q2.subiu > 25000) Q2.subiu = 0; }
-      else if(!Q2.subiu && ema < 20){ if(!Q2.upT) Q2.upT = t; else if(t - Q2.upT > 25000){ if(!Q2.parked){ Q2.parked = true; propKey = ""; Q2.upT = 0; } else if(i >= 0 && i < ST.length - 1 && ST[i + 1] < (Q2.teto || 9)){ Q2.subiu = t; muda(ST[i + 1], "vista 3D: resolução sobe"); } } }
+      /* v838: sombras com relevo — entram com folga (menos de 20 ms durante 25 s); se passar de 24 ms na experiência, ou de 26 ms durante 10 s depois, saem e não voltam nesta viagem */
+      const sR = RLF() && Q2.sr && shOK(), tira = () => { Q2.sr = false; Q2.srNo = 1; Q2.srT = Q2.srH = 0; srG(0); log("vista 3D: sombras com relevo não aguentam", {ms:Math.round(ema)}); };
+      if(sR && Q2.srT && t - Q2.srT > 4000){ if(ema > 24) tira(); else if(t - Q2.srT > 25000){ Q2.srT = 0; srG(1); log("vista 3D: sombras com relevo ficam", {ms:Math.round(ema)}); } }
+      else if(sR && !Q2.srT && ema > 26){ if(!Q2.srH) Q2.srH = t; else if(t - Q2.srH > 10000) tira(); } else Q2.srH = 0;
+      if(Q2.srT){} else if(Q2.subiu && t - Q2.subiu > 4000){ if(ema > 24){ Q2.teto = Q2.res; Q2.subiu = 0; if(i > 0) muda(ST[i - 1], "vista 3D: resolução volta a baixar"); } else if(t - Q2.subiu > 25000) Q2.subiu = 0; }
+      else if(!Q2.subiu && ema < 20){ if(!Q2.upT) Q2.upT = t; else if(t - Q2.upT > 25000){ if(!Q2.parked){ Q2.parked = true; propKey = ""; Q2.upT = 0; } else if(RLF() && !Q2.sr && !Q2.srNo && shOK()){ Q2.sr = true; Q2.srT = t; Q2.upT = 0; log("vista 3D: sombras com relevo ligadas", {ms:Math.round(ema)}); } else if(i >= 0 && i < ST.length - 1 && ST[i + 1] < (Q2.teto || 9)){ Q2.subiu = t; muda(ST[i + 1], "vista 3D: resolução sobe"); } } }
       else if(ema >= 20) Q2.upT = 0; }
    /* v832: o relevo é escolha tua — só sai no fim, se continuar mesmo lento */
-    if(t - lastLog > (BL.first ? 60000 : 25000) && BL.q > 60 && !window.__fsdPhoto){ BL.first = 1; lastLog = t; if(!frame.gpu){ try{ frame.gpu = String(window.__carTier().gpu || "?").slice(0, 90); }catch(e){ frame.gpu = "?"; } } const cv = map.getCanvas(); if(ready) log("vista 3D: fluidez", {ms:Math.round(BL.s / BL.q), js_ms:+(BL.js / Math.max(1, BL.jn)).toFixed(1), mover_ms:+((BL.mv || 0) / BL.q).toFixed(1), imagens:BL.q, tela:cv.width + "x" + cv.height, sombras:Q2.shadows, placa:frame.gpu, marcadores:marks.size, pior_ms:Math.round(BL.max), bloqueios:BL.n, relevo:RLF(), mosaicos:RLF() ? BL.mt || 0 : 0, vista:cfg.fsdView | 0, filas:(window.__TR && window.__TR.jams || []).length, motor:"maplibre"}); BL.mv = BL.mt = BL.max = BL.n = BL.q = BL.s = BL.js = BL.jn = 0; }
+    if(t - lastLog > (BL.first ? 60000 : 25000) && BL.q > 60 && !window.__fsdPhoto){ BL.first = 1; lastLog = t; if(!frame.gpu){ try{ frame.gpu = String(window.__carTier().gpu || "?").slice(0, 90); }catch(e){ frame.gpu = "?"; } } const cv = map.getCanvas(); if(ready) log("vista 3D: fluidez", {ms:Math.round(BL.s / BL.q), js_ms:+(BL.js / Math.max(1, BL.jn)).toFixed(1), mover_ms:+((BL.mv || 0) / BL.q).toFixed(1), imagens:BL.q, tela:cv.width + "x" + cv.height, sombras:RLF() ? Q2.sr : Q2.shadows, placa:frame.gpu, marcadores:marks.size, pior_ms:Math.round(BL.max), bloqueios:BL.n, relevo:RLF(), mosaicos:RLF() ? BL.mt || 0 : 0, vista:cfg.fsdView | 0, filas:(window.__TR && window.__TR.jams || []).length, motor:"maplibre"}); BL.mv = BL.mt = BL.max = BL.n = BL.q = BL.s = BL.js = BL.jn = 0; }
     const H = document.body.classList.contains("nvFull") ? box.clientHeight : box.clientHeight - 66;
     if(Math.abs(el.clientHeight - H) > 2){ el.style.height = H + "px"; map.resize(); }
+    if(t - (frame.tu || 0) > 300){ frame.tu = t; try{ tunVe(); }catch(e){} }
     if(t - (frame.rt || 0) > 900){ frame.rt = t; setRoute(); try{ if(props.arr) props.arr.children.forEach(m => { m.visible = m.userData.s > (nv.s || 0) - 3; }); }catch(e){} }
     const ll0 = nvCarMk.getLatLng(); if(!ll0) return; let pz = null; try{ pz = carPose(t, ll0); }catch(e){ pz = null; } const llT = pz ? {lat:pz.lat, lng:pz.lng} : ll0;
     /* v798: sem saltos — quando o alvo muda de repente (novo percurso, mudança de rua/faixa, correção do GPS), o carro não se teletransporta:

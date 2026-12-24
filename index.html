@@ -3691,7 +3691,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v837";
+const APP_VERSION = "v838";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -27885,7 +27885,7 @@ body.fsdOn .navmapbox .leaflet-control-zoom{display:none}
         if(!e.geometry || e.geometry.length < 2) return; const pts = e.geometry.map(g => [g.lat, g.lon]);
         if(t.leisure || t.landuse){ green.push(pts); return; }
         if(t.building){ let h = parseFloat(t.height); if(!(h > 0)){ const lv = parseFloat(t["building:levels"]); h = lv > 0 ? lv * 3.1 + 1 : 7 + ((e.id % 5) * 1.3); } bld.push({pts, h:Math.min(120, h), lv:parseFloat(t["building:levels"]) || 0, kind:t.building, roof:t["roof:shape"] || "", col:t["building:colour"] || "", rcol:t["roof:colour"] || "", rel:t.amenity === "place_of_worship" || /church|chapel|cathedral/.test(t.building) ? 1 : 0, id:e.id}); }
-        else if(t.highway){ const ln = parseInt(t.lanes, 10); let w = ROADW[t.highway] || 6; if(ln > 0) w = Math.max(w, ln * 3.3 + (t.oneway === "yes" ? 0 : .5)); roads.push({pts, w, main:/motorway|trunk|primary/.test(t.highway), oneway:t.oneway === "yes" || t.junction === "roundabout", lanes:ln || 0, round:t.junction === "roundabout", hw:t.highway, sw:swOf(t), ms:parseInt(t.maxspeed) || 0, nm:t.name || "", br:t.bridge && t.bridge !== "no" ? 1 : 0}); } });
+        else if(t.highway){ const ln = parseInt(t.lanes, 10); let w = ROADW[t.highway] || 6; if(ln > 0) w = Math.max(w, ln * 3.3 + (t.oneway === "yes" ? 0 : .5)); roads.push({pts, w, main:/motorway|trunk|primary/.test(t.highway), oneway:t.oneway === "yes" || t.junction === "roundabout", lanes:ln || 0, round:t.junction === "roundabout", hw:t.highway, sw:swOf(t), ms:parseInt(t.maxspeed) || 0, nm:t.name || "", br:t.bridge && t.bridge !== "no" ? 1 : 0, tn:t.tunnel && t.tunnel !== "no" ? 1 : 0}); } });
       return {roads, bld, sig, trees, green, cross, lamps}; };
   /* v764: a box faz o trabalho pesado — vai ao OpenStreetMap, simplifica e guarda; o carro só recebe o essencial */
   const boxB = () => { try{ const b = (typeof castBases === "function" ? castBases() : []).find(x => x.nome === "box"); return b && b.base ? {u:String(b.base).replace(/\/+$/, "") + "/osm3d?k=" + encodeURIComponent(b.key || ""), } : null; }catch(e){ return null; } };
@@ -28094,7 +28094,7 @@ body:not(.nvFull) #fsdZoomUi{top:calc(50% - 33px)}
     if(cfg.fsdEngine === "three"){ window.__fsdLoadOld(); return; }
     const css = document.createElement("link"); css.rel = "stylesheet"; css.href = "maplibre-gl.css?v=5.24.2"; document.head.appendChild(css);
     const gl = () => add("fsdgl.js?v=" + APP_VERSION, () => {});
-    add("maplibre-gl.js?v=5.24.2", () => { if(window.THREE) gl(); else add("three.min.js?v=r149", gl); });
+    /* v838: maplibre-gl.js tem uma alteração nossa: a largura das ruas por categoria deixou de ficar presa ao zoom de cada mosaico (com a câmara inclinada mudava de mosaico para mosaico) */ add("maplibre-gl.js?v=5.24.2-c1", () => { if(window.THREE) gl(); else add("three.min.js?v=r149", gl); });
     setTimeout(() => { if(!window.maplibregl) window.__fsdLoadOld(); }, 25000); };
   setInterval(() => { if(want()) load(); }, 1500);
 })();
@@ -28945,11 +28945,30 @@ body.photo3d #fsdZoomUi button[data-ph]{background:#2f86ff55}
               {n:"Alta", sse:10, msaa:4, rec:false, res:1, skip:false, cache:512e6, far:6000, fxaa:true},
               {n:"Máxima", sse:4, msaa:4, rec:false, res:1.25, skip:false, cache:768e6, far:9000, fxaa:true}];
   const qi = () => { const q = cfg.cesQ; return q === 0 || q === 1 || q === 2 ? q : (TESLA ? 0 : 1); };
-  const qOf = () => QS[qi()];
+  /* v838: na qualidade automática do Tesla a resolução e o pormenor ajustam-se sozinhos ao que a placa aguenta (e voltam a subir quando há folga). Fica guardado o degrau onde acabou */
+  const NV = [{res:1, sse:22, far:3000}, {res:.75, sse:28, far:2500}, {res:.65, sse:36, far:2000}, {res:.55, sse:46, far:1600}, {res:.48, sse:60, far:1200}];
+  const autoQ = () => TESLA && !(cfg.cesQ === 0 || cfg.cesQ === 1 || cfg.cesQ === 2);
+  let nv3 = 1; try{ const n = parseInt(localStorage.getItem("ck_cesNv"), 10); if(n >= 0 && n < NV.length) nv3 = Math.max(1, n); }catch(e){}
+  const qOf = () => autoQ() ? Object.assign({}, QS[0], NV[nv3]) : QS[qi()];
+  const AQ = {t0:0, n:0, s:0, last:0, up:0, no:9, dn:0, tn:0, ts:0, pior:0, t1:0};
+  const regista = fim => { if(AQ.tn < 20) return; log("vista foto-realista: fluidez", {ms:Math.round(AQ.ts / AQ.tn), pior_ms:Math.round(AQ.pior), imagens:AQ.tn, qualidade:qOf().n, degrau:autoQ() ? nv3 : null, resolucao:qOf().res, tela:V ? V.canvas.width + "x" + V.canvas.height : "", fim:!!fim}); AQ.tn = AQ.ts = AQ.pior = 0; };
+  const mudaNv = (n, ms) => { nv3 = n; AQ.n = AQ.s = AQ.up = AQ.dn = 0; AQ.t0 = performance.now(); applyQ(); try{ localStorage.setItem("ck_cesNv", n); }catch(e){} log("vista foto-realista: ajuste automático", {degrau:n, resolucao:NV[n].res, ms:Math.round(ms)}); };
+  /* mede de 4 em 4 s; desce se passar de 45 ms duas vezes seguidas, sobe se ficar 40 s perto do máximo (30 imagens/s) */
+  const mede = tn => { const d = tn - AQ.last; AQ.last = tn; if(d <= 0 || d > 1500 || document.visibilityState !== "visible") return; if(tn - onT < 8000) return;   /* a arrancar */
+    AQ.tn++; AQ.ts += d; if(d > AQ.pior) AQ.pior = d; if(!AQ.t1) AQ.t1 = tn; if(tn - AQ.t1 > (AQ.lg ? 60000 : 20000)){ AQ.t1 = tn; AQ.lg = 1; regista(); }
+    if(!autoQ()) return; if(!AQ.t0) AQ.t0 = tn; AQ.n++; AQ.s += d; if(tn - AQ.t0 < 4000 || AQ.n < 10) return; const ms = AQ.s / AQ.n; AQ.n = AQ.s = 0; AQ.t0 = tn;
+    if(ms > 45){ AQ.up = 0; if(++AQ.dn >= 2 && nv3 < NV.length - 1){ if(AQ.sb && tn - AQ.sb < 30000) AQ.no = nv3; AQ.sb = 0; mudaNv(nv3 + 1, ms); } }   /* não aguentou o degrau para onde tinha acabado de subir: não insiste */
+    else { AQ.dn = 0; if(ms < 37){ if(++AQ.up >= 10 && nv3 > 0 && nv3 - 1 !== AQ.no){ AQ.sb = tn; mudaNv(nv3 - 1, ms); } } else AQ.up = 0; } };
+  /* v838: carro leve (42 mil triângulos e 15 peças, em vez de 307 mil e 89) e na cor escolhida: muda-se a cor da pintura dentro do ficheiro */
+  const COR = {branco:0xf2f2f2, preto:0x15171a, cinzento:0x6c7178, prata:0xb9bec4, azul:0x1f4f9c, vermelho:0xa3121a, verde:0x1f5e3b, amarelo:0xd9b21a, laranja:0xd8661c};
+  const carroURL = async () => { const f = TESLA || qi() === 0 ? "models/juniper-leve.glb" : "models/juniper.glb"; try{ const r = await fetch(f + "?v=838"); if(!r.ok) throw 0; const b = new Uint8Array(await r.arrayBuffer()), dv = new DataView(b.buffer), jl = dv.getUint32(12, true), j = JSON.parse(new TextDecoder().decode(b.subarray(20, 20 + jl)));
+      const h = COR[cfg.carColor || "branco"] || COR.branco, lin = v => Math.pow(v / 255, 2.2); (j.materials || []).forEach(m => { if(m.name === "exterior_paint"){ m.pbrMetallicRoughness = Object.assign({}, m.pbrMetallicRoughness, {baseColorFactor:[lin(h >> 16), lin(h >> 8 & 255), lin(h & 255), 1], metallicFactor:.1, roughnessFactor:.35}); } });
+      let t = new TextEncoder().encode(JSON.stringify(j)); const pad = (4 - t.length % 4) % 4, n = t.length + pad, rest = b.subarray(20 + jl), o = new Uint8Array(20 + n + rest.length), dw = new DataView(o.buffer); o.set(b.subarray(0, 12)); dw.setUint32(8, o.length, true); dw.setUint32(12, n, true); dw.setUint32(16, 0x4E4F534A, true); o.set(t, 20); o.fill(32, 20 + t.length, 20 + n); o.set(rest, 20 + n);
+      return URL.createObjectURL(new Blob([o], {type:"model/gltf-binary"})); }catch(e){ return f; } };
   function applyQ(){ if(!V) return; const q = qOf(); try{ V.useBrowserRecommendedResolution = q.rec; V.resolutionScale = q.res; V.scene.msaaSamples = q.msaa;
       if(tiles){ tiles.maximumScreenSpaceError = q.sse; tiles.skipLevelOfDetail = q.skip; tiles.cacheBytes = q.cache; tiles.maximumCacheOverflowBytes = q.cache; }
       V.scene.postProcessStages.fxaa.enabled = q.fxaa; V.camera.frustum.far = q.far;   /* não desenha o que está para lá do horizonte útil */
-      V.targetFrameRate = TESLA ? 30 : 60; V.scene.fog.enabled = true; V.scene.fog.density = TESLA ? 6e-4 : 2.5e-4;
+      V.targetFrameRate = TESLA ? 30 : 60; V.scene.fog.enabled = true; V.scene.fog.density = TESLA ? 1.5 / q.far : 2.5e-4;
       if(tiles){ tiles.dynamicScreenSpaceError = true; tiles.dynamicScreenSpaceErrorDensity = TESLA ? 4e-3 : 2e-3; tiles.dynamicScreenSpaceErrorFactor = TESLA ? 32 : 24; tiles.foveatedScreenSpaceError = true; } }catch(e){} }
   async function start(){
     if(!cfg.cesiumTok){ toast("Falta o token do Cesium ion — Definições › Vista 3D foto-realista.", true); try{ show("settings"); setTimeout(() => { const e = document.getElementById("cesTok"); e && e.scrollIntoView({block:"center"}); e && e.focus(); }, 300); }catch(e){} return false; }
@@ -28965,7 +28984,7 @@ body.photo3d #fsdZoomUi button[data-ph]{background:#2f86ff55}
         V.scene.screenSpaceCameraController.enableInputs = false;   /* a câmara segue o carro */
         tiles = await C.createGooglePhotorealistic3DTileset(undefined, {maximumScreenSpaceError:qOf().sse, cacheBytes:qOf().cache, maximumCacheOverflowBytes:qOf().cache, preloadWhenHidden:false, skipLevelOfDetail:qOf().skip});
         V.scene.primitives.add(tiles); applyQ();
-        car = V.entities.add({position:C.Cartesian3.fromDegrees(-9.14, 38.72, 0), model:{uri:"models/juniper.glb", minimumPixelSize:40, scale:1.05, heightReference:C.HeightReference.CLAMP_TO_GROUND, lightColor:new C.Cartesian3(2.2, 2.2, 2.2), silhouetteColor:C.Color.WHITE.withAlpha(.55), silhouetteSize:1}});
+        car = V.entities.add({position:C.Cartesian3.fromDegrees(-9.14, 38.72, 0), model:Object.assign({uri:await carroURL(), minimumPixelSize:40, scale:1.05, heightReference:C.HeightReference.CLAMP_TO_GROUND, lightColor:new C.Cartesian3(2.2, 2.2, 2.2)}, TESLA ? {} : {silhouetteColor:C.Color.WHITE.withAlpha(.55), silhouetteSize:1})});
         V.scene.preRender.addEventListener(tick);
         log("vista foto-realista: ligada", {cesium:CV, qualidade:qOf().n, tesla:TESLA});
       }
@@ -28977,12 +28996,11 @@ body.photo3d #fsdZoomUi button[data-ph]{background:#2f86ff55}
       toast(/401|403|Invalid access token|token/i.test(m) ? "O token do Cesium ion foi recusado — confirma-o nas Definições (e os endereços permitidos)." : "Vista foto-realista indisponível: " + m.slice(0, 90), true);
       return false; }
   }
-  function stop(){ onT = 0; window.__fsdPhoto = false; try{ document.getElementById("fsdGl").style.visibility = ""; }catch(e){} document.body.classList.remove("photo3d"); if(div) div.style.display = "none"; say(""); cfg.fsdPhoto = false; saveCfg(); }
-  let fr = 0, frT = 0, frLog = 0, tilesOk = false, onT = 0;
+  function stop(){ try{ regista(true); }catch(e){} AQ.t0 = AQ.t1 = AQ.last = AQ.lg = AQ.n = AQ.s = AQ.up = AQ.dn = 0; onT = 0; window.__fsdPhoto = false; try{ document.getElementById("fsdGl").style.visibility = ""; }catch(e){} document.body.classList.remove("photo3d"); if(div) div.style.display = "none"; say(""); cfg.fsdPhoto = false; saveCfg(); }
+  let tilesOk = false, onT = 0;
   function tick(){
     if(!window.__fsdPhoto || !V) return; fit();
-    const tn = performance.now(); fr++; if(!frT) frT = tn; if(!onT) onT = tn;
-    if(tn - frLog > 120000 && tn - frT > 5000){ frLog = tn; log("vista foto-realista: fluidez", {ms:Math.round((tn - frT) / fr)}); fr = 0; frT = tn; }
+    const tn = performance.now(); if(!onT) onT = tn; mede(tn);
     if(!tilesOk && tiles && tiles.tilesLoaded){ tilesOk = true; say(""); log("vista foto-realista: imagens carregadas", {s:Math.round((tn - onT) / 1000)}); }
     if(!tilesOk && tn - onT > 25000 && tn - onT < 25100) say("As imagens estão a demorar — confirma a rede e o token…");
     const P = window.__fsdCar; if(!P) return;
@@ -28995,8 +29013,10 @@ body.photo3d #fsdZoomUi button[data-ph]{background:#2f86ff55}
     const VW = (cfg.fsdView | 0), dist = [42, 24, 80, 150][VW] || 42, pit = [-20, -14, -32, -70][VW] || -20, zk = Math.pow(1.5, 20.7 - (cfg.fsdGlZoom || 20.7));
     V.camera.lookAt(C.Cartesian3.fromDegrees(P.lon, P.lat, gh + 2), new C.HeadingPitchRange(C.Math.toRadians(P.hdg), C.Math.toRadians(pit), dist * zk));
     /* linha azul do percurso, colada ao chão */
-    try{ const R = typeof nv !== "undefined" && nv.active && nv.r && nv.r.pts; const k = R ? R.length + ":" + R[0] + ":" + R[R.length - 1] : "";
-      if(k !== rKey){ rKey = k; if(route){ V.entities.remove(route); route = null; }
+    /* v838: só os próximos 4 km (era o percurso inteiro projetado nas imagens da Google: muito pesado nas viagens longas), renovados a cada 1,5 km */
+    try{ const R0 = typeof nv !== "undefined" && nv.active && nv.r && nv.r.pts, Cu = R0 && nv.r.cum, b0 = Math.floor((nv.s || 0) / 1500), k = R0 ? R0.length + ":" + R0[0] + ":" + R0[R0.length - 1] + ":" + (Cu ? b0 : "") : "";
+      if(k !== rKey){ rKey = k; if(route){ const v = route; route = null; setTimeout(() => { try{ V.entities.remove(v); }catch(e){} }, R0 ? 1200 : 0); }
+        const R = R0 && Cu ? R0.filter((_, i) => Cu[Math.min(i + 1, Cu.length - 1)] >= b0 * 1500 - 100 && Cu[Math.max(0, i - 1)] <= b0 * 1500 + 5500) : R0;
         if(R && R.length > 1){ const flat = []; R.forEach(p => flat.push(p[1], p[0])); route = V.entities.add({polyline:{positions:C.Cartesian3.fromDegreesArray(flat), width:9, clampToGround:true, material:C.Color.fromCssColorString("#2f86ff").withAlpha(.9)}}); } } }catch(e){}
   }
   window.__photo3d = {toggle(){ if(window.__fsdPhoto) stop(); else start(); }, start, stop};
