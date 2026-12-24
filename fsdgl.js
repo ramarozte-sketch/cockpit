@@ -35,7 +35,6 @@
   /* v798: largura com que a rua é mesmo desenhada (classe do mapa vetorial ou largura do OSM, a maior) — postes, árvores e passeios ficam fora dela */
   const CLS = hw => !hw ? "" : /^motorway/.test(hw) ? "motorway" : /^trunk/.test(hw) ? "trunk" : /^primary/.test(hw) ? "primary" : /^secondary/.test(hw) ? "secondary" : /^tertiary/.test(hw) ? "tertiary" : hw === "service" ? "service" : hw === "track" ? "track" : hw === "busway" ? "busway" : "minor";
   const DWf = r => Math.max((RW[CLS(r.hw)] || 0), (r.w || 7) * RK);   /* v784: um pouco mais largas (as ruas pareciam estreitas) */
-  const TW = k => ["interpolate", ["exponential", 2], ["zoom"], 12, ["*", ["get", "w"], MZ / 16 * k], 20, ["*", ["get", "w"], MZ * 16 * k], 24, ["*", ["get", "w"], MZ * 256 * k]];
   const roadW = ["match", ["get", "class"], ...Object.entries(RW).flat(), 5];
   /* v785: altura real até 16 m (5 pisos) — os prédios altos encostados à rua tapavam o carro e o percurso, como se viu no vídeo */
   const APTP = ["match", ["%", ["to-number", ["id"], 0], 5], 0, "pre0", 1, "pre1", 2, "pre2", 3, "pre3", "pre4"];
@@ -45,14 +44,13 @@
   const wxKind = () => { const c = WX.code, cl = WX.cloud; if(c == null) return "clear"; if(c >= 95) return "storm"; if(c >= 51) return "rain"; if(c >= 45) return "fog"; if(c === 3 || cl >= 80) return "over"; if(c === 2 || cl >= 35) return "part"; return "clear"; };
   const SKY = {day:{clear:["#4f93d6", "#d9e9f6", "#e2ebf2", .5], part:["#6f9fcc", "#e1e9ef", "#e0e6eb", .55], over:["#9ea8b2", "#cfd5da", "#cdd2d7", .75], rain:["#737d87", "#a5adb5", "#a3abb2", .85], fog:["#bfc5ca", "#d4d8db", "#d2d6d9", 1], storm:["#4b535d", "#828b94", "#858d94", .9]},
     night:{clear:["#02050b", "#13203a", "#0b1017", .5], part:["#060a11", "#192333", "#0d1219", .6], over:["#0e1218", "#20262e", "#141920", .8], rain:["#0b0e13", "#1b2027", "#12161c", .9], fog:["#171b20", "#262b31", "#1c2026", 1], storm:["#08090c", "#161a20", "#0f1216", .9]}};
-  const TUN = {in:false, t:0, L:[], sig:0};   /* v838: túneis */
-  const skyFor = th => { if(TUN.in) return {"sky-color":"#07090c", "horizon-color":"#0c1015", "fog-color":"#0c1015", "fog-ground-blend":.5, "horizon-fog-blend":.6, "sky-horizon-blend":.65, "atmosphere-blend":0}; const S = (SKY[th] || SKY.day)[wxKind()] || SKY.day.clear; return {"sky-color":S[0], "horizon-color":S[1], "fog-color":S[2], "fog-ground-blend":S[3], "horizon-fog-blend":.6, "sky-horizon-blend":.65, "atmosphere-blend":0}; };
+  const TUN = {in:false, t:0, sig:0, seg:[], g:null, sai:[], v:0};   /* v838: túneis */
+  const skyFor = th => { const S = (SKY[th] || SKY.day)[wxKind()] || SKY.day.clear; return {"sky-color":S[0], "horizon-color":S[1], "fog-color":S[2], "fog-ground-blend":S[3], "horizon-fog-blend":.6, "sky-horizon-blend":.65, "atmosphere-blend":0}; };
   const styleFor = th => ({
     version:8, name:"cockpit-fsd",
     sources:{
       omt:{type:"vector", url:"https://tiles.openfreemap.org/planet"},
       route:{type:"geojson", maxzoom:16, tolerance:.1, data:{type:"FeatureCollection", features:[]}},
-      tun:{type:"geojson", maxzoom:16, tolerance:.1, data:{type:"FeatureCollection", features:[]}},
       gx:{type:"geojson", maxzoom:16, tolerance:.1, data:{type:"FeatureCollection", features:[]}}   /* v834: ilhas, faixas, passeios e riscas numa só fonte (eram 4: cada uma custava processador em todas as imagens) */
     },
     sky:skyFor(th),
@@ -89,11 +87,6 @@
       {id:"yieldL", type:"line", source:"gx", minzoom:16, filter:["all", ["==", ["get", "g"], "marks"], ["==", ["get", "k"], 1]], paint:{"line-color":pick("dash", th), "line-width":W(.45), "line-opacity":.95, "line-dasharray":[1, 1]}},
       {id:"lanes", type:"line", source:"gx", filter:["==", ["get", "g"], "lanes"], minzoom:16, paint:{"line-color":pick("dash", th), "line-width":W(.18), "line-opacity":.85, "line-dasharray":[12, 18]}},
       {id:"islK", type:"line", source:"gx", filter:["==", ["get", "g"], "isl"], paint:{"line-color":pick("kerb", th), "line-width":W(.8)}},
-      {id:"tunDk", type:"background", layout:{visibility:TUN.in ? "visible" : "none"}, paint:{"background-color":"#090c10", "background-opacity":.93}},
-      {id:"tunK", type:"line", source:"tun", layout:{visibility:TUN.in ? "visible" : "none", "line-cap":"butt", "line-join":"round"}, paint:{"line-color":"#7d848c", "line-width":TW(1.08)}},
-      {id:"tunHi", type:"line", source:"tun", layout:{visibility:TUN.in ? "visible" : "none", "line-cap":"butt", "line-join":"round"}, paint:{"line-color":"#3f454d", "line-width":TW(1)}},
-      {id:"tunE", type:"line", source:"tun", layout:{visibility:TUN.in ? "visible" : "none", "line-join":"round"}, paint:{"line-color":"#e8ecf0", "line-gap-width":TW(.9), "line-width":W(.16), "line-opacity":.85}},
-      {id:"tunC", type:"line", source:"tun", filter:["==", ["get", "o"], 0], layout:{visibility:TUN.in ? "visible" : "none"}, paint:{"line-color":"#e8ecf0", "line-width":W(.18), "line-opacity":.85, "line-dasharray":[12, 18]}},
       {id:"routeGlow", type:"line", source:"route", filter:["==", ["get", "t"], 0], layout:{"line-cap":"round", "line-join":"round"}, paint:{"line-color":["match", ["get", "c"], 1, "#ff9a1f", 2, "#ff3b30", pick("routeGlow", th)], "line-width":W(3.9), "line-blur":W(1.7), "line-opacity":.45}},
       {id:"route", type:"line", source:"route", filter:["==", ["get", "t"], 0], layout:{"line-cap":"round", "line-join":"round"}, paint:{"line-color":["match", ["get", "c"], 1, "#ff9a1f", 2, "#ff3b30", pick("route", th)], "line-width":W(2.1), "line-opacity":.92}},
       /* v783: troço do percurso dentro de um túnel — tracejado e esbatido */
@@ -269,9 +262,10 @@
      8 em 8 m), duas vezes por imagem; a segunda só servia para saber se os marcadores ficavam atrás de um monte, e para isso
      parava a placa gráfica uma vez por marcador (readPixels). Agora: malha de 32 × 32 e sem essa segunda passagem. */
   const leveTerr = () => { try{ const tr = map.terrain, pt = map.painter;
+      if(!map._semMonte){ map._semMonte = 1; const f = map._elevateCameraIfInsideTerrain.bind(map); map._elevateCameraIfInsideTerrain = t => TUN.in ? {} : f(t); }   /* v839: dentro do túnel o monte por cima não empurra a câmara */
       /* v835: a cada movimento, cada marcador (radar, alerta) perguntava ao MapLibre a altura do chão, e ele refazia a escolha de todos os mosaicos
          só para isso: com 18 marcadores custava o triplo do desenho do mapa inteiro. A altura vem agora da tabela já descarregada aqui */
-      if(tr && !tr._alt){ tr._alt = 1; tr.getElevationForLngLat = ll => { const h = elevRaw(ll.lat, ll.lng); return h == null ? map.transform.elevation || 0 : h; }; } if(tr && tr.meshSize === 128){ tr.meshSize = 32; tr._meshCache = {}; }
+      if(tr && !tr._alt){ tr._alt = 1; tr.getElevationForLngLat = ll => { if(TUN.in && PO){ const q = mx(ll.lat, ll.lng), a = tunAlt(q.x, q.z); return tunBase() + (a == null ? 0 : a - (TUN.y || 0)); } const h = elevRaw(ll.lat, ll.lng); return h == null ? map.transform.elevation || 0 : h; }; } if(tr && tr.meshSize === 128){ tr.meshSize = 32; tr._meshCache = {}; }
       /* v832: o chão com relevo é pintado em mosaicos guardados na placa gráfica. O MapLibre só guardava 30: com mais do que isso à vista
          (câmara baixa, encostas) nenhum servia para a imagem seguinte e eram todos repintados em cada imagem. Agora: espaço para 120,
          com 1024 px e, quando os dados mudam, repinta no máximo 2 por imagem (os outros ficam como estavam) */
@@ -352,13 +346,13 @@
     const free = []; N.forEach(n => { if(n.deg < 2) n.fix = true; if(!n.fix) free.push(n); });
     for(let k = 0; k < 300 && free.length; k++){ let mv = 0; free.forEach(n => { let a = 0, w = 0; n.e.forEach(([m, l]) => { if(m === n) return; const q = 1 / Math.max(1, l); a += m.h * q; w += q; }); if(!w) return; const h = a / w; mv = Math.max(mv, Math.abs(h - n.h)); n.h = h; }); if(mv < .01) break; }
     free.forEach(n => { n.h = Math.max(n.h, n.g); });
-    const pos = [], posS = [], posM = [], q4 = (A, a, b, c, d) => A.push(...a, ...b, ...c, ...a, ...c, ...d); let up = 0;
+    const pos = [], posU = [], posS = [], posM = [], q4 = (A, a, b, c, d) => A.push(...a, ...b, ...c, ...a, ...c, ...d); let up = 0;
     E.forEach(({r, P, cum, L, a, b}) => { const w = DWf(r) / 2, G0 = P.map(p => hAt(p.x, p.z)), Y = P.map((p, i) => Math.max(a.h + (b.h - a.h) * cum[i] / L, i && i < P.length - 1 ? G0[i] : -1e9) + .25);   /* nunca enterrado no terreno */
       /* normais nas juntas (média dos dois lados), para o tabuleiro não abrir nas curvas */
       const NX = P.map((p, i) => { const u = P[Math.max(0, i - 1)], v = P[Math.min(P.length - 1, i + 1)], dx = v.x - u.x, dz = v.z - u.z, l = Math.hypot(dx, dz) || 1; return [-dz / l, dx / l]; }), YE = P.map((p, i) => [w, -w].map(o => Math.max(Y[i], hAt(p.x + NX[i][0] * o, p.z + NX[i][1] * o) + .2))),   /* cada berma nunca abaixo do terreno (encostas de lado) */
         yo = (i, o) => o >= 0 ? Y[i] + (YE[i][0] - Y[i]) * Math.min(1, o / w) : Y[i] + (YE[i][1] - Y[i]) * Math.min(1, -o / w), at = (i, o, y) => [P[i].x + NX[i][0] * o, yo(i, o) + y, P[i].z + NX[i][1] * o], seg = [];
       const lanes = r.lanes || 0, off = []; if(lanes > 1) for(let j = 1; j < lanes; j++) off.push(j * 2 * w / lanes - w); else if(!r.oneway) off.push(0);
-      for(let i = 1; i < P.length; i++){ q4(pos, at(i - 1, w, 0), at(i, w, 0), at(i, 0, 0), at(i - 1, 0, 0)); q4(pos, at(i - 1, 0, 0), at(i, 0, 0), at(i, -w, 0), at(i - 1, -w, 0));
+      for(let i = 1; i < P.length; i++){ q4(pos, at(i - 1, w, 0), at(i, w, 0), at(i, 0, 0), at(i - 1, 0, 0)); q4(pos, at(i - 1, 0, 0), at(i, 0, 0), at(i, -w, 0), at(i - 1, -w, 0)); { const a = cum[i - 1] / (2 * w), b = cum[i] / (2 * w); posU.push(a, 1, b, 1, b, .5, a, 1, b, .5, a, .5, a, .5, b, .5, b, 0, a, .5, b, 0, a, 0); }
         for(const sd of [w, -w]){ q4(posS, at(i - 1, sd, -1), at(i, sd, -1), at(i, sd, .9), at(i - 1, sd, .9)); const e = sd - Math.sign(sd) * .45; q4(posM, at(i - 1, e - .08, .03), at(i, e - .08, .03), at(i, e + .08, .03), at(i - 1, e + .08, .03)); }
         if(i % 2) off.forEach(o => q4(posM, at(i - 1, o - .09, .03), at(i, o - .09, .03), at(i, o + .09, .03), at(i - 1, o + .09, .03)));
         q4(posS, at(i - 1, w, -1), at(i, w, -1), at(i, -w, -1), at(i - 1, -w, -1));   /* face de baixo */
@@ -367,8 +361,8 @@
         if(D.roads.some(r2 => { if(set.has(r2) || !r2.pts || NOBR.test(r2.hw || "")) return false; const lim = DWf(r2) / 2 + 1; for(let j = 1; j < r2.pts.length; j++) if(segD(x, z, mxp(r2.pts[j - 1]), mxp(r2.pts[j])) < lim) return true; return false; })) continue;
         for(let k = 0; k < 4; k++){ const A = C[k], B = C[(k + 1) % 4]; q4(posS, [A[0], g0, A[1]], [B[0], g0, B[1]], [B[0], top, B[1]], [A[0], top, A[1]]); } }
       BRG.push({seg}); });
-    const mk = (arr, mat) => { if(!arr.length) return; const g = new T.BufferGeometry(); g.setAttribute("position", new T.Float32BufferAttribute(arr, 3)); g.computeVertexNormals(); const m = new T.Mesh(g, mat); m.userData.elev = 1; m.userData.br = 1; G.add(m); }, night = th === "night";
-    mk(pos, new T.MeshBasicMaterial({color:new T.Color(night ? 0x3a3d44 : 0xb9bdc7).convertSRGBToLinear(), side:T.DoubleSide}));   /* cor do asfalto do mapa, que também não leva luz */
+    const mk = (arr, mat, U) => { if(!arr.length) return; const g = new T.BufferGeometry(); g.setAttribute("position", new T.Float32BufferAttribute(arr, 3)); if(U) g.setAttribute("uv", new T.Float32BufferAttribute(U, 2)); g.computeVertexNormals(); const m = new T.Mesh(g, mat); m.userData.elev = 1; G.add(m); }, night = th === "night";
+    mk(pos, new T.MeshBasicMaterial({map:asphTex(th), side:T.DoubleSide}), posU);   /* cor do asfalto do mapa, que também não leva luz */
     mk(posS, new T.MeshLambertMaterial({color:night ? 0x34373c : 0xb9bcbe, side:T.DoubleSide}));
     mk(posM, new T.MeshBasicMaterial({color:night ? 0xaab2bc : 0xffffff, side:T.DoubleSide, polygonOffset:true, polygonOffsetFactor:-2, polygonOffsetUnits:-2}));
     hideFlat(W); buildBridges.up = up; setRoute(true); };
@@ -380,11 +374,11 @@
     if(BRG.length && PO){ const kx = 111320 * Math.cos(PO.lat * Math.PI / 180), hr = carHd * Math.PI / 180, d = deckAt((carLL.lng - PO.lon) * kx, -(carLL.lat - PO.lat) * 110540, Math.sin(hr), -Math.cos(hr)); if(d != null) h = Math.max(h, d); }
     carAlt.last = h; return h; };
   /* linha do percurso em cima das pontes: uma faixa 3D colada ao tabuleiro (a do mapa plano passaria por baixo) */
-  const deckRoute = parts => { if(props.deckR){ props.root.remove(props.deckR); props.deckR.geometry.dispose(); props.deckR = null; } if(!parts.length || !props.root) return;
+  const deckRoute = parts => fita(parts, props, props.root), fita = (parts, dono, raiz) => { if(dono.deckR){ raiz.remove(dono.deckR); dono.deckR.geometry.dispose(); dono.deckR = null; } if(!parts.length || !raiz) return;
     const p = [], c = [], col = new T.Color(); parts.forEach(({pts, c:cc}) => { col.set(cc === 2 ? "#ff3b30" : cc === 1 ? "#ff9a1f" : pick("route", th)).convertSRGBToLinear(); const n = pts.map((q, i) => { const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)], dx = b[0] - a[0], dz = b[2] - a[2], l = Math.hypot(dx, dz) || 1; return [-dz / l * 1.05, dx / l * 1.05]; });
       for(let i = 1; i < pts.length; i++){ const v = (j, s2) => [pts[j][0] + n[j][0] * s2, pts[j][1] + .1, pts[j][2] + n[j][1] * s2], A = v(i - 1, 1), B = v(i, 1), C = v(i, -1), E = v(i - 1, -1); p.push(...A, ...B, ...C, ...A, ...C, ...E); for(let k = 0; k < 6; k++) c.push(col.r, col.g, col.b); } });
     const g = new T.BufferGeometry(); g.setAttribute("position", new T.Float32BufferAttribute(p, 3)); g.setAttribute("color", new T.Float32BufferAttribute(c, 3)); g.computeBoundingSphere();
-    props.deckR = new T.Mesh(g, new T.MeshBasicMaterial({vertexColors:true, side:T.DoubleSide, transparent:true, opacity:.94, toneMapped:false, polygonOffset:true, polygonOffsetFactor:-4, polygonOffsetUnits:-4})); props.root.add(props.deckR); };
+    dono.deckR = new T.Mesh(g, new T.MeshBasicMaterial({vertexColors:true, side:T.DoubleSide, transparent:true, opacity:.94, toneMapped:false, polygonOffset:true, polygonOffsetFactor:-4, polygonOffsetUnits:-4})); dono.deckR.frustumCulled = false; raiz.add(dono.deckR); };
   let tilesOk = false, actT = 0;
   map.on("data", e => { if(e.sourceId === "omt" && e.tile){ tilesOk = true; checkSoon(); } });
   /* se ao fim de 20 s com a vista aberta não chegou nenhum mosaico do mapa, volta à vista 3D antiga (Overpass / box) */
@@ -394,7 +388,7 @@
 
   const setTheme = () => { const n = themeName(); if(n === th || !ready) return; th = n;
     try{ const s = styleFor(th); s.layers.forEach(L => { Object.entries(L.paint || {}).forEach(([k, v]) => { if(/color/.test(k)) map.setPaintProperty(L.id, k, v); }); });
-      map.setSky(s.sky); map.setLight(s.light); putImgs(th, 1); carKey = ""; propKey = ""; }catch(e){} skyFx.key = ""; };
+      map.setSky(s.sky); map.setLight(s.light); putImgs(th, 1); wetOn = null; ASP.img = null; carKey = ""; propKey = ""; }catch(e){} skyFx.key = ""; };
   /* tempo: de 15 em 15 min, ou quando o carro anda mais de 15 km */
   const wxPoll = async () => { if(WX.busy || !carLL) return; const far = WX.lat == null || Math.hypot((carLL.lat - WX.lat) * 111, (carLL.lng - WX.lon) * 87) > 15; if(!far && Date.now() - WX.t < 15 * 60000) return;
     WX.busy = true; try{ const r = await fetch("https://api.open-meteo.com/v1/forecast?latitude=" + carLL.lat.toFixed(3) + "&longitude=" + carLL.lng.toFixed(3) + "&current=weather_code,cloud_cover&timezone=auto");
@@ -548,6 +542,8 @@
     out.forEach((q, i) => { const jm = jamAt(SS[i]), t = (tun[i] ? 1 : DK && DK[i] ? 2 : 0) + "|" + jm; if(DK && DK[i] && !tun[i]){ if(!dc || dc.c !== jm){ const lp = dc && dc.pts[dc.pts.length - 1]; dc = {c:jm, pts:lp ? [lp] : []}; dparts.push(dc); } dc.pts.push(DK[i]); } else dc = null; if(ct !== null && t !== ct){ cur.push(q); push(); cur = []; } ct = t; cur.push(q); });
     if(cur.length > 1) push();
     src.setData({type:"FeatureCollection", features:feats}); try{ deckRoute(dparts.filter(d => d.pts.length > 1)); }catch(e){}
+    try{ const tp = []; if(TUN.root && PO){ if(TUN.in){ let u = null; const X = q => mx(q[1], q[0]); for(let i = 0; i < out.length && SS[i] < sNow + 3000; i++){ const a = X(out[Math.max(0, i - 1)]), b = X(out[Math.min(out.length - 1, i + 1)]), q = X(out[i]), l = Math.hypot(b.x - a.x, b.z - a.z) || 1, h = tunAlt(q.x, q.z, (b.x - a.x) / l, (b.z - a.z) / l), jm = jamAt(SS[i]);
+            if(h == null){ u = null; continue; } if(!u || u.c !== jm){ const lp = u && u.pts[u.pts.length - 1]; u = {c:jm, pts:lp ? [lp] : []}; tp.push(u); } u.pts.push([q.x, h, q.z]); } } fita(tp.filter(d => d.pts.length > 1), TUN, TUN.root); } }catch(e){}
     if(JR.length && !setRoute.lg){ setRoute.lg = 1; log("vista 3D: trânsito no percurso", {trocos:JR.length}); } };
   /* carro: anda pela linha colada à velocidade do GPS, corrigido devagar para a posição medida — sem saltos de 1 em 1 s e sempre virado para onde a estrada vai */
   const mov = {sd:null, sm:null, tm:0, t:0, on:false};
@@ -584,37 +580,62 @@
             for(let x = gx - 1; x <= gx + 1 && !hit; x++) for(let y = gy - 1; y <= gy + 1 && !hit; y++){ const Q = G.get(x + "," + y); if(Q) hit = Q.some(q => { if(q[3] !== cl || Math.hypot((q[0] - la) * 110540, (q[1] - lo) * 87000) > 6) return false; let d = Math.abs(bg - q[2]) % Math.PI; d = Math.min(d, Math.PI - d); return d < .35; }); } if(hit){ ok++; mx2 = Math.max(mx2, ++sg); } else sg = 0; } }
         if(tot && (ok / tot >= .8 || mx2 >= 18)) r.tv = 1; }   /* 18 pontos seguidos (≈ 150 m): túnel comprido com parte do mapa ainda por carregar */
       if(tnl(r)){ n++; sig = (sig * 31 + ri + 1) | 0; } });
-    if(sig !== TUN.sig || (n && TUN.dt !== D.t)){ TUN.sig = sig; TUN.dt = D.t; propKey = ""; bGm.k = ""; bKey = ""; tunLinha(D); if(n) log("vista 3D: túneis", {trocos:n}); } };
-  const tunLinha = D => { try{ const s = map.getSource("tun"); if(s) s.setData({type:"FeatureCollection", features:D.roads.filter(r => r.pts && r.pts.length > 1 && tnl(r) && !NOBR.test(r.hw || "")).map(r => ({type:"Feature", properties:{w:DWf(r), o:r.oneway ? 1 : 0}, geometry:{type:"LineString", coordinates:r.pts.map(p => [p[1], p[0]])}}))}); }catch(e){} };
+    if(sig !== TUN.sig || (n && TUN.dt !== D.t)){ TUN.sig = sig; TUN.dt = D.t; propKey = ""; bGm.k = ""; bKey = ""; if(n) log("vista 3D: túneis", {trocos:n}); } };
   /* conjuntos de troços seguidos (um túnel vem partido em vários) → bocas nas pontas e paredes com luzes lá dentro. Abaixo de 40 m é só uma passagem: sem bocas */
-  const tunObj = (G, near) => { const D = window.__fsdData, L = (D.roads || []).filter(r => r.pts && r.pts.length > 1 && tnl(r) && !NOBR.test(r.hw || "") && r.pts.some(p => near(p, 900))); TUN.L = []; if(!L.length) return 0;
+  const tunObj = (G, near) => { const D = window.__fsdData, L = (D.roads || []).filter(r => r.pts && r.pts.length > 1 && tnl(r) && !NOBR.test(r.hw || "") && r.pts.some(p => near(p, 900))); if(!L.length){ if(!TUN.in) TUN.seg = []; return 0; }
     const par = L.map((_, i) => i), f = i => par[i] === i ? i : (par[i] = f(par[i])), N = new Map(), len = new Map();
     L.forEach((r, i) => [r.pts[0], r.pts[r.pts.length - 1]].forEach((p, e) => { const k = nKey(p); if(!N.has(k)) N.set(k, []); const q = N.get(k); if(q.length) par[f(i)] = f(q[0][0]); q.push([i, e]); }));
     const P = L.map(r => r.pts.map(p => mx(p[0], p[1]))); P.forEach((q, i) => { let l = 0; for(let j = 1; j < q.length; j++) l += Math.hypot(q[j].x - q[j - 1].x, q[j].z - q[j - 1].z); len.set(f(i), (len.get(f(i)) || 0) + l); });
     const longo = i => len.get(f(i)) >= 40; L.forEach((r, i) => { r.tg = longo(i) ? 1 : 0; });
-    const box = [], boca = [], wall = [], luz = [], q4 = (A, a, b, c, d) => A.push(...a, ...b, ...c, ...a, ...c, ...d);
+    const box = [], boca = [], sai = [];
     N.forEach(q => { if(q.length !== 1) return; const [i, e] = q[0]; if(!longo(i)) return; const p = P[i], a = e ? p[p.length - 1] : p[0]; let b = null; for(let j = 1; j < p.length; j++){ const c = e ? p[p.length - 1 - j] : p[j]; if(Math.hypot(c.x - a.x, c.z - a.z) > 3 || j === p.length - 1){ b = c; break; } }
       const l = Math.hypot(a.x - b.x, a.z - b.z) || 1, ux = (a.x - b.x) / l, uz = (a.z - b.z) / l, hw = DWf(L[i]) / 2 + .5, an = Math.atan2(ux, uz), at = (o, d) => ({x:a.x + uz * o + ux * d, z:a.z - ux * o + uz * d});
       [1, -1].forEach(sd => { box.push({...at(sd * (hw + .6), 0), y:2.1, sx:1.2, sy:7.2, sz:1.8, an}); box.push({...at(sd * (hw + 3.2), -.3), y:1.2, sx:4.2, sy:5, sz:.8, an}); });   /* pilares e muros de lado */
-      box.push({...at(0, 0), y:6.4, sx:hw * 2 + 3.4, sy:1.7, sz:2.2, an}); boca.push({...at(0, -.7), sx:hw * 2, an}); });
-    L.forEach((r, i) => { if(!longo(i)) return; const p = P[i], w = DWf(r) / 2 + .35, nx = p.map((_, j) => { const u = p[Math.max(0, j - 1)], v = p[Math.min(p.length - 1, j + 1)], l = Math.hypot(v.x - u.x, v.z - u.z) || 1; return [-(v.z - u.z) / l, (v.x - u.x) / l]; }); let acc = 0;
-      for(let j = 1; j < p.length; j++){ const a = p[j - 1], b = p[j], l = Math.hypot(b.x - a.x, b.z - a.z); if(l < .1) continue; const n = Math.max(1, Math.ceil(l / 12)); for(let k = 0; k < n; k++){ const t0 = k / n, t1 = (k + 1) / n;
-          for(const sd of [w, -w]){ const V = (t, y, o) => { const ex = nx[j - 1][0] + (nx[j][0] - nx[j - 1][0]) * t, ez = nx[j - 1][1] + (nx[j][1] - nx[j - 1][1]) * t; return [a.x + (b.x - a.x) * t + ex * (sd - Math.sign(sd) * o), y, a.z + (b.z - a.z) * t + ez * (sd - Math.sign(sd) * o)]; };
-            q4(wall, V(t0, -.5, 0), V(t1, -.5, 0), V(t1, 2.6, 0), V(t0, 2.6, 0)); const m = (t0 + t1) / 2, h = Math.min(.5, 1.6 / (l / n)) * (t1 - t0); q4(luz, V(m - h, 2.15, .06), V(m + h, 2.15, .06), V(m + h, 2.45, .06), V(m - h, 2.45, .06)); } } acc += l; } });
+      box.push({...at(0, 0), y:6.4, sx:hw * 2 + 3.4, sy:1.7, sz:2.2, an}); boca.push({...at(0, -.7), sx:hw * 2, an}); sai.push({...at(0, .4), w:hw * 2, an, ll:e ? L[i].pts[L[i].pts.length - 1] : L[i].pts[0]}); });
     const M4 = new T.Matrix4(), Q = new T.Quaternion(), up = new T.Vector3(0, 1, 0), V = new T.Vector3(), S = new T.Vector3(), night = th === "night";
     if(box.length){ const m = new T.InstancedMesh(new T.BoxGeometry(1, 1, 1), new T.MeshLambertMaterial({color:night ? 0x4a4d52 : 0xb7b3aa}), box.length); box.forEach((o, i) => { M4.compose(V.set(o.x, o.y, o.z), Q.setFromAxisAngle(up, o.an), S.set(o.sx, o.sy, o.sz)); m.setMatrixAt(i, M4); }); m.castShadow = m.receiveShadow = true; G.add(m);
       const d = new T.InstancedMesh(new T.PlaneGeometry(1, 1), new T.MeshBasicMaterial({color:0x030405, side:T.DoubleSide}), boca.length); boca.forEach((o, i) => { M4.compose(V.set(o.x, 2.6, o.z), Q.setFromAxisAngle(up, o.an), S.set(o.sx, 6.2, 1)); d.setMatrixAt(i, M4); }); G.add(d); }
-    const mk = (A, mat) => { if(!A.length) return; const g = new T.BufferGeometry(); g.setAttribute("position", new T.Float32BufferAttribute(A, 3)); const m = new T.Mesh(g, mat); m.userData.tw = 1; m.visible = false; G.add(m); };
-    mk(wall, new T.MeshBasicMaterial({color:new T.Color(0x59616a).convertSRGBToLinear(), side:T.DoubleSide, transparent:true, opacity:.6, depthWrite:false})); mk(luz, new T.MeshBasicMaterial({color:new T.Color(0xffd890).convertSRGBToLinear(), side:T.DoubleSide}));
+    tunDentro(L.map((r, i) => ({r, p:P[i]})).filter((_, i) => longo(i)), sai).catch(e => log("vista 3D: interior do túnel falhou", {e:String(e).slice(0, 90)}));
     return boca.length; };
+  /* v839: o interior é uma cena à parte, desenhada em vez do mapa: chão, paredes, luzes e linha do percurso seguem uma inclinação direita entre as duas
+     bocas (antes o carro e a estrada subiam e desciam o monte que está por cima). Mesma conta das pontes: pontas à altura do terreno, junções à média
+     pesada dos troços vizinhos. Se uma ponta ainda não estiver descarregada não se sobe para o cimo do monte: a inclinação fica limitada a 6 % */
+  const tunDentro = async (W, sai) => { const po = PO, rl = RLF(), tk = TUN.tk = (TUN.tk || 0) + 1;
+    if(rl) await Promise.race([Promise.all(W.map(({r}) => Promise.all([r.pts[0], r.pts[r.pts.length - 1]].map(q => { const t = tXY(q[0], q[1]); return demLoad(Math.floor(t[0]), Math.floor(t[1])); })))), new Promise(k => setTimeout(k, 6000))]);
+    if(tk !== TUN.tk || po !== PO) return;
+    const N = new Map(), no = q => { const k = nKey(q); let n = N.get(k); if(!n){ const h = rl ? elevRaw(q[0], q[1]) : 0; N.set(k, n = {h, ok:h != null, e:[]}); } return n; }, E = W.map(({r, p}) => { const cum = [0]; for(let i = 1; i < p.length; i++) cum.push(cum[i - 1] + Math.hypot(p[i].x - p[i - 1].x, p[i].z - p[i - 1].z)); const a = no(r.pts[0]), b = no(r.pts[r.pts.length - 1]), L = cum[cum.length - 1]; a.e.push([b, L]); b.e.push([a, L]); return {r, p, cum, L, a, b}; }).filter(e => e.L > .5);
+    const ns = [...N.values()], kn = ns.filter(n => n.ok), h0 = kn.length ? kn.reduce((q, n) => q + n.h, 0) / kn.length : 0; ns.forEach(n => { n.fix = n.e.length < 2 && n.ok; if(!n.ok) n.h = h0; });
+    for(let k = 0; k < 400; k++){ let mv = 0; ns.forEach(n => { if(n.fix) return; let a = 0, w = 0; n.e.forEach(([m, l]) => { if(m === n) return; const q = 1 / Math.max(1, l); a += m.h * q; w += q; }); if(!w) return; const h = a / w; mv = Math.max(mv, Math.abs(h - n.h)); n.h = h; }); if(mv < .01) break; }
+    for(let k = 0; k < 40; k++){ let mv = 0; E.forEach(({a, b, L}) => { const M = .06 * L, d = b.h - a.h; if(Math.abs(d) > M + .01){ mv = 1; if(d > 0) b.h = a.h + M; else a.h = b.h + M; } }); if(!mv) break; }
+    const G = new T.Group(), chao = [], uv = [], wall = [], topo = [], luz = [], marca = [], seg = [], q4 = (A, a, b, c, d) => A.push(...a, ...b, ...c, ...a, ...c, ...d);
+    E.forEach(({r, p, cum, L, a, b}) => { const w = DWf(r) / 2 + .35, n = p.map((_, j) => { const u = p[Math.max(0, j - 1)], v = p[Math.min(p.length - 1, j + 1)], l = Math.hypot(v.x - u.x, v.z - u.z) || 1; return [-(v.z - u.z) / l, (v.x - u.x) / l]; }), Y = cum.map(c => a.h + (b.h - a.h) * c / L), lanes = r.lanes || 0, off = []; if(lanes > 1) for(let j = 1; j < lanes; j++) off.push(j * 2 * w / lanes - w); else if(!r.oneway) off.push(0);
+      const at = (j, t, o, y) => { const k = j - 1, ex = n[k][0] + (n[j][0] - n[k][0]) * t, ez = n[k][1] + (n[j][1] - n[k][1]) * t; return [p[k].x + (p[j].x - p[k].x) * t + ex * o, Y[k] + (Y[j] - Y[k]) * t + y, p[k].z + (p[j].z - p[k].z) * t + ez * o]; };
+      for(let j = 1; j < p.length; j++){ const l = cum[j] - cum[j - 1]; if(l < .05) continue; const u0 = cum[j - 1] / (2 * w), u1 = cum[j] / (2 * w); q4(chao, at(j, 0, w, 0), at(j, 1, w, 0), at(j, 1, -w, 0), at(j, 0, -w, 0)); uv.push(u0, 1, u1, 1, u1, 0, u0, 1, u1, 0, u0, 0);
+        for(const sd of [w, -w]){ const e = sd - Math.sign(sd) * .6; q4(marca, at(j, 0, e - .08, .03), at(j, 1, e - .08, .03), at(j, 1, e + .08, .03), at(j, 0, e + .08, .03)); q4(wall, at(j, 0, sd, 0), at(j, 1, sd, 0), at(j, 1, sd, 2.6), at(j, 0, sd, 2.6)); const f = sd + Math.sign(sd) * .9; q4(topo, at(j, 0, sd, 2.6), at(j, 1, sd, 2.6), at(j, 1, f, 2.6), at(j, 0, f, 2.6)); }
+        for(let d = Math.ceil(cum[j - 1] / 10) * 10; d < cum[j]; d += 10){ const t0 = (d - cum[j - 1]) / l, t1 = Math.min(1, t0 + 4 / l), t2 = Math.min(1, t0 + 2.6 / l); off.forEach(o => q4(marca, at(j, t0, o - .09, .03), at(j, t1, o - .09, .03), at(j, t1, o + .09, .03), at(j, t0, o + .09, .03)));
+          for(const sd of [w, -w]){ const o = sd + Math.sign(sd) * .15, f = sd + Math.sign(sd) * .6; q4(luz, at(j, t0, o, 2.66), at(j, t2, o, 2.66), at(j, t2, f, 2.66), at(j, t0, f, 2.66)); } }
+        seg.push({ax:p[j - 1].x, az:p[j - 1].z, ux:(p[j].x - p[j - 1].x) / l, uz:(p[j].z - p[j - 1].z) / l, l, ya:Y[j - 1], yb:Y[j], w}); } });
+    const cor = h => new T.Color(h).convertSRGBToLinear(), mk = (A, mat, U) => { if(!A.length) return; const g = new T.BufferGeometry(); g.setAttribute("position", new T.Float32BufferAttribute(A, 3)); if(U) g.setAttribute("uv", new T.Float32BufferAttribute(U, 2)); const m = new T.Mesh(g, mat); m.frustumCulled = false; G.add(m); return m; };
+    mk(chao, new T.MeshBasicMaterial({map:asphTex("night"), side:T.DoubleSide}), uv); mk(marca, new T.MeshBasicMaterial({color:cor(0xe8ecf0), side:T.DoubleSide, polygonOffset:true, polygonOffsetFactor:-2, polygonOffsetUnits:-2}));
+    mk(wall, new T.MeshBasicMaterial({color:cor(0x59616a), side:T.DoubleSide, transparent:true, opacity:.6, depthWrite:false})); mk(topo, new T.MeshBasicMaterial({color:cor(0x6a727b), side:T.DoubleSide})); mk(luz, new T.MeshBasicMaterial({color:cor(0xffd890), side:T.DoubleSide}));
+    const S = sai.map(o => { const n = N.get(nKey(o.ll)); if(!n) return null; const m = new T.Mesh(new T.PlaneGeometry(o.w, 5.4), new T.MeshBasicMaterial({color:cor(th === "night" ? 0x27313d : 0xe6f0f8), side:T.DoubleSide})); m.position.set(o.x, n.h + 2.7, o.z); m.rotation.y = o.an; m.frustumCulled = false; G.add(m); return m; }).filter(Boolean);
+    if(!TUN.scene){ TUN.scene = new T.Scene(); TUN.root = new T.Group(); TUN.root.scale.z = -1; TUN.scene.add(TUN.root); }
+    if(TUN.g){ TUN.root.remove(TUN.g); TUN.g.traverse(o => { if(o.geometry) o.geometry.dispose(); }); } TUN.g = G; TUN.sai = S; TUN.seg = seg; TUN.root.add(G); if(TUN.in) setRoute(true);
+    if(rl){ const T0 = W.reduce((m, {r}) => r.pts.reduce((q, x) => { const h = elevRaw(x[0], x[1]); return h == null ? q : Math.max(q, h); }, m), -1e9), hs = ns.map(n => n.h); log("vista 3D: interior dos túneis", {metros:Math.round(E.reduce((q, e) => q + e.L, 0)), alturas:[Math.round(Math.min(...hs)), Math.round(Math.max(...hs))], monte:Math.round(T0)}); } };
+  /* altura do chão do túnel neste ponto (mesmo rumo, se dado); null fora dele */
+  const tunAlt = (x, z, hx, hz) => { let h = null, bd = 1e9; for(const g of TUN.seg){ const t = ((x - g.ax) * g.ux + (z - g.az) * g.uz) / g.l, m = 2 / g.l; if(t < -m || t > 1 + m) continue; const d = Math.abs((x - g.ax) * -g.uz + (z - g.az) * g.ux); if(d > g.w + 1 || d >= bd || (hx != null && Math.abs(hx * g.ux + hz * g.uz) < .8)) continue; bd = d; h = g.ya + (g.yb - g.ya) * Math.max(0, Math.min(1, t)); } return h; };
+  /* desenha o interior: apaga o mapa que já lá está e usa a mesma câmara. As alturas são relativas ao carro, que fica sempre à altura que a câmara está a seguir */
+  const tunDesenha = (gl, M) => { const q = mx(carLL.lat, carLL.lng), hr = carHd * Math.PI / 180; let y = tunAlt(q.x, q.z, Math.sin(hr), -Math.cos(hr)); if(y == null) y = TUN.y || 0; TUN.y = y; const po = ML.MercatorCoordinate.fromLngLat([PO.lon, PO.lat], 0), ps = po.meterInMercatorCoordinateUnits();
+    TUN.sai.forEach(m => { m.visible = (m.position.x + TUN.g.position.x - q.x) * Math.sin(hr) - (m.position.z + TUN.g.position.z - q.z) * Math.cos(hr) > 8; });   /* a luz da saída só se vê à frente */
+    gl.clearColor(.03, .04, .052, 1); gl.clearDepth(1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    car.cam.projectionMatrix = M.clone().multiply(new T.Matrix4().makeTranslation(po.x, po.y, (tunBase() - y) * ps).multiply(new T.Matrix4().makeScale(ps, ps, ps)).multiply(new T.Matrix4().makeRotationX(Math.PI / 2))); car.rend.render(TUN.scene, car.cam); };
+  const tunBase = () => RLF() ? map.transform.elevation || 0 : 0;
   /* o carro está dentro de um túnel? Rua mais perto (≤ 8 m) com o mesmo rumo; com uma rua por cima, fica como estava */
-  const TUL = ["tunDk", "tunK", "tunHi", "tunE", "tunC"], tunVe = () => { if(!carLL) return; const G = segGrid(); let best = null; if(G){ const la = carLL.lat, lo = carLL.lng, kx = KX(la), hr = carHd * Math.PI / 180, L = G.get(Math.floor(la / SGC) + "," + Math.floor(lo / SGC)) || [];
+  const tunVe = () => { if(!carLL) return; const G = segGrid(); let best = null; if(G){ const la = carLL.lat, lo = carLL.lng, kx = KX(la), hr = carHd * Math.PI / 180, L = G.get(Math.floor(la / SGC) + "," + Math.floor(lo / SGC)) || [];
       for(const [a, b, r] of L){ const ax = (a[1] - lo) * kx, ay = (a[0] - la) * KY, dx = (b[1] - a[1]) * kx, dy = (b[0] - a[0]) * KY, L2 = dx * dx + dy * dy; if(!L2 || Math.abs(dx * Math.sin(hr) + dy * Math.cos(hr)) / Math.sqrt(L2) < .85) continue;
         const t = Math.max(0, Math.min(1, -(ax * dx + ay * dy) / L2)), d = Math.hypot(ax + dx * t, ay + dy * t), v = !!(tnl(r) && r.tg); if(d > Math.max(8, DWf(r) / 2)) continue; const e = d + (v !== TUN.in ? 1.5 : 0); if(!best || e < best.e) best = {e, v}; } }
-    const v = !!(best && best.v); if(v !== TUN.in) tunLiga(v); };
-  const tunLiga = v => { TUN.in = v; try{ TUL.forEach(id => map.setLayoutProperty(id, "visibility", v ? "visible" : "none")); ["bld", "bldT", "roof"].forEach(id => map.setLayoutProperty(id, "visibility", v ? "none" : "visible"));
-      map.setPaintProperty("routeTun", "line-opacity", v ? .95 : .45); map.setPaintProperty("routeTun", "line-dasharray", v ? null : [1.2, 1]); map.setSky(skyFor(th)); skyFx.key = ""; skyDraw(); map.triggerRepaint(); }catch(e){} log("vista 3D: " + (v ? "entrou no túnel" : "saiu do túnel"), {}); };
-  const tunObjVe = () => { const G = props.g; if(!G) return; const k = TUN.in ? 1 : 0; if((G.userData.tv || 0) === k) return; G.userData.tv = k; G.children.forEach(m => { m.visible = m.userData.tw ? !!k : k ? !!m.userData.br : true; }); if(props.arr) props.arr.visible = !k; AF.t = 0; SUN.upd = 1; };
+    const v = !!(best && best.v && TUN.seg.length); if(v !== TUN.in) tunLiga(v); };
+  const tunLiga = v => { TUN.in = v; SUN.upd = 1; try{ skyFx.key = ""; skyDraw(); setRoute(true); map.triggerRepaint(); }catch(e){} log("vista 3D: " + (v ? "entrou no túnel" : "saiu do túnel"), {}); };
 
   /* ---------- carro (three.js numa camada própria do mapa) ---------- */
   const LANE = 2.3;   /* centro da faixa da direita */
@@ -1044,9 +1065,12 @@
   const waterImg = (t, ph) => { const n = t === "night", c = document.createElement("canvas"); c.width = c.height = 128; const g = c.getContext("2d"); g.fillStyle = n ? "#081622" : "#9ec3dc"; g.fillRect(0, 0, 128, 128);
     for(let y = 0; y < 128; y += 8){ g.strokeStyle = n ? "rgba(120,160,200,.12)" : "rgba(255,255,255,.35)"; g.lineWidth = 1.2; g.beginPath(); for(let x = 0; x <= 128; x += 4){ const yy = y + Math.sin((x / 128) * Math.PI * 4 + ph / 16 * Math.PI * 2 + y) * 1.6; x ? g.lineTo(x, yy) : g.moveTo(x, yy); } g.stroke(); }
     return g.getImageData(0, 0, 128, 128); };
+  /* v839: a mesma textura do asfalto das ruas, para o tabuleiro das pontes e o chão dos túneis */
+  const ASP = {}; const asphTex = k => { if(!ASP[k]){ const c = document.createElement("canvas"); c.width = c.height = 64; c.getContext("2d").putImageData(k === th && ASP.img ? ASP.img : IMG(k).asph, 0, 0); const t = ASP[k] = new T.CanvasTexture(c); t.wrapS = T.RepeatWrapping; t.encoding = T.sRGBEncoding; t.anisotropy = 4; } return ASP[k]; };
+  const asphPoe = d => { ASP.img = d; const t = ASP[th]; if(t){ t.image.getContext("2d").putImageData(d, 0, 0); t.needsUpdate = true; } };
   const wetTick = () => { try{ const w = /rain|storm/.test(wxKind()); if(w === wetOn || !ready) return; wetOn = w; const I = IMG(th); if(w){ const c = document.createElement("canvas"); c.width = c.height = 64; const g = c.getContext("2d"); g.putImageData(I.asph, 0, 0);
         g.fillStyle = th === "night" ? "rgba(0,0,0,.35)" : "rgba(30,40,55,.32)"; g.fillRect(0, 0, 64, 64); for(let i = 0; i < 14; i++){ g.fillStyle = th === "night" ? "rgba(255,220,160,.10)" : "rgba(255,255,255,.22)"; g.fillRect(Math.random() * 64, Math.random() * 64, 1 + Math.random() * 2, 6 + Math.random() * 14); }
-        map.updateImage("asph", g.getImageData(0, 0, 64, 64)); } else map.updateImage("asph", I.asph); log("vista 3D: estrada", {molhada:w}); }catch(e){} };
+        const d = g.getImageData(0, 0, 64, 64); map.updateImage("asph", d); asphPoe(d); } else { map.updateImage("asph", I.asph); asphPoe(I.asph); } log("vista 3D: estrada", {molhada:w}); }catch(e){} };
   /* v835: a construção das casas e objetos corre aos bocados (no máximo ~6 ms de cada vez) e só troca pelos antigos quando está pronta, já à altura
      do terreno. Antes era tudo de seguida: o mapa parava 0,2 a 0,5 s, e as casas desapareciam e voltavam */
   const buildProps = async () => { const D = window.__fsdData; if(!props.scene || !D || !carLL || D.hold > Date.now()) return;   /* v830: espera pela junção das ruas da frente, para não construir duas vezes */
@@ -1054,6 +1078,7 @@
     tunMarca(D); const key = D.t + ":" + PO.lat + th; if(key === propKey) return; propKey = key; arrKey = "";
     const tok = props.tok = (props.tok || 0) + 1; pT = performance.now();
     const tira = () => { if(!props.g) return; props.root.remove(props.g); props.g.traverse(o => { if(o.geometry) o.geometry.dispose(); if(o.isInstancedMesh && o.dispose) o.dispose(); }); props.g = null; };
+    if(PO0 && PO0 !== PO && TUN.g){ const d = mx(PO0.lat, PO0.lon); TUN.seg.forEach(g => { g.ax += d.x; g.az += d.z; }); TUN.g.position.x += d.x; TUN.g.position.z += d.z; if(TUN.in) setRoute(true); }   /* v839: num túnel comprido o interior acompanha a mudança de origem */
     if(PO0 !== PO) tira();   /* a origem das coordenadas mudou: os antigos já não estão no sítio */
     const G = new T.Group(); G.userData.tok = tok;
     try{ sunTick(true); }catch(e){}
@@ -1259,16 +1284,17 @@
         try{ shadowSetup(); }catch(e){} setInterval(() => { if(active()) waterTick(); }, 300);
         loadGLB(); buildCar(); },
       render(gl, args){ if(!car.rend || !carLL) return; buildCar(); try{ animCar(); }catch(e){}
-        const mc = ML.MercatorCoordinate.fromLngLat([carLL.lng, carLL.lat], carAlt()), s = mc.meterInMercatorCoordinateUnits(), hr = carHd * Math.PI / 180;
+        const mc = ML.MercatorCoordinate.fromLngLat([carLL.lng, carLL.lat], TUN.in && TUN.g ? tunBase() : carAlt()), s = mc.meterInMercatorCoordinateUnits(), hr = carHd * Math.PI / 180;
         if(!mov.on){ mc.x += s * LANE * Math.cos(hr); mc.y += s * LANE * Math.sin(hr); }   /* na faixa da direita, como o percurso (v793: na linha colada já vem na faixa) */
         const M = new T.Matrix4().fromArray(args.defaultProjectionData ? args.defaultProjectionData.mainMatrix : args);
         const K = 1.45, L = new T.Matrix4().makeTranslation(mc.x, mc.y, mc.z).multiply(new T.Matrix4().makeScale(s * K, s * K, s * K))
           .multiply(new T.Matrix4().makeRotationZ(carHd * Math.PI / 180)).multiply(new T.Matrix4().makeRotationX(Math.PI / 2));
         car.rend.resetState();
-        if(props.g && PO){ const po = ML.MercatorCoordinate.fromLngLat([PO.lon, PO.lat], 0), ps = po.meterInMercatorCoordinateUnits();
+        if(TUN.in && TUN.g && PO) tunDesenha(gl, M);
+        else if(props.g && PO){ const po = ML.MercatorCoordinate.fromLngLat([PO.lon, PO.lat], 0), ps = po.meterInMercatorCoordinateUnits();
           const LP = new T.Matrix4().makeTranslation(po.x, po.y, po.z).multiply(new T.Matrix4().makeScale(ps, ps, ps)).multiply(new T.Matrix4().makeRotationX(Math.PI / 2));
           car.cam.projectionMatrix = M.clone().multiply(LP); let sf = false; try{ sf = shadowFrame(gl); }catch(e){}
-          try{ tunObjVe(); if(!TUN.in) soAFrente(); }catch(e){}
+          try{ soAFrente(); }catch(e){}
           props.scene.matrixWorldAutoUpdate = false; if(sf || props.mg !== props.g || !(props.mn = ((props.mn || 0) + 1) % 10)){ props.mg = props.g; props.scene.updateMatrixWorld(); }   /* v834: casas, árvores e sinais estão parados */
           car.rend.render(props.scene, car.cam); }
         car.cam.projectionMatrix = M.multiply(L); car.rend.toneMapping = T.ACESFilmicToneMapping; car.rend.toneMappingExposure = th === "night" ? 1 : 1.15; car.rend.render(car.scene, car.cam); car.rend.toneMapping = T.NoToneMapping; }});

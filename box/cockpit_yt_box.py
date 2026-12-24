@@ -14,7 +14,7 @@ Usa só a biblioteca padrão do Python. Configuração em /etc/cockpit-yt.conf:
 import base64, collections, hashlib, json, math, os, random, re, socket, ssl, struct, sys, threading, time
 import urllib.error, urllib.parse, urllib.request
 
-VERSION = "1.35"
+VERSION = "1.36"
 CONF = os.environ.get("COCKPIT_YT_CONF", "/etc/cockpit-yt.conf")
 ALPH = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 MAXH = 480
@@ -1572,7 +1572,7 @@ def _osm_parse(j):
             except Exception: ln = 0
             if ln > 0: w = max(w, ln * 3.3 + (0 if t.get("oneway") == "yes" else .5))
             roads.append({"pts": pts, "w": w, "main": bool(re.search("motorway|trunk|primary", hw)), "oneway": t.get("oneway") == "yes" or t.get("junction") == "roundabout",
-                          "lanes": ln, "round": t.get("junction") == "roundabout", "hw": hw, "sw": _osm_sw(t), "ms": _int0(t.get("maxspeed")), "nm": t.get("name", ""), "br": 1 if t.get("bridge") not in (None, "", "no") else 0})
+                          "lanes": ln, "round": t.get("junction") == "roundabout", "hw": hw, "sw": _osm_sw(t), "ms": _int0(t.get("maxspeed")), "nm": t.get("name", ""), "br": 1 if t.get("bridge") not in (None, "", "no") else 0, "tn": 1 if t.get("tunnel") not in (None, "", "no") else 0})
     return {"roads": roads, "bld": bld, "sig": sig, "trees": trees, "green": green, "cross": cross, "lamps": lamps}
 
 def _int0(v):
