@@ -221,7 +221,7 @@
       dragRotate:false, keyboard:false, touchPitch:false, maxTileCacheSize:200, refreshExpiredTiles:false});
   }catch(e){ fail(e && e.message || e); return; }
   window.__fsdMap = map;
-  try{ const r0 = map._render.bind(map); map._render = function(){ const a = performance.now(), x = r0.apply(null, arguments); BL.js += performance.now() - a; BL.jn++; return x; }; }catch(e){}   /* v831: tempo de processador por imagem, para o log */
+  try{ const r0 = map._render.bind(map); map._render = function(){ const a = performance.now(), x = r0.apply(null, arguments); BL.js += Math.min(500, performance.now() - a); BL.jn++; return x; }; }catch(e){}   /* v831: tempo de processador por imagem, para o log */
   let errs = 0;
   map.on("styleimagemissing", e => { try{ if(!map.hasImage(e.id)){ const I = IMG(th); if(I[e.id]) map.addImage(e.id, I[e.id], {pixelRatio:PR(e.id)}); } }catch(x){} });
   map.on("error", e => { errs++; if(errs <= 3) log("vista 3D (mapa vetorial): erro", {erro:String(e && e.error && e.error.message || e).slice(0, 160)}); });
@@ -450,7 +450,7 @@
       for(let k = 0; k < m; k++){ const sv = C[i] + L * k / m; if(sv < from || sv > to) continue; S.push(sv); LA.push(a[0] + (b[0] - a[0]) * k / m); LO.push(a[1] + (b[1] - a[1]) * k / m); E.push(e); N.push(n); } }
     if(S.length < 2) return null;
     /* colar à rua: troço mais perto (≤ 14 m) com o mesmo rumo; prefere continuar na mesma rua */
-    const OFF = new Array(S.length), BX = new Array(S.length), BY = new Array(S.length); let prev = -1, nSnap = 0; const kx0 = KX(LA[0]);
+    const OFF = new Array(S.length), BX = new Array(S.length), BY = new Array(S.length), OFF0 = new Uint8Array(S.length); let prev = -1, nSnap = 0; const kx0 = KX(LA[0]);
     for(let q = 0; q < S.length; q++){ const la = LA[q], lo = LO[q]; let best = null;
       if(G){ const cx = Math.floor(la / SGC), cy = Math.floor(lo / SGC);
         for(let x = cx - 1; x <= cx + 1; x++) for(let y = cy - 1; y <= cy + 1; y++){ const L = G.get(x + "," + y); if(!L) continue;
@@ -458,7 +458,7 @@
             const dot = (dx * E[q] + dy * N[q]) / Math.sqrt(L2); if(r.oneway ? dot < .8 : Math.abs(dot) < .8) continue;
             const t = Math.max(0, Math.min(1, -(ax * dx + ay * dy) / L2)), px = ax + dx * t, py = ay + dy * t, d0 = Math.hypot(px, py); if(d0 > 14) continue;
             const d = d0 + (ri === prev ? 0 : 3); if(!best || d < best.d) best = {d, px, py, r, ri}; } } }
-      if(best){ BX[q] = best.px; BY[q] = best.py; OFF[q] = laneOff(best.r); prev = best.ri; nSnap++; } else { BX[q] = 0; BY[q] = 0; OFF[q] = LANE; prev = -1; } }
+      if(best){ BX[q] = best.px; BY[q] = best.py; OFF[q] = laneOff(best.r); prev = best.ri; nSnap++; OFF0[q] = 1; } else { BX[q] = 0; BY[q] = 0; OFF[q] = LANE; prev = -1; } }
     /* suavizar o deslocamento (mudanças de rua/faixa graduais) e a correção da posição */
     const sm = (A, w) => A.map((_, q) => { let t = 0, c = 0; for(let k = Math.max(0, q - w); k <= Math.min(A.length - 1, q + w); k++){ t += A[k]; c++; } return t / c; });
     const off = sm(sm(OFF, 4), 3), bx = sm(BX, 2), by = sm(BY, 2);
@@ -466,12 +466,12 @@
     const OLA = [], OLO = [], HE = [], HN = [];
     for(let q = 0; q < S.length; q++){ const a = Math.max(0, q - 1), c = Math.min(S.length - 1, q + 1); let e = X[c] - X[a], n = Y[c] - Y[a]; const L = Math.hypot(e, n) || 1; e /= L; n /= L; HE.push(e); HN.push(n);
       OLO.push(LO[0] + (X[q] + n * off[q]) / kx0); OLA.push(LA[0] + (Y[q] - e * off[q]) / KY); }
-    return {s0, S, LA:OLA, LO:OLO, HE, HN, r:nv.r, t:SGt, snap:nSnap / S.length}; };
+    return {s0, S, LA:OLA, LO:OLO, HE, HN, r:nv.r, t:SGt, snap:nSnap / S.length, perto:(k => { let a = 0, b = 0; for(let q = 0; q < S.length && S[q] < s0 + 800; q++){ b++; if(OFF0[q]) a++; } return b ? a / b : 0; })()}; };
   const drAt = s => { if(!DR || s < DR.S[0] || s > DR.S[DR.S.length - 1]) return null; let lo = 0, hi = DR.S.length - 1; while(hi - lo > 1){ const m = (lo + hi) >> 1; if(DR.S[m] <= s) lo = m; else hi = m; }
     const t = DR.S[hi] > DR.S[lo] ? (s - DR.S[lo]) / (DR.S[hi] - DR.S[lo]) : 0;
     return {la:DR.LA[lo] + (DR.LA[hi] - DR.LA[lo]) * t, lo:DR.LO[lo] + (DR.LO[hi] - DR.LO[lo]) * t, e:DR.HE[lo] + (DR.HE[hi] - DR.HE[lo]) * t, n:DR.HN[lo] + (DR.HN[hi] - DR.HN[lo]) * t}; };
   const drCheck = () => { if(typeof nv === "undefined" || !nv.r || !nv.r.cum){ DR = null; return; } const sN = nv.s || 0; segGrid();
-    if(!DR || DR.r !== nv.r || DR.t !== SGt || sN > DR.s0 + 1500 || sN < DR.s0 - 50){ try{ DR = buildDR(sN); drV++; if(DR && window.__fsdData && window.__fsdData.roads && window.__fsdData.roads.length && Date.now() - (drCheck.lg || 0) > 90000){ drCheck.lg = Date.now(); log("vista 3D: percurso colado às ruas", {colado:Math.round(DR.snap * 100) + "%", ruas:window.__fsdData.roads.length}); }   /* v827: regista de 90 em 90 s (e só com ruas carregadas) */ }catch(e){ DR = null; } } };
+    if(!DR || DR.r !== nv.r || DR.t !== SGt || sN > DR.s0 + 1500 || sN < DR.s0 - 50){ try{ DR = buildDR(sN); drV++; if(DR && window.__fsdData && window.__fsdData.roads && window.__fsdData.roads.length && Date.now() - (drCheck.lg || 0) > 90000){ drCheck.lg = Date.now(); log("vista 3D: percurso colado às ruas", {perto:Math.round(DR.perto * 100) + "%", em3km:Math.round(DR.snap * 100) + "%", ruas:window.__fsdData.roads.length}); }   /* v827: regista de 90 em 90 s (e só com ruas carregadas) */ }catch(e){ DR = null; } } };
   /* trânsito no percurso: troços [s1, s2] lentos (laranja) ou parados (vermelho), das filas da TomTom/Waze */
   let jamKey = "", JR = [];
   /* v810: correspondência tolerante — cada ponto da fila (amostrado a ~15 m) é projetado no percurso; conta o troço coberto
@@ -741,7 +741,9 @@
         const near0 = Math.min(...R.map(p => sd * ((p[0] - g.ax) * -g.uz + (p[1] - g.az) * g.ux))) - g.c; if(near0 < -.2 || near0 > 9) continue;
         if(!best || near0 < best.d) best = {g, sd, d:near0}; }
       if(!best || best.d < .8) return; const {g, sd} = best;   /* encostada ao passeio: não há espaço para muro */
-      const ts = R.map(p => (p[0] - g.ax) * g.ux + (p[1] - g.az) * g.uz), t0 = Math.max(0, Math.min(...ts)), t1 = Math.min(g.L, Math.max(...ts)); if(t1 - t0 < 4) return;
+      const ts = R.map(p => (p[0] - g.ax) * g.ux + (p[1] - g.az) * g.uz); let t0 = Math.max(0, Math.min(...ts)), t1 = Math.min(g.L, Math.max(...ts));
+      /* v836: se o vizinho já tem muro neste troço, este começa onde o outro acaba (sobrepostos, piscavam) */
+      const ja = g.mur = g.mur || {}, J = ja[sd] = ja[sd] || []; for(const [a, b] of J){ if(b <= t0 || a >= t1) continue; if(a - t0 > t1 - b) t1 = a - .05; else t0 = b + .05; } if(t1 - t0 < 4) return; J.push([t0, t1]);
       const off = sd * (g.c + .15), P = t => [g.ax + g.ux * t + -g.uz * off, g.az + g.uz * t + g.ux * off];
       const seg = (k, a, b, y1, D) => { if(b - a < .2) return; const m = P((a + b) / 2); obox(bk(k), m[0], m[1], g.ux, g.uz, b - a, D || .22, 0, y1); };
       const gw = Math.min(3.4, (t1 - t0) * .4), left = id % 2 === 0, ga = left ? t0 + .3 : t1 - .3 - gw, gb = ga + gw, da = left ? gb + .6 : ga - 1.6, db = da + 1;
@@ -776,15 +778,28 @@
       if(nMix && nMix !== H3.lmix){ H3.lmix = nMix; try{ log("vista 3D: casas encostadas com telhado e terraço unificadas", {grupos:nMix}); }catch(e){} }
       H3.roofGroups = grp.size; H3.roofCand = cand.length;
     }catch(e){ try{ log("vista 3D: erro ao decidir telhados", {m:String(e && e.message || e).slice(0, 120)}); }catch(_){} }
+    /* v836: casas que se sobrepõem um pouco e são cortadas pela mesma linha do passeio ficavam com as fachadas exatamente no mesmo plano: a placa
+       gráfica ora mostrava uma, ora a outra (a textura piscava). A segunda fachada recua 15 cm (30, 45… se houver mais) */
+    const FG = new Map(), FC = 12; let nRec = 0;
+    const celas = (a, b, f) => { const L = Math.hypot(b[0] - a[0], b[1] - a[1]), m = Math.max(1, Math.ceil(L / FC * 2)); let u = ""; for(let i = 0; i <= m; i++){ const k = Math.floor((a[0] + (b[0] - a[0]) * i / m) / FC) + "," + Math.floor((a[1] + (b[1] - a[1]) * i / m) / FC); if(k !== u){ u = k; f(k); } } };
+    const igual = (a, b, nx, nz) => { const L = Math.hypot(b[0] - a[0], b[1] - a[1]), ux = (b[0] - a[0]) / L, uz = (b[1] - a[1]) / L; let r = false; celas(a, b, k0 => { if(r) return; const [cx, cz] = k0.split(",").map(Number);
+        for(let x = cx - 1; x <= cx + 1 && !r; x++) for(let z = cz - 1; z <= cz + 1 && !r; z++){ const Q = FG.get(x + "," + z); if(Q) for(const e of Q){ if(e.nx * nx + e.nz * nz < .9995) continue;   /* mesmo lado, menos de 2° */
+          const d1 = (e.a[0] - a[0]) * nx + (e.a[1] - a[1]) * nz, d2 = (e.b[0] - a[0]) * nx + (e.b[1] - a[1]) * nz; if(Math.min(Math.abs(d1), Math.abs(d2)) > .1 && d1 * d2 > 0) continue; if(Math.max(Math.abs(d1), Math.abs(d2)) > 1.2) continue;
+          const t1 = (e.a[0] - a[0]) * ux + (e.a[1] - a[1]) * uz, t2 = (e.b[0] - a[0]) * ux + (e.b[1] - a[1]) * uz; if(Math.min(L, Math.max(t1, t2)) - Math.max(0, Math.min(t1, t2)) > .15){ r = true; break; } } } }); return r; };
+    const separa = R0 => { const R = R0.map(p => p.slice()), sg = ringArea(R) > 0 ? 1 : -1, N = R.length;
+      for(let i = 0; i < N; i++){ const a = R[i], b = R[(i + 1) % N], L = Math.hypot(b[0] - a[0], b[1] - a[1]); if(L < .3) continue; const nx = sg * (b[1] - a[1]) / L, nz = -sg * (b[0] - a[0]) / L;
+        for(let k = 0; k < 4 && igual(a, b, nx, nz); k++){ a[0] -= nx * .15; a[1] -= nz * .15; b[0] -= nx * .15; b[1] -= nz * .15; if(!k) nRec++; } }
+      for(let i = 0; i < N; i++){ const a = R[i], b = R[(i + 1) % N], L = Math.hypot(b[0] - a[0], b[1] - a[1]); if(L < .3) continue; const e = {a, b, nx:sg * (b[1] - a[1]) / L, nz:-sg * (b[0] - a[0]) / L}; celas(a, b, k => { const Q = FG.get(k); if(Q) Q.push(e); else FG.set(k, [e]); }); }
+      return R; };
     const casa = bd => { if(!bd.pts || bd.pts.length < 4 || n > 700) return; const P = bd.pts[0][0] === bd.pts[bd.pts.length - 1][0] && bd.pts[0][1] === bd.pts[bd.pts.length - 1][1] ? bd.pts.slice(0, -1) : bd.pts.slice();
       if(P.length < 3 || !near(P[0], 420)) return; const LL = P.map(p => [p[1], p[0]]); if(onRoad(LL)) return;
       const R0 = P.map(p => { const q = mx(p[0], p[1]); return [q.x, q.z]; }); if(Math.abs(ringArea(R0)) < 12) return;
-      const R = PRE.has(bd) ? PRE.get(bd) : clipBehind(R0); if(!R){ nDrop++; H3.polys.push(LL); return; }   /* o bloco do mapa vetorial também fica escondido */ if(PRE.has(bd) ? bd.__cut : R !== R0) nCut++; const A = Math.abs(ringArea(R)); if(A < 12 || A > 20000) return;
+      let R = PRE.has(bd) ? PRE.get(bd) : clipBehind(R0); if(!R){ nDrop++; H3.polys.push(LL); return; }   /* o bloco do mapa vetorial também fica escondido */ if(PRE.has(bd) ? bd.__cut : R !== R0) nCut++; const A = Math.abs(ringArea(R)); if(A < 12 || A > 20000) return; R = separa(R);
       const id = Math.abs(bd.id || n), kind = String(bd.kind || "yes"), lv = +bd.lv || 0;
       const small = /garage|shed|hut|carport|kiosk|roof|garages/.test(kind) || A < 35;
       const tall = !small && (lv >= 3 || /apartments|commercial|office|retail|hotel|hospital|school|university|public|civic/.test(kind) || (lv === 0 && A > 320));
       let H = small ? 3 : tall ? (lv >= 3 ? lv * 3.1 + .6 : A > 1400 ? 19 : A > 800 ? 16 : A > 500 ? 13 : 10.5) : (lv > 0 ? Math.max(3.2, lv * 3.1) : 6.4);
-      H = Math.min(60, H); n++; H3.polys.push(LL); H3.ids.add(bd.id); H3.anc = HS.length; HS.push(R);
+      H = Math.min(60, H) + (n % 7) * .03; n++;   /* v836: coberturas vizinhas nunca exatamente à mesma altura */  H3.polys.push(LL); H3.ids.add(bd.id); H3.anc = HS.length; HS.push(R);
       /* v802: cor do OSM (building:colour / roof:colour), suavizada; igrejas brancas com torre sineira */
       const tintOf = cs => { try{ if(!cs) return null; const c = new T.Color(); c.setStyle(String(cs).trim().replace(/^([0-9a-f]{6})$/i, "#$1")); c.lerp(new T.Color(1, 1, 1), .25); return [c.r, c.g, c.b]; }catch(e){ return null; } };
       const wT = bd.rel ? [1, 1, 1] : tintOf(bd.col), rT = tintOf(bd.rcol); H3.tint = null;
@@ -792,20 +807,20 @@
         const tx = (o.u1 - 2.4) * o.ux + ((o.v0 + o.v1) / 2) * o.vx, tz = (o.u1 - 2.4) * o.uz + ((o.v0 + o.v1) / 2) * o.vz, TH = Hh + 9; obox(bk("cas0"), tx, tz, o.ux, o.uz, 4.4, 4.4, 0, TH);
         const P = (a, b) => [tx + o.ux * a + o.vx * b, TH, tz + o.uz * a + o.vz * b], top = [tx, TH + 3.4, tz], c4 = [P(-2.4, -2.4), P(2.4, -2.4), P(2.4, 2.4), P(-2.4, 2.4)]; H3.tint = rT;
         for(let i = 0; i < 4; i++){ const a = c4[i], b = c4[(i + 1) % 4], m = [(a[0] + b[0]) / 2 - tx, 1.5, (a[2] + b[2]) / 2 - tz]; tri(bk("tile"), a, b, top, [0, 0], [2, 0], [1, 1.6], m); } H3.tint = null; return; }
-      if(small){ if(ROOF.get(bd)){ walls(bk("cas" + (id % 4)), R, 0, H, 10.5, 6.4); H3.tint = rT; hipRoof(bk("tile"), obb(R), H, .25); H3.tint = null; capFlat(bk("conc"), R, H - .02, 3); return; }
+      if(small){ if(ROOF.get(bd)){ walls(bk("cas" + (id % 4)), R, 0, H, 10.5, 6.4); H3.tint = rT; hipRoof(bk("tile"), obb(R), H, .25); H3.tint = null; capFlat(bk("conc"), R, H - .15, 3); return; }
         walls(bk(ROOF.has(bd) ? "cas" + (4 + id % 4) : "conc"), R, 0, H, ROOF.has(bd) ? 10.5 : 3, ROOF.has(bd) ? 6.4 : 3); walls(bk("cap"), R, H, H + .22, 3, 3); capFlat(bk("conc"), R, H, 3); return; }
       if(!tall){   /* moradia */
         /* v812: com telhado → construção tradicional portuguesa; cobertura plana → moradia moderna modular.
            O telhado só vai onde a planta é quase retangular (senão o telhado ficava maior do que as paredes) */
         const o = obb(R), fit = A / o.area, pitched = /^(gabled|hipped|pyramidal|half-hipped|mansard|gambrel|round)$/.test(bd.roof || ""),
           flat = ROOF.has(bd) ? !ROOF.get(bd) : /^(flat|skillion)$/.test(bd.roof || "") || fit < .86 || o.area > 450 || (!pitched && id % 5 === 0);
-        if(!flat){ H3.tint = wT; walls(bk("cas" + (id % 4)), R, 0, H, 10.5, 6.4); H3.tint = rT; hipRoof(bk("tile"), o, H, .3); H3.tint = null; capFlat(bk("conc"), R, H - .02, 3); }
+        if(!flat){ H3.tint = wT; walls(bk("cas" + (id % 4)), R, 0, H, 10.5, 6.4); H3.tint = rT; hipRoof(bk("tile"), o, H, .3); H3.tint = null; capFlat(bk("conc"), R, H - .15, 3); }
         else { H3.tint = null; walls(bk("cas" + (4 + id % 4)), R, 0, H, 10.5, 6.4); walls(bk("cap"), R, H, H + .22, 3, 3); capFlat(bk("conc"), R, H + .05, 3); { const h0 = H3.anc; H3.anc = null; try{ frontWall(R, id); }catch(e){} H3.anc = h0; } }
         H3.tint = null; return; }
       /* prédio */
       /* v812: prédio com telhado no OpenStreetMap (e até 5 pisos) → tradicional; os outros → modernos modulares */
       { const o = obb(R); if(ROOF.has(bd) ? ROOF.get(bd) : /^(gabled|hipped|pyramidal|half-hipped|mansard)$/.test(bd.roof || "") && H <= 16 && A / o.area >= .86){
-          H3.tint = wT; walls(bk("cas" + (id % 4)), R, 0, H, 7, 6.4); H3.tint = rT; hipRoof(bk("tile"), o, H, .3); H3.tint = null; capFlat(bk("conc"), R, H - .02, 3); return; } }
+          H3.tint = wT; walls(bk("cas" + (id % 4)), R, 0, H, 7, 6.4); H3.tint = rT; hipRoof(bk("tile"), o, H, .3); H3.tint = null; capFlat(bk("conc"), R, H - .15, 3); return; } }
       const pk = "pre" + (id % 5), shop = /commercial|retail/.test(kind) || (A > 260 && id % 3 === 0), gH = shop ? 3.9 : 0;
       if(shop) walls(bk("shop"), R, 0, gH, 4.2, 3.9); walls(bk(pk), R, gH, H, 7, 6.2, -gH); H3.tint = null;
       walls(bk("cap"), R, H, H + .8, 3, 3); capFlat(bk("conc"), R, H + .1, 3);   /* platibanda com capeamento escuro e terraço */
@@ -816,7 +831,7 @@
             const gx = cx + nx * .58, gz = cz + nz * .58, p0 = [gx - ux * BL / 2, y, gz - uz * BL / 2], p1 = [gx + ux * BL / 2, y, gz + uz * BL / 2];
             quad(bk("glass"), p0, p1, [p1[0], y + 1, p1[2]], [p0[0], y + 1, p0[2]], [0, 0], [1, 0], [1, 1], [0, 1], [nx, 0, nz]); } } } };
     const LB = D.bld || []; for(let i = 0; i < LB.length; i++){ casa(LB[i]); if(i % 8 === 7 && await pausa(tok)) return n; }
-    H3.anc = null;
+    H3.anc = null; if(nRec) log("vista 3D: fachadas sobrepostas separadas", {n:nRec}); window.__fsdFG = FG;
     if(await pausa(tok)) return n;
     const mats = {conc:matOf("conc"), cap:matOf("cap"), tile:matOf("tile", {side:T.DoubleSide}), shop:matOf("shop"), glass:new T.MeshLambertMaterial({color:night ? 0x3a4a5a : 0xa9c6d8, transparent:true, opacity:.45, side:T.DoubleSide, depthWrite:false})};
     Object.entries(BKT).forEach(([k, B]) => flush(G, B, mats[k] || matOf(k)));
@@ -1285,7 +1300,14 @@
       else if(Q2.shadows && !RLF()){ Q2.shadows = false; ql({sem:"sombras"}); }
       else if(Q2.parked){ Q2.parked = false; propKey = ""; ql({sem:"carros estacionados"}); }
       else if(Q2.res > .7) res(.7);
-      else if(RLF() && ema > 60){ cfg.fsdRelief = false; reliefApply(); ql({sem:"relevo"}); try{ toast("Vista 3D: relevo desligado para ficar mais fluido (⛰ volta a ligar)"); }catch(e){} } } } else if(ema <= 38) Q2.lowT = 0;   /* v832: o relevo é escolha tua — só sai no fim, se continuar mesmo lento */
+      else if(RLF() && ema > 60){ cfg.fsdRelief = false; reliefApply(); ql({sem:"relevo"}); try{ toast("Vista 3D: relevo desligado para ficar mais fluido (⛰ volta a ligar)"); }catch(e){} } } } else if(ema <= 38) Q2.lowT = 0;
+    /* v836: e volta a subir quando há folga (menos de 20 ms durante 25 s): 0,7 → 0,85 → 1 → resolução nativa do ecrã. Se não aguentar o degrau (mais de 24 ms), desce e não insiste nesta viagem */
+    if(frame.mv && !cfg.fsdQualFix && !window.__fsdPhoto && t - ligT > 15000 && document.visibilityState === "visible"){ const nat = Math.max(1, Math.min(1.25, Math.round((window.devicePixelRatio || 1) * 100) / 100)), ST = [.7, .85, 1].concat(nat > 1.05 ? [nat] : []), i = ST.indexOf(Q2.res);
+      const muda = (r, e) => { Q2.res = r; Q2.upT = 0; map.setPixelRatio(r); log(e, {para:r, ms:Math.round(ema)}); };
+      if(Q2.subiu && t - Q2.subiu > 4000){ if(ema > 24){ Q2.teto = Q2.res; Q2.subiu = 0; if(i > 0) muda(ST[i - 1], "vista 3D: resolução volta a baixar"); } else if(t - Q2.subiu > 25000) Q2.subiu = 0; }
+      else if(!Q2.subiu && ema < 20){ if(!Q2.upT) Q2.upT = t; else if(t - Q2.upT > 25000){ if(!Q2.parked){ Q2.parked = true; propKey = ""; Q2.upT = 0; } else if(i >= 0 && i < ST.length - 1 && ST[i + 1] < (Q2.teto || 9)){ Q2.subiu = t; muda(ST[i + 1], "vista 3D: resolução sobe"); } } }
+      else if(ema >= 20) Q2.upT = 0; }
+   /* v832: o relevo é escolha tua — só sai no fim, se continuar mesmo lento */
     if(t - lastLog > (BL.first ? 60000 : 25000) && BL.q > 60 && !window.__fsdPhoto){ BL.first = 1; lastLog = t; if(!frame.gpu){ try{ frame.gpu = String(window.__carTier().gpu || "?").slice(0, 90); }catch(e){ frame.gpu = "?"; } } const cv = map.getCanvas(); if(ready) log("vista 3D: fluidez", {ms:Math.round(BL.s / BL.q), js_ms:+(BL.js / Math.max(1, BL.jn)).toFixed(1), mover_ms:+((BL.mv || 0) / BL.q).toFixed(1), imagens:BL.q, tela:cv.width + "x" + cv.height, sombras:Q2.shadows, placa:frame.gpu, marcadores:marks.size, pior_ms:Math.round(BL.max), bloqueios:BL.n, relevo:RLF(), mosaicos:RLF() ? BL.mt || 0 : 0, vista:cfg.fsdView | 0, filas:(window.__TR && window.__TR.jams || []).length, motor:"maplibre"}); BL.mv = BL.mt = BL.max = BL.n = BL.q = BL.s = BL.js = BL.jn = 0; }
     const H = document.body.classList.contains("nvFull") ? box.clientHeight : box.clientHeight - 66;
     if(Math.abs(el.clientHeight - H) > 2){ el.style.height = H + "px"; map.resize(); }
@@ -1306,7 +1328,7 @@
     if(!orb.down && performance.now() - orb.t > 6000 && (Math.abs(orb.yaw) > .3 || Math.abs(orb.pitch) > .3)){ orb.yaw *= .9; orb.pitch *= .9; if(Math.abs(orb.yaw) < .3) orb.yaw = 0; if(Math.abs(orb.pitch) < .3) orb.pitch = 0; }
     const VW = VIEWS[cfg.fsdView | 0] || VIEWS[0], z = (cfg.fsdGlZoom || 20.7) + VW.z, key = ll.lat.toFixed(7) + ll.lng.toFixed(7) + carHd.toFixed(1) + z + H + orb.yaw.toFixed(1) + orb.pitch.toFixed(1) + (cfg.fsdView | 0);
     if(key === frame.k){ frame.mv = 0; return; } frame.k = key; frame.mv = 1;
-    const jA = performance.now(); map.jumpTo({center:[ll.lng, ll.lat], bearing:(carHd + orb.yaw + 360) % 360, zoom:z, pitch:Math.max(0, Math.min(72, 55 + VW.p + orb.pitch)), padding:{top:Math.round(H * VW.top), bottom:0, left:0, right:0}}); if(t - (frame.sk || 0) > 250){ frame.sk = t; skyTick(); } try{ mkTick(); }catch(e){} BL.mv = (BL.mv || 0) + performance.now() - jA;
+    const jA = performance.now(); map.jumpTo({center:[ll.lng, ll.lat], bearing:(carHd + orb.yaw + 360) % 360, zoom:z, pitch:Math.max(0, Math.min(72, 55 + VW.p + orb.pitch)), padding:{top:Math.round(H * VW.top), bottom:0, left:0, right:0}}); if(t - (frame.sk || 0) > 250){ frame.sk = t; skyTick(); } try{ mkTick(); }catch(e){} BL.mv = (BL.mv || 0) + Math.min(500, performance.now() - jA);
   };
   setInterval(() => { try{ if(map && active()){ setTheme(); setRoute(); setAlerts(); buildProps().catch(e => log("vista 3D: objetos falharam", {e:String(e).slice(0, 90)})); buildArrows(); wxPoll(); skyTick(); sunTick(); wetTick(); if(window.__fsdData && window.__fsdData.t !== bKey) checkSoon(); } }catch(e){} }, 2000);
   requestAnimationFrame(frame);

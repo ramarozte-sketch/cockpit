@@ -3691,7 +3691,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v835";
+const APP_VERSION = "v836";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -10935,6 +10935,9 @@ function nvProgress(){
   if(d <= 160 && !nv.spoken[idx+"n"]){ nv.spoken[idx+"n"] = nv.spoken[idx+"s"] = 1; speak(st.text); }
   else if(d <= 700 && d > 250 && !nv.spoken[idx+"s"]){ nv.spoken[idx+"s"] = 1; speak(T.in.replace("{d}", fmtDist(Math.round(d/50)*50)) + st.text.charAt(0).toLowerCase() + st.text.slice(1)); }
 }
+/* v836: para onde o carro vai (graus), pelo GPS ou pelas últimas posições; null se estiver parado ou sem certeza */
+function nvHeading(){ try{ const g = RD.gps, now = Date.now(); if(g && now - g.t < 5000 && g.hd != null && isFinite(g.hd) && g.kmh > 7) return Math.round(g.hd + 360) % 360;
+    const L = RDV.hist, b = L[L.length - 1]; if(!b || now - b.ts > 8000) return null; for(let i = L.length - 2; i >= 0; i--){ const a = L[i], e = (b.lon - a.lon) * 111320 * Math.cos(toRad(b.lat)), n = (b.lat - a.lat) * 110540; if(Math.hypot(e, n) > Math.max(15, b.acc)) return Math.round(Math.atan2(e, n) * 180 / Math.PI + 360) % 360; } }catch(e){} return null; }
 function nvOnPos(lat, lon, src){
   if(!isFinite(lat) || !isFinite(lon)) return;
   if(src === "gps") nv.lastGps = Date.now();
@@ -10942,8 +10945,14 @@ function nvOnPos(lat, lon, src){
   if(nvMap){ if(!nvMap.hasLayer(nvCarMk)) nvCarMk.addTo(nvMap); if(window.__nvAnimTo && nv.active) window.__nvAnimTo(lat, lon); else { nvCarMk.setLatLng([lat, lon]); if(nv.follow && nv.active) nvMap.setView([lat, lon], Math.max(nvMap.getZoom(), 16), {animate:true}); } }
   if(!nv.r || !nv.active) return;
   const pr = nvProject(lat, lon);
-  if(pr.d > 40){ nv.off++; if(nv.off >= 2 && Date.now() - nv.lastReroute > 8000){ nv.lastReroute = Date.now(); try{ toast("A recalcular o percurso…"); }catch(e){} nvPlan(nv.dest, true); } }
-  else { nv.off = 0; nv.s = Math.max(nv.s, pr.s); }
+  /* v836: só recalcula se estiver mesmo fora (3 s seguidos, descontando a imprecisão do GPS) e a andar; se seguires outro caminho de propósito,
+     espera cada vez mais entre recálculos (8, 8, 15, 25, 40 s) — chegava a recalcular de 9 em 9 s */
+  const now = Date.now(), H = typeof RDV !== "undefined" && RDV.hist[RDV.hist.length - 1], acc = H && H.acc || 0, lim = Math.max(40, Math.min(90, acc * 1.3));
+  if(pr.d > lim){ nv.off++; if(nv.off === 1) nv.offT = now; nv.onT = 0; const g = RD.gps, kmh = g && now - g.t < 5000 ? g.kmh : null, n = nv.rrN || 0;
+    if(nv.off >= 2 && now - nv.offT > 3000 && !(kmh != null && kmh < 3) && now - nv.lastReroute > [8, 8, 15, 25, 40][Math.min(n, 4)] * 1000){ nv.lastReroute = now; nv.rrN = n + 1; const hd = nvHeading();
+      try{ LZ.log("navegação: fora do percurso, a recalcular", {m:Math.round(pr.d), kmh:kmh == null ? null : Math.round(kmh), precisao:Math.round(acc), rumo:hd, vez:n + 1}); }catch(e){}
+      if(n < 2) try{ toast("A recalcular o percurso…"); }catch(e){} nvPlan(nv.dest, true); } }
+  else { nv.off = 0; nv.s = Math.max(nv.s, pr.s); if(!nv.onT) nv.onT = now; else if(now - nv.onT > 30000) nv.rrN = 0; }
   nvProgress();
 }
 function nvTrack(){
@@ -26803,7 +26812,7 @@ body.layout-tesla .rail .nav[aria-current="page"] svg{color:var(--accent)}
     };
     const ARROW = {TURN_LEFT:"↰", TURN_RIGHT:"↱", BEAR_LEFT:"↖", BEAR_RIGHT:"↗", KEEP_LEFT:"↖", KEEP_RIGHT:"↗", SHARP_LEFT:"↲", SHARP_RIGHT:"↳", MAKE_UTURN:"↶", TRY_MAKE_UTURN:"↶", STRAIGHT:"↑", ARRIVE:"🏁", ARRIVE_LEFT:"🏁", ARRIVE_RIGHT:"🏁", WAYPOINT_REACHED:"📍", MOTORWAY_EXIT_LEFT:"↖", MOTORWAY_EXIT_RIGHT:"↗", TAKE_EXIT:"↗", ENTER_MOTORWAY:"↗", ENTER_FREEWAY:"↗", ENTER_HIGHWAY:"↗", TAKE_FERRY:"⛴"};
     async function query(from, to){
-      const u = `https://api.tomtom.com/routing/1/calculateRoute/${from.lat.toFixed(6)},${from.lon.toFixed(6)}:${to.lat.toFixed(6)},${to.lon.toFixed(6)}/json?` + new URLSearchParams({key:key(), traffic:"true", travelMode:"car", routeType:"fastest", maxAlternatives:"2", instructionsType:"text", language:"pt-PT", routeRepresentation:"polyline", computeTravelTimeFor:"all", sectionType:"traffic"}) + (TT.noExtra ? "" : "&sectionType=speedLimit&sectionType=lanes");
+      const u = `https://api.tomtom.com/routing/1/calculateRoute/${from.lat.toFixed(6)},${from.lon.toFixed(6)}:${to.lat.toFixed(6)},${to.lon.toFixed(6)}/json?` + new URLSearchParams({key:key(), traffic:"true", travelMode:"car", routeType:"fastest", maxAlternatives:"2", instructionsType:"text", language:"pt-PT", routeRepresentation:"polyline", computeTravelTimeFor:"all", sectionType:"traffic"}) + (TT.noExtra ? "" : "&sectionType=speedLimit&sectionType=lanes" + (nv.active && from === nv.pos && nvHeading() != null ? "&vehicleHeading=" + nvHeading() : ""));   /* v836: com o rumo, o percurso novo segue em frente em vez de mandar voltar para trás */
       let j; try{ j = await ttFetch(u); }catch(e){ if(e.code || TT.noExtra) throw e; TT.noExtra = true; try{ LZ.log("tomtom: sem faixas/limites", {}); }catch(x){} return query(from, to); }
       try{ LZ.log("tomtom: rotas", {n:(j.routes || []).length}); }catch(e){}
       return (j.routes || []).map((r, i) => {
