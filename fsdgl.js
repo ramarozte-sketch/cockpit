@@ -233,10 +233,11 @@
   const RLF = () => cfg.fsdRelief !== false;
   const DEM = {t:new Map(), fail:0};
   const demKey = (x, y) => DZ + "/" + x + "/" + y;
-  const demLoad = (x, y) => { const k = demKey(x, y); if(DEM.t.has(k)) return DEM.t.get(k).p;
+  const demLoad = (x, y) => { const k = demKey(x, y); if(!(x >= 0 && y >= 0)) return Promise.resolve(null); const f0 = DEM.ma && DEM.ma.get(k); if(f0 && Date.now() - f0 < 60000) return Promise.resolve(null);   /* v837: um mosaico que falhou só volta a ser pedido passado 1 min (era pedido em cada imagem) */
+    if(DEM.t.has(k)) return DEM.t.get(k).p;
     const e = {d:null}; e.p = fetch(DEM_URL.replace("{z}", DZ).replace("{x}", x).replace("{y}", y)).then(r => { if(!r.ok) throw new Error("HTTP " + r.status); return r.blob(); }).then(b => createImageBitmap(b, {colorSpaceConversion:"none", premultiplyAlpha:"none"})).then(im => {
         const c = document.createElement("canvas"); c.width = c.height = 256; const g = c.getContext("2d", {willReadFrequently:true}); g.drawImage(im, 0, 0); const px = g.getImageData(0, 0, 256, 256).data, d = new Float32Array(65536);
-        for(let i = 0; i < 65536; i++) d[i] = px[i * 4] * 256 + px[i * 4 + 1] + px[i * 4 + 2] / 256 - 32768; e.d = d; return d; }).catch(er => { DEM.fail++; if(DEM.fail <= 2) log("vista 3D: relevo — alturas falharam", {erro:String(er && er.message || er).slice(0, 80)}); e.d = null; DEM.t.delete(k); return null; });
+        for(let i = 0; i < 65536; i++) d[i] = px[i * 4] * 256 + px[i * 4 + 1] + px[i * 4 + 2] / 256 - 32768; e.d = d; return d; }).catch(er => { DEM.fail++; (DEM.ma = DEM.ma || new Map()).set(k, Date.now()); if(DEM.fail <= 2) log("vista 3D: relevo — alturas falharam", {mosaico:k, erro:String(er && er.message || er).slice(0, 80)}); e.d = null; DEM.t.delete(k); return null; });
     DEM.t.set(k, e); if(DEM.t.size > 60){ const k0 = DEM.t.keys().next().value; DEM.t.delete(k0); } return e.p; };
   const tXY = (lat, lon) => { const n = 2 ** DZ, x = (lon + 180) / 360 * n, la = lat * Math.PI / 180, y = (1 - Math.log(Math.tan(la) + 1 / Math.cos(la)) / Math.PI) / 2 * n; return [x, y]; };
   /* v829: usa sempre as alturas descarregadas aqui (zoom 14, o mesmo que o MapLibre usa para o chão). Perguntar ao MapLibre dava 0
@@ -780,15 +781,23 @@
     }catch(e){ try{ log("vista 3D: erro ao decidir telhados", {m:String(e && e.message || e).slice(0, 120)}); }catch(_){} }
     /* v836: casas que se sobrepõem um pouco e são cortadas pela mesma linha do passeio ficavam com as fachadas exatamente no mesmo plano: a placa
        gráfica ora mostrava uma, ora a outra (a textura piscava). A segunda fachada recua 15 cm (30, 45… se houver mais) */
-    const FG = new Map(), FC = 12; let nRec = 0;
+    const FG = new Map(), FC = 12; let nRec = 0, nBico = 0, nProp = 0;
     const celas = (a, b, f) => { const L = Math.hypot(b[0] - a[0], b[1] - a[1]), m = Math.max(1, Math.ceil(L / FC * 2)); let u = ""; for(let i = 0; i <= m; i++){ const k = Math.floor((a[0] + (b[0] - a[0]) * i / m) / FC) + "," + Math.floor((a[1] + (b[1] - a[1]) * i / m) / FC); if(k !== u){ u = k; f(k); } } };
-    const igual = (a, b, nx, nz) => { const L = Math.hypot(b[0] - a[0], b[1] - a[1]), ux = (b[0] - a[0]) / L, uz = (b[1] - a[1]) / L; let r = false; celas(a, b, k0 => { if(r) return; const [cx, cz] = k0.split(",").map(Number);
+    const igual = (a, b, nx, nz, meu) => { const L = Math.hypot(b[0] - a[0], b[1] - a[1]), ux = (b[0] - a[0]) / L, uz = (b[1] - a[1]) / L; let r = false; celas(a, b, k0 => { if(r) return; const [cx, cz] = k0.split(",").map(Number);
         for(let x = cx - 1; x <= cx + 1 && !r; x++) for(let z = cz - 1; z <= cz + 1 && !r; z++){ const Q = FG.get(x + "," + z); if(Q) for(const e of Q){ if(e.nx * nx + e.nz * nz < .9995) continue;   /* mesmo lado, menos de 2° */
           const d1 = (e.a[0] - a[0]) * nx + (e.a[1] - a[1]) * nz, d2 = (e.b[0] - a[0]) * nx + (e.b[1] - a[1]) * nz; if(Math.min(Math.abs(d1), Math.abs(d2)) > .1 && d1 * d2 > 0) continue; if(Math.max(Math.abs(d1), Math.abs(d2)) > 1.2) continue;
-          const t1 = (e.a[0] - a[0]) * ux + (e.a[1] - a[1]) * uz, t2 = (e.b[0] - a[0]) * ux + (e.b[1] - a[1]) * uz; if(Math.min(L, Math.max(t1, t2)) - Math.max(0, Math.min(t1, t2)) > .15){ r = true; break; } } } }); return r; };
-    const separa = R0 => { const R = R0.map(p => p.slice()), sg = ringArea(R) > 0 ? 1 : -1, N = R.length;
+          const t1 = (e.a[0] - a[0]) * ux + (e.a[1] - a[1]) * uz, t2 = (e.b[0] - a[0]) * ux + (e.b[1] - a[1]) * uz; if(Math.min(L, Math.max(t1, t2)) - Math.max(0, Math.min(t1, t2)) > .15){ r = true; break; } } } }); if(!r && meu) for(const e of meu){ if(e.a === a || e.b === a || e.a === b || e.b === b || e.nx * nx + e.nz * nz < .9995) continue; const d1 = (e.a[0] - a[0]) * nx + (e.a[1] - a[1]) * nz, d2 = (e.b[0] - a[0]) * nx + (e.b[1] - a[1]) * nz; if(Math.max(Math.abs(d1), Math.abs(d2)) > .1) continue;
+        const t1 = (e.a[0] - a[0]) * ux + (e.a[1] - a[1]) * uz, t2 = (e.b[0] - a[0]) * ux + (e.b[1] - a[1]) * uz; if(Math.min(L, Math.max(t1, t2)) - Math.max(0, Math.min(t1, t2)) > .15){ nProp++; return true; } }
+      return r; };
+    /* v837: «bicos» na planta de uma só casa: a parede avança, recua e volta a avançar na mesma linha (0 → 10 → 9 → 15 m). O bocado 9–10 ficava com
+       duas paredes iguais no mesmo plano, com a textura desencontrada, a piscar. Tira o vértice que sobra (e os vértices repetidos) */
+    const limpa = R0 => { let R = R0, mudou = true, voltas = 0; while(mudou && R.length > 3 && voltas++ < 40){ mudou = false; const N = R.length;
+        for(let i = 0; i < N; i++){ const a = R[(i + N - 1) % N], b = R[i], c = R[(i + 1) % N], ux = b[0] - a[0], uz = b[1] - a[1], vx = c[0] - b[0], vz = c[1] - b[1], l1 = Math.hypot(ux, uz), l2 = Math.hypot(vx, vz);
+          const rep = l2 < .03, bico = !rep && l1 > .03 && ux * vx + uz * vz < 0 && Math.abs(ux * vz - uz * vx) / Math.max(l1, l2) < .12; if(!rep && !bico) continue; if(bico) nBico++; R = R.filter((_, k) => k !== i); mudou = true; break; } }
+      return R; };
+    const separa = R0 => { const R = limpa(R0).map(p => p.slice()), sg = ringArea(R) > 0 ? 1 : -1, N = R.length, meu = [];
       for(let i = 0; i < N; i++){ const a = R[i], b = R[(i + 1) % N], L = Math.hypot(b[0] - a[0], b[1] - a[1]); if(L < .3) continue; const nx = sg * (b[1] - a[1]) / L, nz = -sg * (b[0] - a[0]) / L;
-        for(let k = 0; k < 4 && igual(a, b, nx, nz); k++){ a[0] -= nx * .15; a[1] -= nz * .15; b[0] -= nx * .15; b[1] -= nz * .15; if(!k) nRec++; } }
+        for(let k = 0; k < 4 && igual(a, b, nx, nz, meu); k++){ a[0] -= nx * .15; a[1] -= nz * .15; b[0] -= nx * .15; b[1] -= nz * .15; if(!k) nRec++; } meu.push({a, b, nx, nz}); }
       for(let i = 0; i < N; i++){ const a = R[i], b = R[(i + 1) % N], L = Math.hypot(b[0] - a[0], b[1] - a[1]); if(L < .3) continue; const e = {a, b, nx:sg * (b[1] - a[1]) / L, nz:-sg * (b[0] - a[0]) / L}; celas(a, b, k => { const Q = FG.get(k); if(Q) Q.push(e); else FG.set(k, [e]); }); }
       return R; };
     const casa = bd => { if(!bd.pts || bd.pts.length < 4 || n > 700) return; const P = bd.pts[0][0] === bd.pts[bd.pts.length - 1][0] && bd.pts[0][1] === bd.pts[bd.pts.length - 1][1] ? bd.pts.slice(0, -1) : bd.pts.slice();
@@ -831,7 +840,7 @@
             const gx = cx + nx * .58, gz = cz + nz * .58, p0 = [gx - ux * BL / 2, y, gz - uz * BL / 2], p1 = [gx + ux * BL / 2, y, gz + uz * BL / 2];
             quad(bk("glass"), p0, p1, [p1[0], y + 1, p1[2]], [p0[0], y + 1, p0[2]], [0, 0], [1, 0], [1, 1], [0, 1], [nx, 0, nz]); } } } };
     const LB = D.bld || []; for(let i = 0; i < LB.length; i++){ casa(LB[i]); if(i % 8 === 7 && await pausa(tok)) return n; }
-    H3.anc = null; if(nRec) log("vista 3D: fachadas sobrepostas separadas", {n:nRec}); window.__fsdFG = FG;
+    H3.anc = null; if(nRec || nBico) log("vista 3D: fachadas sobrepostas corrigidas", {separadas:nRec, daPropriaCasa:nProp, bicos:nBico}); window.__fsdFG = FG;
     if(await pausa(tok)) return n;
     const mats = {conc:matOf("conc"), cap:matOf("cap"), tile:matOf("tile", {side:T.DoubleSide}), shop:matOf("shop"), glass:new T.MeshLambertMaterial({color:night ? 0x3a4a5a : 0xa9c6d8, transparent:true, opacity:.45, side:T.DoubleSide, depthWrite:false})};
     Object.entries(BKT).forEach(([k, B]) => flush(G, B, mats[k] || matOf(k)));
@@ -1323,7 +1332,7 @@
     carLL = ll;
     /* v778: rumo suavizado (sem tremer nas curvas e quando o GPS oscila) e sem redesenhar quando nada mudou (parado no semáforo) */
     const hd = pz ? pz.hd : window.__nvHead ? window.__nvHead() : 0; let dh = ((hd - carHd + 540) % 360) - 180; carHd = !frame.hd0 ? hd : (carHd + dh * Math.min(1, dt / (Math.abs(dh) > 45 ? 110 : 170)) + 360) % 360; frame.hd0 = 1; window.__fsdCar = {lat:ll.lat, lon:ll.lng, hdg:carHd, t};   /* v823: para a vista foto-realista */
-    if(window.__fsdPhoto) return;   /* v823: com a vista foto-realista por cima, o MapLibre fica parado (não gasta processador) */   /* v793: o rumo vem da própria estrada à frente; viragens grandes rodam depressa mas sem salto */   /* v785: viragens grandes vão direto (a câmara não varre por dentro dos prédios) */
+    if(window.__fsdPhoto){ frame.mv = 0; return; }   /* v823: com a vista foto-realista por cima, o MapLibre fica parado (não gasta processador) */   /* v793: o rumo vem da própria estrada à frente; viragens grandes rodam depressa mas sem salto */   /* v785: viragens grandes vão direto (a câmara não varre por dentro dos prédios) */
     /* v789: visão 360° — o deslize com um dedo roda a câmara à volta do carro (e para cima/baixo); volta sozinha 6 s depois */
     if(!orb.down && performance.now() - orb.t > 6000 && (Math.abs(orb.yaw) > .3 || Math.abs(orb.pitch) > .3)){ orb.yaw *= .9; orb.pitch *= .9; if(Math.abs(orb.yaw) < .3) orb.yaw = 0; if(Math.abs(orb.pitch) < .3) orb.pitch = 0; }
     const VW = VIEWS[cfg.fsdView | 0] || VIEWS[0], z = (cfg.fsdGlZoom || 20.7) + VW.z, key = ll.lat.toFixed(7) + ll.lng.toFixed(7) + carHd.toFixed(1) + z + H + orb.yaw.toFixed(1) + orb.pitch.toFixed(1) + (cfg.fsdView | 0);
