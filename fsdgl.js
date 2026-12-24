@@ -108,7 +108,7 @@
   const rnd = (a => () => (a = (a * 16807) % 2147483647) / 2147483647)(7);
   /* v841: texturas realistas (pasta tex/, geradas para o Cockpit): alcatrão com trilhos dos pneus e remendos, calçada de cubos, relva, campo, mato,
      saibro, telha lusa, reboco, betão, folhagem e casca. São pequenas (300 KB ao todo) e ficam na cache; se alguma não chegar, usa-se a desenhada */
-  const BT = {}, BTok = Promise.race([new Promise(r => setTimeout(r, 6000)), Promise.all(["alcatrao", "calcada", "relva", "campo", "mato", "chao", "telha", "reboco", "betao", "folha", "casca"].map(k => new Promise(ok => { const i = new Image(); i.onload = () => { BT[k] = i; ok(); }; i.onerror = () => { log("vista 3D: textura em falta", {k}); ok(); }; i.src = "tex/" + k + ".webp?v=841"; })))]);
+  const BT = {}, BTok = Promise.race([new Promise(r => setTimeout(r, 6000)), Promise.all(["alcatrao", "calcada", "relva", "campo", "mato", "chao", "telha", "reboco", "betao", "folha", "casca", "pedra", "sebe"].map(k => new Promise(ok => { const i = new Image(); i.onload = () => { BT[k] = i; ok(); }; i.onerror = () => { log("vista 3D: textura em falta", {k}); ok(); }; i.src = "tex/" + k + ".webp?v=841"; })))]);
   const NOITE = "rgb(58,66,84)";
   const btc = (k, w, h, n, rec) => { const c = document.createElement("canvas"); c.width = w; c.height = h; const g = c.getContext("2d", {willReadFrequently:true}); if(BT[k]) g.drawImage(BT[k], 0, 0, w, h); else if(rec){ const q = document.createElement("canvas"); q.width = rec.width; q.height = rec.height; q.getContext("2d").putImageData(rec, 0, 0); g.drawImage(q, 0, 0, w, h); return c; } else { g.fillStyle = "#c8c6c0"; g.fillRect(0, 0, w, h); }
     if(n){ g.globalCompositeOperation = "multiply"; g.fillStyle = NOITE; g.fillRect(0, 0, w, h); } return c; };
@@ -748,8 +748,10 @@
     for(let i = 0; i < (forte ? 26 : 0); i++){ const x = Math.random() * W2, l = H2 * (.06 + Math.random() * .22), w = 1 + Math.random() * 5, gr = g.createLinearGradient(0, 0, 0, l), a = .05 + Math.random() * .08; gr.addColorStop(0, `rgba(92,84,70,${a})`); gr.addColorStop(1, "rgba(92,84,70,0)"); g.fillStyle = gr; g.fillRect(x, H2 * .04, w, l); }
     const b = g.createLinearGradient(0, H2 * .93, 0, H2); b.addColorStop(0, "rgba(110,98,78,0)"); b.addColorStop(1, "rgba(110,98,78,.3)"); if(forte){ g.fillStyle = b; g.fillRect(0, H2 * .93, W2, H2 * .07); } g.globalCompositeOperation = "source-over"; return c; };
   const texOf = (k, rep) => { const key = H3.th + k; if(H3.tex[key]) return H3.tex[key]; const nt = H3.th === "night";
-    let img = null; if((k === "tile" && BT.telha) || (k === "conc" && BT.betao)) img = btc(k === "tile" ? "telha" : "betao", 512, 512, nt); else if(k === "folha" || k === "casca") img = btc(k, 256, 256, nt); else if(k === "shop" || k === "tile" || k === "conc" || k === "cap" || k === "muro" || k === "portao"){ const c = document.createElement("canvas"); c.width = c.height = 128; const g = c.getContext("2d"), n = H3.th === "night";
+    let img = null; if((k === "tile" && BT.telha) || (k === "conc" && BT.betao)) img = btc(k === "tile" ? "telha" : "betao", 512, 512, nt); else if(k === "folha" || k === "casca" || ((k === "pedra" || k === "sebe") && BT[k])) img = btc(k, 256, 256, nt); else if(k === "shop" || k === "tile" || k === "conc" || k === "cap" || k === "muro" || k === "muroT" || k === "pedra" || k === "sebe" || k === "portao"){ const c = document.createElement("canvas"); c.width = c.height = 128; const g = c.getContext("2d"), n = H3.th === "night";
         if(k === "tile"){ g.fillStyle = n ? "#3a1a14" : "#b4553a"; g.fillRect(0, 0, 128, 128); for(let y = 0; y < 128; y += 16){ g.fillStyle = n ? "rgba(0,0,0,.35)" : "rgba(80,25,10,.45)"; g.fillRect(0, y + 13, 128, 3); for(let x = (y / 16 % 2) * 8; x < 128; x += 16){ g.fillStyle = `rgba(${n ? 30 : 255},${n ? 10 : 160},${n ? 5 : 120},${.08 + Math.random() * .14})`; g.fillRect(x + 1, y, 14, 13); g.fillStyle = "rgba(0,0,0,.18)"; g.fillRect(x, y, 1, 13); } } }
+        else if(k === "sebe"){ g.fillStyle = n ? "#121c0e" : "#4f7038"; g.fillRect(0, 0, 128, 128); }
+        else if(k === "muroT" || k === "pedra"){ g.fillStyle = n ? "#2c2a26" : k === "pedra" ? "#a39880" : "#f3efe4"; g.fillRect(0, 0, 128, 128); g.fillStyle = n ? "#3a2418" : "#b0694a"; if(k === "muroT") g.fillRect(0, 0, 128, 12); g.fillStyle = "rgba(0,0,0,.14)"; g.fillRect(0, 12, 128, 3); g.fillStyle = n ? "#2b2620" : "#c9b48a"; if(k === "muroT") g.fillRect(0, 104, 128, 24); }
         else if(k === "muro"){ g.fillStyle = n ? "#2a2c2f" : "#f1f1ef"; g.fillRect(0, 0, 128, 128); for(let i = 0; i < 500; i++){ g.fillStyle = Math.random() > .5 ? "rgba(255,255,255,.05)" : "rgba(0,0,0,.035)"; g.fillRect(Math.random() * 128, Math.random() * 128, 2, 2); }
           g.fillStyle = n ? "#121417" : "#3a3e43"; g.fillRect(0, 0, 128, 7); g.fillStyle = "rgba(0,0,0,.1)"; g.fillRect(0, 7, 128, 3); g.fillStyle = "rgba(0,0,0,.08)"; g.fillRect(0, 120, 128, 8); }
         else if(k === "portao"){ g.fillStyle = n ? "#0e1012" : "#33373b"; g.fillRect(0, 0, 128, 128); g.fillStyle = n ? "#181b1e" : "#41454a"; for(let y = 4; y < 128; y += 14) g.fillRect(0, y, 128, 9); g.fillStyle = "rgba(255,255,255,.05)"; g.fillRect(0, 0, 3, 128); g.fillRect(125, 0, 3, 128); }
@@ -819,11 +821,11 @@
     /* v818: as casas ficam sempre atrás do passeio. O mapa desenha as ruas mais largas do que são (e o passeio ao lado), por isso
        cada planta é cortada pela linha do fim do passeio (ou da berma, se não houver passeio) de cada rua que lhe toque.
        Se o centro da casa cair dentro da rua/passeio ou sobrar menos de 45 % da planta, não se desenha. */
-    const SG = new Map(), SGC = 40; let nCut = 0, nDrop = 0;
+    const SG = new Map(), SGC = 40, HQ = [], VIAS = []; let nCut = 0, nDrop = 0;
     (D.roads || []).forEach(r => { if(tnl(r) || !r.pts || r.pts.length < 2 || /^(footway|path|steps|cycleway|track|bridleway|pedestrian|service|corridor|platform)$/.test(r.hw || "")) return;
       if(!near(r.pts[0], 700) && !near(r.pts[r.pts.length - 1], 700)) return;
       const sw = r.sw || "", hasSw = /^(both|yes|left|right)$/.test(sw) || (!sw && !r.round && /^(residential|unclassified|living_street|tertiary|secondary|primary|tertiary_link|secondary_link)$/.test(r.hw || "residential") && DWf(r) < 22);
-      const c = DWf(r) / 2 + (hasSw ? 2.4 : .35);
+      const c = DWf(r) / 2 + (hasSw ? 2.4 : .35); if(!r.br && !r.round && /^(residential|living_street|unclassified|tertiary|secondary)$/.test(r.hw || "residential")) VIAS.push({r, c});
       for(let i = 1; i < r.pts.length; i++){ const a = mx(r.pts[i - 1][0], r.pts[i - 1][1]), b = mx(r.pts[i][0], r.pts[i][1]), L = Math.hypot(b.x - a.x, b.z - a.z); if(L < .3) continue;
         const sg = {ax:a.x, az:a.z, ux:(b.x - a.x) / L, uz:(b.z - a.z) / L, L, c};
         const x0 = Math.min(a.x, b.x) - c, x1 = Math.max(a.x, b.x) + c, z0 = Math.min(a.z, b.z) - c, z1 = Math.max(a.z, b.z) + c;
@@ -841,28 +843,7 @@
             if(fp >= 0) O.push(P); if((fp >= 0) !== (fq >= 0)){ const t = fp / (fp - fq); O.push([P[0] + (Qp[0] - P[0]) * t, P[1] + (Qp[1] - P[1]) * t]); } }
           R = O; cut = true; } }
       if(!cut) return R0; if(R.length < 3 || Math.abs(ringArea(R)) < Math.max(12, A0 * .45)) return null; return R; };
-    /* v822: muro da frente das moradias modernas (como nas fotografias do Rui): muro branco com capeamento antracite, portão de
-       garagem e porta de entrada em chapa antracite e, nalgumas, grade de lâminas escuras por cima — na linha do fim do passeio,
-       à largura da casa, só quando a casa está recuada até 9 m do passeio */
     let nWall = 0;
-    const frontWall = (R, id) => { let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9; R.forEach(p => { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); z0 = Math.min(z0, p[1]); z1 = Math.max(z1, p[1]); });
-      let cx = 0, cz = 0; R.forEach(p => { cx += p[0]; cz += p[1]; }); cx /= R.length; cz /= R.length; let best = null; const seen = new Set();
-      for(let gx = Math.floor((x0 - 10) / SGC); gx <= Math.floor((x1 + 10) / SGC); gx++) for(let gz = Math.floor((z0 - 10) / SGC); gz <= Math.floor((z1 + 10) / SGC); gz++) for(const g of SG.get(gx + "," + gz) || []){ if(seen.has(g)) continue; seen.add(g);
-        const tc = (cx - g.ax) * g.ux + (cz - g.az) * g.uz; if(tc < 0 || tc > g.L) continue; const sc = (cx - g.ax) * -g.uz + (cz - g.az) * g.ux, sd = sc >= 0 ? 1 : -1;
-        const near0 = Math.min(...R.map(p => sd * ((p[0] - g.ax) * -g.uz + (p[1] - g.az) * g.ux))) - g.c; if(near0 < -.2 || near0 > 9) continue;
-        if(!best || near0 < best.d) best = {g, sd, d:near0}; }
-      if(!best || best.d < .8) return; const {g, sd} = best;   /* encostada ao passeio: não há espaço para muro */
-      const ts = R.map(p => (p[0] - g.ax) * g.ux + (p[1] - g.az) * g.uz); let t0 = Math.max(0, Math.min(...ts)), t1 = Math.min(g.L, Math.max(...ts));
-      /* v836: se o vizinho já tem muro neste troço, este começa onde o outro acaba (sobrepostos, piscavam) */
-      const ja = g.mur = g.mur || {}, J = ja[sd] = ja[sd] || []; for(const [a, b] of J){ if(b <= t0 || a >= t1) continue; if(a - t0 > t1 - b) t1 = a - .05; else t0 = b + .05; } if(t1 - t0 < 4) return; J.push([t0, t1]);
-      const off = sd * (g.c + .15), P = t => [g.ax + g.ux * t + -g.uz * off, g.az + g.uz * t + g.ux * off];
-      const seg = (k, a, b, y1, D) => { if(b - a < .2) return; const m = P((a + b) / 2); obox(bk(k), m[0], m[1], g.ux, g.uz, b - a, D || .22, 0, y1); };
-      const gw = Math.min(3.4, (t1 - t0) * .4), left = id % 2 === 0, ga = left ? t0 + .3 : t1 - .3 - gw, gb = ga + gw, da = left ? gb + .6 : ga - 1.6, db = da + 1;
-      const cuts = [[ga, gb, "portao", 1.7], [da, db, "portao", 1.9]].filter(c => c[0] >= t0 && c[1] <= t1).sort((a, b) => a[0] - b[0]);
-      let t = t0; const grade = id % 3 === 0;
-      cuts.forEach(([a, b, k, h]) => { seg("muro", t, a, 1.15); if(grade) { const m = P((t + a) / 2); if(a - t > .6) obox(bk("portao"), m[0], m[1], g.ux, g.uz, a - t, .06, 1.15, 1.75); } seg(k, a, b, h, .12); t = b; });
-      seg("muro", t, t1, 1.15); if(grade && t1 - t > .6){ const m = P((t + t1) / 2); obox(bk("portao"), m[0], m[1], g.ux, g.uz, t1 - t, .06, 1.15, 1.75); }
-      nWall++; };
     /* v819: cada casa tem OU telhado OU cobertura plana — casas encostadas umas às outras (anexos, garagens, partes da mesma
        moradia no OSM) decidem em conjunto: só levam telhado se todas as partes forem quase retangulares; senão todas ficam planas */
     const PRE = new Map(), ROOF = new Map(); try{
@@ -930,7 +911,7 @@
       const small = /garage|shed|hut|carport|kiosk|roof|garages/.test(kind) || A < 35;
       const tall = !small && (lv >= 3 || /apartments|commercial|office|retail|hotel|hospital|school|university|public|civic/.test(kind) || (lv === 0 && A > 320));
       let H = small ? 3 : tall ? (lv >= 3 ? lv * 3.1 + .6 : A > 1400 ? 19 : A > 800 ? 16 : A > 500 ? 13 : 10.5) : (lv > 0 ? Math.max(3.2, lv * 3.1) : 6.4);
-      H = Math.min(60, H) + (id % 11) * .04; n++;   /* v836: coberturas vizinhas nunca exatamente à mesma altura */  H3.polys.push(LL); H3.ids.add(bd.id); H3.anc = HS.length; HS.push(R);
+      H = Math.min(60, H) + (id % 11) * .04; n++;   /* v836: coberturas vizinhas nunca exatamente à mesma altura */  H3.polys.push(LL); H3.ids.add(bd.id); H3.anc = HS.length; HS.push(R); HQ.push({R, id, t:tall ? 2 : small ? 1 : 0, flat:ROOF.get(bd) === false});
       /* v802: cor do OSM (building:colour / roof:colour), suavizada; igrejas brancas com torre sineira */
       const tintOf = cs => { try{ if(!cs) return null; const c = new T.Color(); c.setStyle(String(cs).trim().replace(/^([0-9a-f]{6})$/i, "#$1")); c.lerp(new T.Color(1, 1, 1), .25); return [c.r, c.g, c.b]; }catch(e){ return null; } };
       const wT = bd.rel ? [1, 1, 1] : tintOf(bd.col), rT = tintOf(bd.rcol); H3.tint = null;
@@ -946,7 +927,7 @@
         const o = obb(R), fit = A / o.area, pitched = /^(gabled|hipped|pyramidal|half-hipped|mansard|gambrel|round)$/.test(bd.roof || ""),
           flat = ROOF.has(bd) ? !ROOF.get(bd) : /^(flat|skillion)$/.test(bd.roof || "") || fit < .86 || o.area > 450 || (!pitched && id % 5 === 0);
         if(!flat){ H3.tint = wT; walls(bk("cas" + (id % 4)), R, 0, H, 10.5, 6.4); H3.tint = rT; hipRoof(bk("tile"), o, H, bd.__enc ? .02 : .3); H3.tint = null; capFlat(bk("conc"), R, H - .15, 3); }
-        else { H3.tint = null; walls(bk("cas" + (4 + id % 4)), R, 0, H, 10.5, 6.4); walls(bk("cap"), R, H, H + .22, 3, 3); capFlat(bk("conc"), R, H + .05, 3); { const h0 = H3.anc; H3.anc = null; try{ frontWall(R, id); }catch(e){} H3.anc = h0; } }
+        else { H3.tint = null; walls(bk("cas" + (4 + id % 4)), R, 0, H, 10.5, 6.4); walls(bk("cap"), R, H, H + .22, 3, 3); capFlat(bk("conc"), R, H + .05, 3); }
         H3.tint = null; return; }
       /* prédio */
       /* v812: prédio com telhado no OpenStreetMap (e até 5 pisos) → tradicional; os outros → modernos modulares */
@@ -962,12 +943,33 @@
             const gx = cx + nx * .58, gz = cz + nz * .58, p0 = [gx - ux * BL / 2, y, gz - uz * BL / 2], p1 = [gx + ux * BL / 2, y, gz + uz * BL / 2];
             quad(bk("glass"), p0, p1, [p1[0], y + 1, p1[2]], [p0[0], y + 1, p0[2]], [0, 0], [1, 0], [1, 1], [0, 1], [nx, 0, nz]); } } } };
     const LB = (D.bld || []).filter(b => b.pts && b.pts.length).map(b => [Math.hypot((b.pts[0][0] - c0.lat) * 110540, (b.pts[0][1] - c0.lng) * 87000), b]).sort((a, b) => a[0] - b[0]).map(x => x[1]);   /* as mais perto primeiro: se houver mais de 700, faltam as do fundo */ for(let i = 0; i < LB.length; i++){ casa(LB[i]); if(i % 8 === 7 && await pausa(tok)) return n; }
-    H3.anc = null; if(nRec || nBico) log("vista 3D: fachadas sobrepostas corrigidas", {separadas:nRec, daPropriaCasa:nProp, bicos:nBico}); window.__fsdFG = FG;
+    H3.anc = null; H3.tint = null; if(await pausa(tok)) return n;
+    /* v842: muros ao longo do passeio. Antes só à frente das moradias modernas recuadas (4 a 10 em 400 casas). Agora percorre os dois lados de cada rua e mura
+       tudo o que está livre e tem uma casa por trás (até 14 m): jardins da frente e espaços entre casas. Abre onde passa outra rua, um caminho ou uma entrada
+       de garagem, e cada casa tem o seu tipo: reboco branco com capeamento escuro (modernas), caiado com telha em cima, pedra, sebe ou murete com grade */
+    try{ const HG = new Map(), HC = 20, ALC = 14, bx = R => { let a = 1e9, b = -1e9, c = 1e9, d = -1e9; R.forEach(p => { a = Math.min(a, p[0]); b = Math.max(b, p[0]); c = Math.min(c, p[1]); d = Math.max(d, p[1]); }); return [a, b, c, d]; }, ch = (x, z) => x * 100003 + z;
+      HQ.forEach(q => { const [a, b, c, d] = bx(q.R); for(let x = Math.floor((a - ALC) / HC); x <= Math.floor((b + ALC) / HC); x++) for(let z = Math.floor((c - ALC) / HC); z <= Math.floor((d + ALC) / HC); z++){ const L = HG.get(ch(x, z)); if(L) L.push(q); else HG.set(ch(x, z), [q]); } });
+      const dS = (px, pz, a, b) => { const dx = b[0] - a[0], dz = b[1] - a[1], L2 = dx * dx + dz * dz, t = L2 ? Math.max(0, Math.min(1, ((px - a[0]) * dx + (pz - a[1]) * dz) / L2)) : 0; return Math.hypot(px - a[0] - dx * t, pz - a[1] - dz * t); };
+      const RB = new Map(); (D.roads || []).forEach(r => { if(tnl(r) || !r.pts) return; const v = r.hw || "", c = /^(footway|path|steps|cycleway|pedestrian|bridleway|corridor|platform)$/.test(v) ? 1.3 : v === "service" || v === "track" ? 2.6 : DWf(r) / 2 + 2.2; for(let i = 1; i < r.pts.length; i++){ if(!near(r.pts[i - 1], 420) && !near(r.pts[i], 420)) continue; const a = mx(r.pts[i - 1][0], r.pts[i - 1][1]), b = mx(r.pts[i][0], r.pts[i][1]), g = {r, a:[a.x, a.z], b:[b.x, b.z], c};
+          for(let x = Math.floor((Math.min(a.x, b.x) - c - 1) / HC); x <= Math.floor((Math.max(a.x, b.x) + c + 1) / HC); x++) for(let z = Math.floor((Math.min(a.z, b.z) - c - 1) / HC); z <= Math.floor((Math.max(a.z, b.z) + c + 1) / HC); z++){ const L = RB.get(ch(x, z)); if(L) L.push(g); else RB.set(ch(x, z), [g]); } } });
+      const casaDe = (x, z) => { let bd = 1e9, bq = null; for(const q of HG.get(ch(Math.floor(x / HC), Math.floor(z / HC))) || []){ if(inRing(x, z, q.R)) return {q, d:0}; for(let i = 0; i < q.R.length; i++){ const d = dS(x, z, q.R[i], q.R[(i + 1) % q.R.length]); if(d < bd){ bd = d; bq = q; } } } return bq && bd <= ALC ? {q:bq, d:bd} : null; };
+      const feitos = new Map(); let metros = 0; VIAS.forEach(v => { v.d = Math.min(...v.r.pts.map(p => Math.hypot((p[0] - c0.lat) * 110540, (p[1] - c0.lng) * 87000))); }); VIAS.sort((a, b) => a.d - b.d);   /* as ruas mais perto primeiro */
+      for(const {r, c} of VIAS){ if(metros > 9000) break; if(await pausa(tok)) return n; for(const sd of [1, -1]) for(let i = 1; i < r.pts.length; i++){ if(!near(r.pts[i - 1], 330) && !near(r.pts[i], 330)) continue; if(await pausa(tok)) return n; const a = mx(r.pts[i - 1][0], r.pts[i - 1][1]), b = mx(r.pts[i][0], r.pts[i][1]), L = Math.hypot(b.x - a.x, b.z - a.z); if(L < 1.5) continue; const ux = (b.x - a.x) / L, uz = (b.z - a.z) / L, of = sd * (c + .35), N = Math.max(1, Math.round(L / 1.25)), P = t => [a.x + ux * t - uz * of, a.z + uz * t + ux * of];
+          let ini = null, dono = null; const fecha = t1 => { if(ini == null || !dono) return; const t0 = ini, q = dono; ini = null; dono = null; if(t1 - t0 < 1) return; metros += t1 - t0; muro(P, t0, t1, ux, uz, q); };
+          const muro = (P, t0, t1, ux, uz, q) => { nWall++; const k = q.flat ? "muro" : ["muroT", "pedra", "sebe", "muroT", "grade"][q.id % 5], alt = {muro:1.25, muroT:1.15, pedra:1.1, sebe:1.5, grade:.55}[k], esp = k === "sebe" ? .6 : k === "pedra" ? .34 : .22;
+            const seg = (kk, x0, x1, y0, y1, D) => { const m = Math.max(1, Math.ceil((x1 - x0) / 6)); if(x1 - x0 < .15) return; for(let j = 0; j < m; j++){ const s0 = x0 + (x1 - x0) * j / m, s1 = x0 + (x1 - x0) * (j + 1) / m, o = P((s0 + s1) / 2); obox(bk(kk), o[0], o[1], ux, uz, s1 - s0, D, y0, y1); } };
+            const cheio = (x0, x1) => { seg(k === "grade" ? "muroT" : k, x0, x1, -.4, alt, esp); if(k === "grade" || (k === "muro" && q.id % 3 === 0)) seg("portao", x0, x1, alt, alt + (k === "grade" ? .75 : .55), .05); };
+            const l = t1 - t0; if(l > 7 && feitos.get(q) !== 1){ feitos.set(q, 1); const gw = 3.1, g0 = q.id % 2 ? t0 + .8 : t1 - .8 - gw; cheio(t0, g0); seg("portao", g0, g0 + gw, 0, k === "sebe" ? 1.6 : 1.55, .1); const p0 = g0 + gw; if(q.id % 2 && t1 - p0 > 3.5){ cheio(p0, p0 + .5); seg("portao", p0 + .5, p0 + 1.5, 0, 1.75, .1); cheio(p0 + 1.5, t1); } else cheio(p0, t1); } else cheio(t0, t1); };
+          for(let j = 0; j <= N; j++){ const t = L * j / N, [x, z] = P(t); let ok = true; for(const g of RB.get(ch(Math.floor(x / HC), Math.floor(z / HC))) || []){ const lim = g.r === r ? c - .1 : g.c + .25; if(dS(x, z, g.a, g.b) < lim){ ok = false; break; } }
+            const h = ok ? casaDe(x, z) : null; if(!h || h.d < .3 || h.q.t === 2){ fecha(t - L / N * .5); continue; } if(dono !== h.q){ if(ini != null) fecha(t - L / N * .5); ini = Math.max(0, t - L / N * .5); dono = h.q; } }
+          fecha(L); } }
+      H3.muros = Math.round(metros); }catch(e){ log("vista 3D: muros falharam", {e:String(e).slice(0, 90)}); }
+    if(nRec || nBico) log("vista 3D: fachadas sobrepostas corrigidas", {separadas:nRec, daPropriaCasa:nProp, bicos:nBico}); window.__fsdFG = FG;
     if(await pausa(tok)) return n;
     const mats = {conc:matOf("conc"), cap:matOf("cap"), tile:matOf("tile", {side:T.DoubleSide}), shop:matOf("shop"), glass:new T.MeshLambertMaterial({color:night ? 0x3a4a5a : 0xa9c6d8, transparent:true, opacity:.45, side:T.DoubleSide, depthWrite:false})};
     Object.entries(BKT).forEach(([k, B]) => flush(G, B, mats[k] || matOf(k)));
     /* grelha das plantas desenhadas, para esconder os edifícios do mapa vetorial que ficam por baixo */
-    const grid = new Map(), GC = .0004; H3.polys.forEach((R, i) => { let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9; R.forEach(p => { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]); }); for(let a = Math.floor(y0 / GC); a <= Math.floor(y1 / GC); a++) for(let b = Math.floor(x0 / GC); b <= Math.floor(x1 / GC); b++){ const k = a + "," + b; if(!grid.has(k)) grid.set(k, []); grid.get(k).push(i); } }); H3.grid = grid;   /* v841: em todas as quadrículas que toca — só pelo 1.º canto, um prédio comprido escapava e ficava desenhado duas vezes */ H3.n = n; H3.v = (H3.v || 0) + 1; if(nWall && nWall !== H3.lw){ H3.lw = nWall; try{ log("vista 3D: muros à frente das moradias", {n:nWall}); }catch(e){} } if(nCut + nDrop && (nCut !== H3.lc || nDrop !== H3.ld)){ H3.lc = nCut; H3.ld = nDrop; try{ log("vista 3D: casas recuadas para trás do passeio", {cortadas:nCut, retiradas:nDrop}); }catch(e){} }
+    const grid = new Map(), GC = .0004; H3.polys.forEach((R, i) => { let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9; R.forEach(p => { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]); }); for(let a = Math.floor(y0 / GC); a <= Math.floor(y1 / GC); a++) for(let b = Math.floor(x0 / GC); b <= Math.floor(x1 / GC); b++){ const k = a + "," + b; if(!grid.has(k)) grid.set(k, []); grid.get(k).push(i); } }); H3.grid = grid;   /* v841: em todas as quadrículas que toca — só pelo 1.º canto, um prédio comprido escapava e ficava desenhado duas vezes */ H3.n = n; H3.v = (H3.v || 0) + 1; if(nWall && nWall !== H3.lw){ H3.lw = nWall; try{ log("vista 3D: muros", {n:nWall, metros:H3.muros || 0}); }catch(e){} } if(nCut + nDrop && (nCut !== H3.lc || nDrop !== H3.ld)){ H3.lc = nCut; H3.ld = nDrop; try{ log("vista 3D: casas recuadas para trás do passeio", {cortadas:nCut, retiradas:nDrop}); }catch(e){} }
     /* v814: grelha dos centros das plantas desenhadas — um edifício do mapa vetorial que contenha o centro de algum destes é escondido
        (o mapa vetorial junta casas geminadas num só bloco, cujo centro pode não cair dentro de nenhuma casa) */
     const cg = new Map(); H3.polys.forEach(R => { let cx = 0, cy = 0; R.forEach(p => { cx += p[0]; cy += p[1]; }); cx /= R.length; cy /= R.length; const k = Math.floor(cy / GC) + "," + Math.floor(cx / GC); if(!cg.has(k)) cg.set(k, []); cg.get(k).push([cx, cy]); }); H3.cgrid = cg;
@@ -1071,9 +1073,11 @@
         if(r.nm && plates.length < 46){ const p0 = r.pts[0]; if(near(p0, 300) && (ends.get(p0[0].toFixed(5) + "," + p0[1].toFixed(5)) || 0) + 0 >= 1){ const p = at(0, 6); if(p){ const x = p.x - p.uz * hw, z = p.z + p.ux * hw; plates.push({x, z, a:Math.atan2(p.uz, -p.ux), nm:r.nm}); poles.push({x, z, h:2.9}); } } } });
       const poleG = new T.CylinderGeometry(.04, .05, 1, 6).translate(0, .5, 0), poleMt = new T.MeshLambertMaterial({color:night ? 0x3b4048 : 0x9aa0a6});
       inst(poleG, poleMt, poles, x => M4.compose(V.set(x.x, 0, x.z), Q.identity(), S.set(1, x.h, 1)));
-      Object.entries(SP).forEach(([v, L]) => { const mt = new T.MeshBasicMaterial({map:speedTex(+v), side:T.DoubleSide, toneMapped:false}); if(night) mt.color.setScalar(.55);
+      /* v842: lê-se bem dos dois lados (por trás aparecia ao espelho) */
+      const doisLados = mt => { mt.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace("#include <map_fragment>", "vec4 sampledDiffuseColor = texture2D(map, gl_FrontFacing ? vec2(1.0 - vUv.x, vUv.y) : vUv); diffuseColor *= sampledDiffuseColor;"); }; mt.customProgramCacheKey = () => "2l"; return mt; };
+      Object.entries(SP).forEach(([v, L]) => { const mt = doisLados(new T.MeshBasicMaterial({map:speedTex(+v), side:T.DoubleSide, toneMapped:false})); if(night) mt.color.setScalar(.55);
         inst(new T.CircleGeometry(.36, 20).translate(0, 2.55, 0), mt, L, x => M4.compose(V.set(x.x, 0, x.z), Q.setFromAxisAngle(new T.Vector3(0, 1, 0), x.a + Math.PI), S.set(1, 1, 1))); out.sinais += L.length; });
-      plates.forEach(pl => { const mt = new T.MeshBasicMaterial({map:plateTex(pl.nm), side:T.DoubleSide, toneMapped:false}); if(night) mt.color.setScalar(.55); const m = new T.Mesh(new T.PlaneGeometry(1.5, .33), mt);
+      plates.forEach(pl => { const mt = doisLados(new T.MeshBasicMaterial({map:plateTex(pl.nm), side:T.DoubleSide, toneMapped:false})); if(night) mt.color.setScalar(.55); const m = new T.Mesh(new T.PlaneGeometry(1.5, .33), mt);
         m.position.set(pl.x, 2.75, pl.z); m.rotation.y = pl.a; G.add(m);   /* virada para a rua, texto a ler da esquerda para a direita */ out.placas++; }); }catch(e){}
     /* carros estacionados (decorativos) nas ruas largas com casas, fora do percurso */
     try{ if(Q2.parked && cfg.fsdParked !== false){ const RT = []; if(DR) for(let q = 0; q < DR.S.length; q += 3) RT.push(mx(DR.LA[q], DR.LO[q]));
