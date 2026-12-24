@@ -31,6 +31,7 @@
   /* v775: larguras perto das reais (antes eram mais largas e a estrada aparecia por baixo das casas nas ruas estreitas) */
   /* v790: larguras como na realidade com passeio incluído (faixas de ~3,5 m + berma): o carro deixou de parecer maior que a rua */
   const RW = {motorway:22, trunk:19, primary:16, secondary:14, tertiary:12, minor:10, service:6, track:4, raceway:12, busway:9};
+  const MGR = 111194.93;   /* v843: metros por grau como o mapa os conta (esfera de 6371 km). Com 110540 os objetos 3D ficavam deslocados 0,6 % na direção norte-sul: 2 m aos 350 m do ponto de partida, 9 m aos 1500 m */
   const RK = 1.45;   /* ruas do OSM (largura base) → largura desenhada */
   /* v798: largura com que a rua é mesmo desenhada (classe do mapa vetorial ou largura do OSM, a maior) — postes, árvores e passeios ficam fora dela */
   const CLS = hw => !hw ? "" : /^motorway/.test(hw) ? "motorway" : /^trunk/.test(hw) ? "trunk" : /^primary/.test(hw) ? "primary" : /^secondary/.test(hw) ? "secondary" : /^tertiary/.test(hw) ? "tertiary" : hw === "service" ? "service" : hw === "track" ? "track" : hw === "busway" ? "busway" : "minor";
@@ -83,6 +84,10 @@
         paint:{"line-color":pick("dash", th), "line-width":W(.2), "line-opacity":.9, "line-dasharray":[12, 18]}},
       {id:"centerFast", type:"line", source:"omt", "source-layer":"transportation", minzoom:15, filter:["all", ["in", ["get", "class"], ["literal", ["motorway", "trunk"]]], ["!=", ["get", "oneway"], 1], ["!=", ["get", "brunnel"], "tunnel"]],
         paint:{"line-color":pick("dash", th), "line-width":W(.2), "line-opacity":.9}},
+      /* v843: anel da rotunda por cima das riscas das ruas que lá chegam */
+      {id:"rotA", type:"line", source:"gx", filter:["==", ["get", "g"], "rotA"], minzoom:15, layout:{"line-cap":"butt", "line-join":"round"}, paint:{"line-pattern":"asph", "line-width":["interpolate", ["exponential", 2], ["zoom"], 12, ["*", ["get", "w"], MZ / 16], 20, ["*", ["get", "w"], MZ * 16], 24, ["*", ["get", "w"], MZ * 256]]}},
+      {id:"rotE", type:"line", source:"gx", filter:["==", ["get", "g"], "rotE"], minzoom:16, paint:{"line-color":pick("dash", th), "line-width":W(.16), "line-opacity":.9}},
+      {id:"rotL", type:"line", source:"gx", filter:["==", ["get", "g"], "rotL"], minzoom:16, paint:{"line-color":pick("dash", th), "line-width":W(.18), "line-opacity":.85, "line-dasharray":[10, 12]}},
       {id:"edgeL", type:"line", source:"gx", minzoom:16, filter:["all", ["==", ["get", "g"], "marks"], ["==", ["get", "k"], 0]], paint:{"line-color":pick("dash", th), "line-width":W(.16), "line-opacity":.9}},
       {id:"yieldL", type:"line", source:"gx", minzoom:16, filter:["all", ["==", ["get", "g"], "marks"], ["==", ["get", "k"], 1]], paint:{"line-color":pick("dash", th), "line-width":W(.45), "line-opacity":.95, "line-dasharray":[1, 1]}},
       {id:"lanes", type:"line", source:"gx", filter:["==", ["get", "g"], "lanes"], minzoom:16, paint:{"line-color":pick("dash", th), "line-width":W(.18), "line-opacity":.85, "line-dasharray":[12, 18]}},
@@ -309,7 +314,7 @@
   const elevGroup = async (G, withBridges) => { if(!RLF() || !G || G.userData.elev || !PO) return; G.userData.elev = 1;
     try{ await demEnsure(PO.lat, PO.lon, 900); if(withBridges) await Promise.all([...bridgeSet(window.__fsdData)].map(r => { const a = r.pts[0], b = r.pts[r.pts.length - 1]; return Promise.all([a, b].map(p => { const t = tXY(p[0], p[1]); return demLoad(Math.floor(t[0]), Math.floor(t[1])); })); })); }catch(e){}
     const fora = () => G.userData.tok ? G.userData.tok !== props.tok : G.parent !== props.root; if(fora()) return;   /* entretanto foi substituído */
-    const kx = 111320 * Math.cos(PO.lat * Math.PI / 180), ll = (x, z) => [PO.lat - z / 110540, PO.lon + x / kx], hAt = (x, z) => { const [la, lo] = ll(x, z), h = elevAt(la, lo); return h == null ? 0 : h; };
+    const kx = MGR * Math.cos(PO.lat * Math.PI / 180), ll = (x, z) => [PO.lat - z / MGR, PO.lon + x / kx], hAt = (x, z) => { const [la, lo] = ll(x, z), h = elevAt(la, lo); return h == null ? 0 : h; };
     const M = new T.Matrix4(), V = new T.Vector3(); let nV = 0, nI = 0, nO = 0;
     /* v829: cada casa fica direita, toda à mesma cota (antes cada canto seguia o chão e as casas entortavam nas encostas).
        A cota é a do canto mais alto, até 2,5 m acima do mais baixo; por baixo, um embasamento enche o desnível até ao terreno */
@@ -321,7 +326,7 @@
       if(o.isInstancedMesh){ for(let i = 0; i < o.count; i++){ o.getMatrixAt(i, M); const e = M.elements; e[13] += hAt(e[12], e[14]); o.setMatrixAt(i, M); nI++; } o.instanceMatrix.needsUpdate = true; o.frustumCulled = false; return; }
       const g = o.geometry; if(!g || !g.attributes || !g.attributes.position) return; if(!g.boundingBox) g.computeBoundingBox(); const bb = g.boundingBox;
       /* geometria já em coordenadas do local (desenhos juntos por material): cada vértice à altura do seu sítio; objetos posicionados: inteiros */
-      if(o.position.lengthSq() < 1e-6 && o.parent === G){ const P = g.attributes.position, an = g.userData.anc; for(let i = 0; i < P.count; i++){ P.setY(i, P.getY(i) + (an && an[i] >= 0 ? base[an[i]] : hAt(P.getX(i), P.getZ(i)))); nV++; } P.needsUpdate = true; g.computeBoundingBox(); g.computeBoundingSphere(); }
+      if(o.position.lengthSq() < 1e-6 && o.parent === G){ const P = g.attributes.position, an = g.userData.anc, di = g.userData.dir; for(let i = 0; i < P.count; i++){ if(di){ const h = hAt(P.getX(i), P.getZ(i)), d = deckAt(P.getX(i), P.getZ(i), di[i * 2], di[i * 2 + 1]); P.setY(i, P.getY(i) + (d != null ? Math.max(h, d) : h)); continue; } P.setY(i, P.getY(i) + (an && an[i] >= 0 ? base[an[i]] : hAt(P.getX(i), P.getZ(i)))); nV++; } P.needsUpdate = true; g.computeBoundingBox(); g.computeBoundingSphere(); }
       else { V.copy(o.position); for(let q = o.parent; q && q !== G; q = q.parent){ q.updateMatrix(); V.applyMatrix4(q.matrix); } let h = hAt(V.x, V.z);
         if(o.userData.s != null){ const d = deckAt(V.x, V.z, -Math.sin(o.rotation.y), -Math.cos(o.rotation.y)); if(d != null) h = Math.max(h, d); }   /* setas pintadas: em cima do tabuleiro */
         o.position.y += h; nO++; } };
@@ -343,7 +348,7 @@
   const bridgeSet = D => { const none = new Set(); if(!RLF() || !D || !D.roads || !PO) return none; const k = D.t + ":" + PO.lat + ":" + D.roads.length; if(bridgeSet.k === k) return bridgeSet.v; bridgeSet.k = k;
     const L = D.roads.filter(r => r.br && r.pts && r.pts.length > 1 && !NOBR.test(r.hw || "")), par = L.map((_, i) => i), f = i => par[i] === i ? i : (par[i] = f(par[i])), at = new Map();
     L.forEach((r, i) => [r.pts[0], r.pts[r.pts.length - 1]].forEach(p => { const q = nKey(p); if(at.has(q)) par[f(i)] = f(at.get(q)); else at.set(q, i); }));
-    const kx = 111320 * Math.cos(PO.lat * Math.PI / 180), len = new Map(), ok = new Set();
+    const kx = MGR * Math.cos(PO.lat * Math.PI / 180), len = new Map(), ok = new Set();
     L.forEach((r, i) => { const g = f(i); let l = 0; for(let j = 1; j < r.pts.length; j++) l += Math.hypot((r.pts[j][1] - r.pts[j - 1][1]) * kx, (r.pts[j][0] - r.pts[j - 1][0]) * 110540); len.set(g, (len.get(g) || 0) + l); if(r.pts.some(p => Math.hypot((p[1] - PO.lon) * kx, (p[0] - PO.lat) * 110540) < 900)) ok.add(g); });
     return bridgeSet.v = new Set(L.filter((r, i) => { const g = f(i); return ok.has(g) && len.get(g) >= 5 && len.get(g) < 20000; })); };
   /* esconde no mapa plano as pontes que estão desenhadas em 3D (e só essas) */
@@ -353,7 +358,7 @@
     BRL.forEach(id => { try{ if(!map.getLayer(id)) return; if(!BRF[id]) BRF[id] = map.getFilter(id); map.setFilter(id, list.length ? ["all", BRF[id], ["any", ["!=", ["get", "brunnel"], "bridge"], [">", ["distance", geo], 3]]] : BRF[id]); }catch(e){ log("vista 3D: não consegui esconder a ponte plana", {camada:id, e:String(e && e.message || e).slice(0, 90)}); } }); };
   const clearBridges = () => { BRG.length = 0; bridgeSet.k = ""; hideFlat([]); if(props.deckR){ props.root.remove(props.deckR); props.deckR.geometry.dispose(); props.deckR = null; } };
   const buildBridges = (G, hAt) => { BRG.length = 0; const D = window.__fsdData, set = bridgeSet(D), W = [...set]; if(!W.length){ hideFlat([]); setRoute(true); return; }
-    const kx = 111320 * Math.cos(PO.lat * Math.PI / 180), mxp = p => ({x:(p[1] - PO.lon) * kx, z:-(p[0] - PO.lat) * 110540});
+    const kx = MGR * Math.cos(PO.lat * Math.PI / 180), mxp = p => ({x:(p[1] - PO.lon) * kx, z:-(p[0] - PO.lat) * MGR});
     /* nós: fixos ao terreno nas pontas, livres nas junções entre troços de ponte */
     const N = new Map(), node = p => { const k = nKey(p); let n = N.get(k); if(!n){ const q = mxp(p); n = {h:hAt(q.x, q.z), g:0, deg:0, fix:false, e:[]}; n.g = n.h; N.set(k, n); } return n; };
     const E = W.map(r => { const P0 = r.pts.map(mxp), P = [P0[0]]; for(let i = 1; i < P0.length; i++){ const a = P0[i - 1], b = P0[i], l = Math.hypot(b.x - a.x, b.z - a.z), n = Math.max(1, Math.ceil(l / 12)); if(l < .05) continue; for(let j = 1; j <= n; j++) P.push({x:a.x + (b.x - a.x) * j / n, z:a.z + (b.z - a.z) * j / n}); }
@@ -387,7 +392,7 @@
   const deckAt = (x, z, hx, hz) => { let h = null, bd = 1e9; for(const b of BRG) for(const g of b.seg){ const t = ((x - g.ax) * g.ux + (z - g.az) * g.uz) / g.l; if(t < -.02 || t > 1.02) continue; const sd = (x - g.ax) * -g.uz + (z - g.az) * g.ux, d = Math.abs(sd); if(d > g.w + .5 || Math.abs(hx * g.ux + hz * g.uz) < .8 || d >= bd) continue; bd = d; const q = Math.max(0, Math.min(1, t)), y0 = g.ya + (g.yb - g.ya) * q, k = sd >= 0 ? 0 : 1, y1 = g.ea[k] + (g.eb[k] - g.ea[k]) * q; h = y0 + (y1 - y0) * Math.min(1, d / g.w); } return h; };
   /* altura do carro: terreno, ou o tabuleiro da ponte se estiver em cima dela (no mesmo sentido da ponte) */
   const carAlt = () => { if(!RLF() || !carLL) return 0; let h = elevAt(carLL.lat, carLL.lng); if(h == null) h = carAlt.last || 0;
-    if(BRG.length && PO){ const kx = 111320 * Math.cos(PO.lat * Math.PI / 180), hr = carHd * Math.PI / 180, d = deckAt((carLL.lng - PO.lon) * kx, -(carLL.lat - PO.lat) * 110540, Math.sin(hr), -Math.cos(hr)); if(d != null) h = Math.max(h, d); }
+    if(BRG.length && PO){ const kx = MGR * Math.cos(PO.lat * Math.PI / 180), hr = carHd * Math.PI / 180, d = deckAt((carLL.lng - PO.lon) * kx, -(carLL.lat - PO.lat) * MGR, Math.sin(hr), -Math.cos(hr)); if(d != null) h = Math.max(h, d); }
     carAlt.last = h; return h; };
   /* linha do percurso em cima das pontes: uma faixa 3D colada ao tabuleiro (a do mapa plano passaria por baixo) */
   const deckRoute = parts => fita(parts, props, props.root), fita = (parts, dono, raiz) => { if(dono.deckR){ raiz.remove(dono.deckR); dono.deckR.geometry.dispose(); dono.deckR = null; } if(!parts.length || !raiz) return;
@@ -545,7 +550,7 @@
       out.push([P[i][1] + dy * LANE / 111320 / k, P[i][0] - dx * LANE / 110540]); SS.push(C[i]); }
     if(out.length < 2) return;
     /* v829: em cima de uma ponte 3D a linha é uma faixa colada ao tabuleiro; perto das pontes o percurso é partido de 5 em 5 m */
-    let DK = null; if(BRG.length && PO && RLF()){ const kx = 111320 * Math.cos(PO.lat * Math.PI / 180), X = q => [(q[0] - PO.lon) * kx, -(q[1] - PO.lat) * 110540]; let bx0 = 1e9, bx1 = -1e9, bz0 = 1e9, bz1 = -1e9;
+    let DK = null; if(BRG.length && PO && RLF()){ const kx = MGR * Math.cos(PO.lat * Math.PI / 180), X = q => [(q[0] - PO.lon) * kx, -(q[1] - PO.lat) * MGR]; let bx0 = 1e9, bx1 = -1e9, bz0 = 1e9, bz1 = -1e9;
       BRG.forEach(b => b.seg.forEach(g => { bx0 = Math.min(bx0, g.ax - 40); bx1 = Math.max(bx1, g.ax + 40); bz0 = Math.min(bz0, g.az - 40); bz1 = Math.max(bz1, g.az + 40); }));
       const o2 = [], s2 = []; DK = []; for(let i = 0; i < out.length; i++){ if(!i){ o2.push(out[0]); s2.push(SS[0]); DK.push(null); continue; } const a = X(out[i - 1]), b = X(out[i]), l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1e-6, hx = (b[0] - a[0]) / l, hz = (b[1] - a[1]) / l;
         const nr = !(Math.max(a[0], b[0]) < bx0 || Math.min(a[0], b[0]) > bx1 || Math.max(a[1], b[1]) < bz0 || Math.min(a[1], b[1]) > bz1), n = nr ? Math.min(2000, Math.max(1, Math.ceil(l / 5))) : 1;
@@ -664,21 +669,23 @@
     if(car.st === 2 && car.glb){ const o = car.glb.clone(true);
       o.traverse(m => { if(!m.isMesh) return; const ms = Array.isArray(m.material) ? m.material : [m.material];
         /* v791: materiais como um carro real — pintura com verniz (clearcoat) e reflexos de estúdio, vidros fumados espelhados, jantes metálicas, pneus mate */
-        const EI = th === "night" ? .55 : 1.25, metal = /prata|cinzento|azul|vermelho|verde|laranja|amarelo/.test(cfg.carColor || "branco");
+        const EI = th === "night" ? .5 : 1, metal = /prata|cinzento|azul|vermelho|verde|laranja|amarelo/.test(cfg.carColor || "branco");
         m.material = ms.map(x => { const c = x.clone(); if(car.env && "envMap" in c){ c.envMap = car.env; c.envMapIntensity = EI; }
-          if(/glass/.test(x.name)){ c.color = new T.Color(0x020304); if("transmission" in c) c.transmission = 0; c.transparent = true; c.opacity = .96; c.roughness = .02; c.metalness = 0; c.envMapIntensity = EI * .8; }
-          else if(x.name === "exterior_paint"){ c.color = new T.Color(color); c.metalness = metal ? .55 : .12; c.roughness = metal ? .3 : .22; if("clearcoat" in c){ c.clearcoat = 1; c.clearcoatRoughness = .04; } }
-          else if(x.name === "wheel_finish"){ c.color = new T.Color(0x30343a); c.metalness = .85; c.roughness = .28; }
+          if(/glass/.test(x.name)){ c.color = new T.Color(0x020304); if("transmission" in c) c.transmission = 0; c.transparent = false; c.opacity = 1; c.polygonOffset = true; c.polygonOffsetFactor = -2; c.polygonOffsetUnits = -40; c.roughness = .22; c.metalness = 0; c.envMapIntensity = EI * .5; }
+          else if(x.name === "exterior_paint"){ c.color = new T.Color(color); c.metalness = metal ? .55 : 0; c.roughness = metal ? .32 : .42; if("clearcoat" in c){ c.clearcoat = 1; c.clearcoatRoughness = .04; } }
+          else if(x.name === "wheel_finish"){ c.color = new T.Color(0x8b9097); c.metalness = .9; c.roughness = .34; }
           else if(x.name === "tire_rubber"){ c.color = new T.Color(0x0e0f11); c.metalness = 0; c.roughness = .92; c.envMapIntensity = .2; }
           else if(x.name === "satin_trim"){ c.color = new T.Color(0x16181b); c.metalness = .35; c.roughness = .42; }
+          else if(x.name === "reflector"){ c.color = new T.Color(0x2a0709); if(c.emissive) c.emissive.set(0x000000); c.roughness = .35; c.metalness = .1; }   /* v843: refletor de baixo, vermelho escuro (parecia uma faixa acesa) */
+          else if(x.name === "tail_housing"){ c.color = new T.Color(0x5a070c); if(c.emissive){ c.emissive.set(0xff1420); c.emissiveIntensity = th === "night" ? .9 : .28; } c.roughness = .12; c.metalness = 0; }
           if(/taillight_led|headlight_led|signature_led/.test(x.name) && "emissiveIntensity" in c) c.emissiveIntensity = th === "night" ? 3 : 1.2;
           return c; }); if(m.material.length === 1) m.material = m.material[0]; });
       car.obj = o; }
     else { const g = new T.Group(), body = new T.Mesh(new T.BoxGeometry(1.92, .9, 4.6), new T.MeshStandardMaterial({color, metalness:.1, roughness:.4, envMap:car.env || null})); body.position.y = .75; g.add(body);
       const top = new T.Mesh(new T.BoxGeometry(1.6, .6, 2.6), new T.MeshStandardMaterial({color:0x0a1016, roughness:.1, metalness:.3})); top.position.set(0, 1.45, .2); g.add(top); car.obj = g; }
     /* sombra suave por baixo do carro (assenta-o na estrada) */
-    try{ if(!car.shTex){ const c = document.createElement("canvas"); c.width = 64; c.height = 128; const g = c.getContext("2d"), gr = g.createRadialGradient(32, 64, 4, 32, 64, 60); gr.addColorStop(0, "rgba(0,0,0,.72)"); gr.addColorStop(1, "rgba(0,0,0,0)"); g.fillStyle = gr; g.fillRect(0, 0, 64, 128); car.shTex = new T.CanvasTexture(c); }
-      const sh = new T.Mesh(new T.PlaneGeometry(2.7, 5.7), new T.MeshBasicMaterial({map:car.shTex, transparent:true, depthWrite:false, opacity:th === "night" ? .85 : .8})); sh.rotation.x = -Math.PI / 2; sh.position.y = .03; car.obj.add(sh); }catch(e){}
+    try{ if(!car.shTex){ const c = document.createElement("canvas"); c.width = 128; c.height = 256; const g = c.getContext("2d"); /* v843: sombra com a forma do carro, de bordos suaves */ g.filter = "blur(11px)"; g.fillStyle = "rgba(0,0,0,.9)"; g.beginPath(); g.moveTo(44, 28); g.arcTo(106, 28, 106, 228, 22); g.arcTo(106, 228, 22, 228, 22); g.arcTo(22, 228, 22, 28, 22); g.arcTo(22, 28, 106, 28, 22); g.fill(); car.shTex = new T.CanvasTexture(c); }
+      const sh = new T.Mesh(new T.PlaneGeometry(2.95, 5.9), new T.MeshBasicMaterial({map:car.shTex, transparent:true, depthWrite:false, side:T.DoubleSide, polygonOffset:true, polygonOffsetFactor:-6, polygonOffsetUnits:-6, opacity:th === "night" ? .85 : .75})); sh.rotation.x = -Math.PI / 2; sh.position.y = .05; sh.renderOrder = -1; car.obj.add(sh); }catch(e){}
     /* v789: de noite, a luz dos faróis no chão à frente do carro */
     try{ if(th === "night"){ if(!car.hlTex){ const c = document.createElement("canvas"); c.width = 64; c.height = 128; const g = c.getContext("2d");
           for(let y = 0; y < 128; y++){ const f = y / 128, half = 6 + f * 26, a = .55 * (1 - f) * (1 - f); const gr = g.createLinearGradient(32 - half, 0, 32 + half, 0); gr.addColorStop(0, "rgba(255,244,214,0)"); gr.addColorStop(.5, `rgba(255,244,214,${a})`); gr.addColorStop(1, "rgba(255,244,214,0)"); g.fillStyle = gr; g.fillRect(0, 127 - y, 64, 1); }
@@ -693,14 +700,9 @@
       const sm = new T.SpriteMaterial({map:car.sgTex, transparent:true, depthWrite:false, depthTest:false, toneMapped:false});
       [[bb.z0 + .25, bb.y0 + (bb.y1 - bb.y0) * .45], [bb.z1 - .2, bb.y0 + (bb.y1 - bb.y0) * .6]].forEach(([z, y]) => [-1, 1].forEach(sd => {   /* frente é −z; direita é +x */
         const sp = new T.Sprite(sm); sp.scale.set(.9, .9, 1); sp.position.set(sd > 0 ? bb.x1 - .12 : bb.x0 + .12, y, z); sp.visible = false; car.obj.add(sp); car.sig[sd > 0 ? "R" : "L"].push(sp); })); }catch(e){}
-    try{ const n = th === "night"; car.hemi.intensity = n ? .45 : 1.5; car.key.intensity = n ? .7 : 2.6; car.rim.intensity = n ? .6 : 1.1; }catch(e){}
+    try{ const n = th === "night"; car.hemi.intensity = n ? .3 : .45; car.key.intensity = n ? .5 : 1.5; car.rim.intensity = n ? .5 : .35; }catch(e){}
     car.root.add(car.obj); };
   /* v792: junta as ~90 peças do Model Y numa por material (≈ 10 desenhos por imagem em vez de ~100) e separa as 4 rodas para poderem girar */
-  /* v835: triângulos do carro que se conseguem ver de fora (calculado à parte, de 24 lados e 6 alturas; ficheiro models/juniper.vis:
-     n.º de peças, triângulos por peça, 1 bit por triângulo). O fundo e o interior deixam de ser desenhados. Se não bater certo, fica o carro inteiro */
-  let VIS = null; const soVisivel = g => { try{ if(!VIS) return g; const L = []; g.traverse(o => { if(o.isMesh) L.push(o); }); const h = new Uint32Array(VIS.slice(0, 4 + L.length * 4)); if(h[0] !== L.length || L.some((m, i) => m.geometry.index.count / 3 !== h[i + 1])) { log("vista 3D: carro — lista de triângulos não corresponde"); return g; }
-      const b = new Uint8Array(VIS, 4 + L.length * 4); let t = 0, k = 0; L.forEach(m => { const I = m.geometry.index.array, o = new I.constructor(I.length); let n = 0; for(let i = 0; i < I.length; i += 3, t++) if(b[t >> 3] >> (t & 7) & 1){ o[n++] = I[i]; o[n++] = I[i + 1]; o[n++] = I[i + 2]; } k += n / 3; m.geometry.setIndex(new T.BufferAttribute(o.slice(0, n), 1)); if(!n) m.visible = false; });
-      log("vista 3D: carro só com o que se vê", {triangulos:t, para:k}); }catch(e){ log("vista 3D: carro — filtro falhou", {e:String(e).slice(0, 80)}); } return g; };
   const mergeCar = sc => { sc.updateMatrixWorld(true); const meshes = []; sc.traverse(o => { if(o.isMesh) meshes.push(o); });
     const box = m => new T.Box3().setFromObject(m), BB = new T.Box3(); meshes.forEach(m => BB.union(box(m)));
     const cx = (BB.min.x + BB.max.x) / 2, cz = (BB.min.z + BB.max.z) / 2, corner = c => (c.x > cx ? 1 : 0) + (c.z > cz ? 2 : 0);
@@ -709,7 +711,7 @@
     const okW = wb.every(b => !b.isEmpty()), wc = wb.map(b => b.getCenter(new T.Vector3()));
     const bucket = new Map(), keep = []; let tri0 = 0, tri1 = 0;
     meshes.forEach(m => { if(Array.isArray(m.material) || !m.geometry.attributes.position || !m.geometry.attributes.normal){ keep.push(m); return; }
-      let k = "b"; if(okW && !/paint|glass/.test(m.material.name)){ const b = box(m), c = corner(b.getCenter(new T.Vector3())), e = wb[c].clone().expandByScalar(.03); if(e.containsBox(b)) k = "w" + c; }
+      let k = "b"; if(okW && !/paint|glass|led|reflector|tail/.test(m.material.name)){ const b = box(m), c = corner(b.getCenter(new T.Vector3())), e = wb[c].clone().expandByScalar(.03); if(e.containsBox(b)) k = "w" + c; }
       const key = k + "|" + m.material.name; if(!bucket.has(key)) bucket.set(key, []); bucket.get(key).push(m); });
     const out = new T.Group(), wheels = [0, 1, 2, 3].map(i => { const g = new T.Group(); g.position.copy(wc[i]); g.userData.wheel = 1; return g; });
     const nm = new T.Matrix3(), v = new T.Vector3();
@@ -721,9 +723,7 @@
           v.fromBufferAttribute(na, i).applyMatrix3(nm).normalize(); N[(ov + i) * 3] = v.x; N[(ov + i) * 3 + 1] = v.y; N[(ov + i) * 3 + 2] = v.z; }
         if(g.index) for(let i = 0; i < g.index.count; i++) I[oi + i] = g.index.getX(i) + ov; else for(let i = 0; i < pa.count; i++) I[oi + i] = i + ov;
         oi += g.index ? g.index.count : pa.count; ov += pa.count; });
-      /* v831: o carro tinha 280 mil triângulos para ~150 píxeis de ecrã. Junta vértices a menos de 1,8 cm com a mesma orientação; os triângulos que ficam sem área saem */
-      const GR = 1 / (/tire/.test(key) ? .045 : /led/.test(key) ? .026 : .018)   /* v835: só os pneus tinham 69 mil triângulos (rasto) */, mp = new Map(), rm = new Uint32Array(nv); for(let i = 0; i < nv; i++){ const k = (Math.round(P[i * 3] * GR) + 2048) + "," + Math.round(P[i * 3 + 1] * GR) + "," + Math.round(P[i * 3 + 2] * GR) + "," + Math.round(N[i * 3] * 1.4) + Math.round(N[i * 3 + 1] * 1.4) + Math.round(N[i * 3 + 2] * 1.4), q = mp.get(k); if(q == null){ mp.set(k, i); rm[i] = i; } else rm[i] = q; }
-      let kk = 0; for(let i = 0; i < ni; i += 3){ const a = rm[I[i]], b = rm[I[i + 1]], c = rm[I[i + 2]]; if(a === b || b === c || a === c) continue; I[kk++] = a; I[kk++] = b; I[kk++] = c; } tri0 += ni / 3; tri1 += kk / 3; I = I.slice(0, kk);
+      tri0 += ni / 3; tri1 += ni / 3;   /* v843: o modelo já vem simplificado de origem (superfícies lisas, sem buracos nas juntas) */
       const G = new T.BufferGeometry(); G.setAttribute("position", new T.BufferAttribute(P, 3)); G.setAttribute("normal", new T.BufferAttribute(N, 3)); G.setIndex(new T.BufferAttribute(I, 1));
       G.computeBoundingSphere(); const M = new T.Mesh(G, list[0].material); (wi >= 0 ? wheels[wi] : out).add(M); });
     keep.forEach(m => { const c = m.clone(); c.applyMatrix4(m.matrixWorld); out.add(c); });
@@ -733,11 +733,11 @@
   const loadGLB = () => { if(car.st || (cfg.carShape || "tesla") !== "tesla") return; car.st = 1;
     const add = (src, cb) => { if(src === "gltfloader.js" && window.GLTFLoader) return cb(); if(src === "meshopt_decoder.js" && window.MeshoptDecoder) return cb(); const sc = document.createElement("script"); sc.src = src + "?v=r149"; sc.onload = cb; sc.onerror = () => { car.st = 3; carKey = ""; }; document.head.appendChild(sc); };
     add("meshopt_decoder.js", () => add("gltfloader.js", () => { try{ const ld = new window.GLTFLoader(); ld.setMeshoptDecoder(window.MeshoptDecoder);
-      fetch("models/juniper.vis").then(r => r.ok ? r.arrayBuffer() : null).then(b => { VIS = b; }).catch(() => {}).then(() => ld.load("models/juniper.glb", g => { const sc = g.scene, drop = []; sc.traverse(o => { if(/^(wheel_sport|performance_spoiler|cabin|seat|steering)$/.test(o.name) || (o.isMesh && !Array.isArray(o.material) && /^(interior_leather|brake_caliper|brake_rotor)$/.test(o.material.name))) drop.push(o); });   /* v791: sem interior nem travões (não se veem) — menos triângulos */ drop.forEach(o => o.parent && o.parent.remove(o));
-        try{ car.glb = soVisivel(mergeCar(sc)); }catch(e){ car.glb = sc; log("vista 3D: juntar peças do carro falhou", {e:String(e).slice(0, 80)}); } car.st = 2; carKey = ""; log("vista 3D: Model Y 3D carregado"); map && map.triggerRepaint(); }, undefined, () => { car.st = 3; carKey = ""; log("vista 3D: Model Y 3D falhou"); })); }catch(e){ car.st = 3; carKey = ""; } })); };
+      Promise.resolve().then(() => ld.load("models/juniper-m.glb?v=843", g => { const sc = g.scene, drop = []; sc.traverse(o => { if(/^(wheel_sport|performance_spoiler|cabin|seat|steering)$/.test(o.name) || (o.isMesh && !Array.isArray(o.material) && /^(interior_leather|brake_caliper|brake_rotor)$/.test(o.material.name))) drop.push(o); });   /* v791: sem interior nem travões (não se veem) — menos triângulos */ drop.forEach(o => o.parent && o.parent.remove(o));
+        try{ car.glb = mergeCar(sc); }catch(e){ car.glb = sc; log("vista 3D: juntar peças do carro falhou", {e:String(e).slice(0, 80)}); } car.st = 2; carKey = ""; log("vista 3D: Model Y 3D carregado"); map && map.triggerRepaint(); }, undefined, () => { car.st = 3; carKey = ""; log("vista 3D: Model Y 3D falhou"); })); }catch(e){ car.st = 3; carKey = ""; } })); };
   /* ---------- objetos 3D à volta: árvores, semáforos, sinais STOP, passadeiras e ilhas das rotundas (dados OpenStreetMap via box/Overpass) ---------- */
   let propKey = "", PO = null; const props = {scene:null, g:null};
-  const mx = (la, lo) => ({x:(lo - PO.lon) * 111320 * Math.cos(PO.lat * Math.PI / 180), z:-(la - PO.lat) * 110540});
+  const mx = (la, lo) => ({x:(lo - PO.lon) * MGR * Math.cos(PO.lat * Math.PI / 180), z:-(la - PO.lat) * MGR});
   /* ---------- v801: moradias e prédios em 3D a sério (three.js), a partir das plantas completas do OpenStreetMap ----------
      Moradias: 2 pisos, paredes de reboco com janelas à escala, beiral e telhado de quatro águas em telha (ou cobertura plana com platibanda nas modernas).
      Prédios: rés-do-chão de lojas (nalguns), andares com varandas salientes e guardas de vidro, platibanda, cobertura em terraço e casa das máquinas.
@@ -1096,14 +1096,69 @@
     /* sombras: tudo projeta e recebe, menos vidro e chão */
     G.traverse(o => { if(o.isMesh && !(o.material && (o.material.transparent || o.material.isMeshBasicMaterial))){ o.castShadow = true; o.receiveShadow = true; } });
     return out; };
+  /* v843: rotundas — junta os troços do mesmo anel, ajusta o centro e guarda o raio em cada direção (também dá para as ovais) */
+  const corta = (P, a, b) => { const L = (p, q) => Math.hypot((q[0] - p[0]) * 110540, (q[1] - p[1]) * 111320 * Math.cos(p[0] * Math.PI / 180)); const um = (Q, d) => { let i = 0; while(i < Q.length - 1){ const l = L(Q[i], Q[i + 1]); if(l > d){ const t = d / l; return [[Q[i][0] + (Q[i + 1][0] - Q[i][0]) * t, Q[i][1] + (Q[i + 1][1] - Q[i][1]) * t], ...Q.slice(i + 1)]; } d -= l; i++; } return []; };
+    let Q = a ? um(P, a) : P; if(b && Q.length > 1) Q = um(Q.slice().reverse(), b).reverse(); return Q; };
+  const rotundas = roads => { const RR = roads.filter(r => r.round && r.pts.length > 1).map(r => ({r, P:r.pts.map(p => mx(p[0], p[1]))})), g = RR.map((_, i) => i), f = i => g[i] === i ? i : (g[i] = f(g[i])), pt = (a, b) => Math.hypot(a.x - b.x, a.z - b.z) < 1.5;
+    RR.forEach((a, i) => { for(let j = 0; j < i; j++){ const b = RR[j], A = [a.P[0], a.P[a.P.length - 1]], B = [b.P[0], b.P[b.P.length - 1]]; if(A.some(p => B.some(q => pt(p, q)))) g[f(i)] = f(j); } });
+    const J = new Map(); RR.forEach((a, i) => { const k = f(i); if(!J.has(k)) J.set(k, []); J.get(k).push(a); }); const out = [];
+    J.forEach(L => { const P = []; L.forEach(a => a.P.forEach((p, i) => { P.push(p); const q = a.P[i + 1]; if(q){ const n = Math.floor(Math.hypot(q.x - p.x, q.z - p.z) / 3); for(let k = 1; k <= n; k++) P.push({x:p.x + (q.x - p.x) * k / (n + 1), z:p.z + (q.z - p.z) * k / (n + 1)}); } })); if(P.length < 6) return;
+      /* círculo por mínimos quadrados */
+      const n = P.length, mX = P.reduce((s, p) => s + p.x, 0) / n, mZ = P.reduce((s, p) => s + p.z, 0) / n; let uu = 0, vv = 0, uv = 0, a1 = 0, b1 = 0; P.forEach(p => { const u = p.x - mX, v = p.z - mZ, w = u * u + v * v; uu += u * u; vv += v * v; uv += u * v; a1 += u * w; b1 += v * w; });
+      const D = 2 * (uu * vv - uv * uv); if(Math.abs(D) < 1e-3) return; const x = mX + (a1 * vv - b1 * uv) / D, z = mZ + (b1 * uu - a1 * uv) / D;
+      const A = P.map(p => [Math.atan2(p.z - z, p.x - x), Math.hypot(p.x - x, p.z - z)]).sort((p, q) => p[0] - q[0]); let gap = A[0][0] + 2 * Math.PI - A[n - 1][0]; for(let i = 1; i < n; i++) gap = Math.max(gap, A[i][0] - A[i - 1][0]); if(gap > 1.9) return;
+      const ra = a => { a = Math.atan2(Math.sin(a), Math.cos(a)); let i = A.findIndex(q => q[0] >= a); const q = A[i < 0 ? 0 : i], p = A[i <= 0 ? n - 1 : i - 1]; let d = q[0] - p[0], t = a - p[0]; if(d <= 0) d += 2 * Math.PI; if(t < 0) t += 2 * Math.PI; return p[1] + (q[1] - p[1]) * (d > 1e-4 ? Math.min(1, t / d) : 0); };
+      const med = A.reduce((s, p) => s + p[1], 0) / n, w = Math.max(...L.map(a => DWf(a.r))), ln = Math.max(...L.map(a => a.r.lanes || 0)), ri = med - w / 2 - .5; if(med > 110 || out.some(o => Math.hypot(o.x - x, o.z - z) < 6)) return;
+      out.push({x, z, r:ra, med, w, ri, ilha:ri > 1.2, n:Math.min(4, ln || (w >= 11.5 ? 2 : 1)), nm:L[0].r.nm}); }); return out; };
+  /* ilha central em relevo (lancil, coroa em calçada, relva abaulada, canteiros e árvore), separadores e sinais nas entradas */
+  const sinalTex = {}; const sinal = k => sinalTex[k] || (sinalTex[k] = (() => { const c = document.createElement("canvas"); c.width = k === "bal" ? 512 : 256; c.height = k === "bal" ? 128 : 256; const g = c.getContext("2d");
+      if(k === "bal"){ g.fillStyle = "#0f4fae"; g.fillRect(0, 0, 512, 128); g.strokeStyle = "#fff"; g.lineWidth = 8; g.strokeRect(6, 6, 500, 116); g.lineWidth = 22; g.lineJoin = "miter"; for(let i = 0; i < 4; i++){ const x = 62 + i * 112; g.beginPath(); g.moveTo(x, 28); g.lineTo(x + 40, 64); g.lineTo(x, 100); g.stroke(); } }
+      else if(k === "ced"){ const tri = (r, cor) => { g.fillStyle = cor; g.beginPath(); for(let i = 0; i < 3; i++){ const a = Math.PI / 2 + i * 2 * Math.PI / 3; g.lineTo(128 + Math.cos(a) * r, 100 + Math.sin(a) * r); } g.closePath(); g.lineJoin = "round"; g.lineWidth = 14; g.strokeStyle = cor; g.stroke(); g.fill(); }; tri(128, "#d0141e"); tri(78, "#fff"); }
+      else { g.fillStyle = "#fff"; g.beginPath(); g.arc(128, 128, 126, 0, 7); g.fill(); g.fillStyle = "#0f4fae"; g.beginPath(); g.arc(128, 128, 118, 0, 7); g.fill(); g.strokeStyle = g.fillStyle = "#fff"; g.lineWidth = 20;
+        for(let i = 0; i < 3; i++){ const a = i * 2 * Math.PI / 3 - .4; g.beginPath(); g.arc(128, 128, 62, a, a - 1.35, true); g.stroke(); const e = a - 1.35, x = 128 + Math.cos(e) * 62, y = 128 + Math.sin(e) * 62; g.save(); g.translate(x, y); g.rotate(e - Math.PI / 2); g.beginPath(); g.moveTo(30, 0); g.lineTo(-4, -26); g.lineTo(-4, 26); g.closePath(); g.fill(); g.restore(); } }
+      const t = new T.CanvasTexture(c); t.anisotropy = 4; t.encoding = T.sRGBEncoding; return t; })());
+  const rotTex = {}; const rTex = (k, night) => rotTex[k + night] || (rotTex[k + night] = (() => { const t = new T.CanvasTexture(btc(k, 256, 256, night)); t.wrapS = t.wrapT = T.RepeatWrapping; t.encoding = T.sRGBEncoding; t.anisotropy = 4; return t; })());
+  const rotMat = {};
+  const rotObj = (A, roads, G, near, inst, M4, Q, V, S, TR, night, clearOf) => { const up = new T.Vector3(0, 1, 0), N = 56, nk = night ? 1 : 0;
+    const Mt = rotMat[nk] || (rotMat[nk] = {relva:new T.MeshLambertMaterial({map:rTex("relva", night), side:T.DoubleSide}), calcada:new T.MeshLambertMaterial({map:rTex("calcada", night), color:night ? 0x8a7f78 : 0xd9c3b2, side:T.DoubleSide}), lancil:new T.MeshLambertMaterial({color:night ? 0x565b62 : 0xd4d2cb, side:T.DoubleSide}), poste:new T.MeshLambertMaterial({color:night ? 0x3b4048 : 0x9aa0a6}), flor:new T.MeshLambertMaterial({color:0xffffff})});
+    const geo = {relva:[], calcada:[], lancil:[]}; const FL = [], BAL = [], CED = [], ROT = [], PO1 = [];
+    const banda = (k, R, d0, y0, d1, y1) => { const B = geo[k]; for(let i = 0; i < N; i++){ const a = i / N * 2 * Math.PI, b = (i + 1) / N * 2 * Math.PI, p = (t, d, y) => { const q = Math.max(0, R.r(t) - R.w / 2 - .5 - d); return [R.x + Math.cos(t) * q, y, R.z + Math.sin(t) * q]; }, P = [p(a, d0, y0), p(b, d0, y0), p(b, d1, y1), p(a, d1, y1)]; B.push(...P[0], ...P[2], ...P[1], ...P[0], ...P[3], ...P[2]); } };
+    A.forEach(R => { if(!R.ilha || !near(unmxG(R.x, R.z), 700)) return; const ri = R.ri, ap = ri > 4 ? Math.min(2, ri * .22) : 0, h0 = .16, h1 = ap ? .34 : .16;
+      banda("lancil", R, 0, 0, 0, h0); banda("lancil", R, 0, h0, .28, h0);
+      if(ap){ banda("calcada", R, .28, h0, .28 + ap, h0 + .03); banda("lancil", R, .28 + ap, h0 + .03, .28 + ap, h1); banda("lancil", R, .28 + ap, h1, .5 + ap, h1); }
+      const g0 = (ap ? .5 + ap : .28), rg = ri - g0; if(rg < .5) return; const H = Math.min(1.5, rg * .11), prof = t => h1 + H * Math.sin(Math.min(1, t * 1.15) * Math.PI / 2); let ant = 0; [.12, .3, .55, .8, 1].forEach(t => { banda("relva", R, g0 + rg * ant, prof(ant), g0 + rg * t, prof(t)); ant = t; });
+      /* canteiro em anel: flores e arbustos (cor por rotunda) */
+      const hs = Math.abs(Math.round(R.x * 7 + R.z * 13)), cores = [[0x8a5fb5, 0x5f8f3e], [0xd9485f, 0x4f8a3a], [0xf0b429, 0x5a8f42], [0xe9e4ec, 0x5b8745]][hs % 4];
+      if(rg > 2.2) [[.3, .5, 0], [.62, .42, 1]].forEach(([t, d, v]) => { const q = R.med - R.w / 2 - .5 - g0 - rg * t, n = Math.min(70, Math.floor(2 * Math.PI * q / (v ? 1.15 : .8))); if(q < 1.2) return; for(let i = 0; i < n; i++){ const a = i / n * 2 * Math.PI, e = (R.r(a) - R.w / 2 - .5) - g0 - rg * t, k = ((i * 37 + hs) % 10) / 10; FL.push({x:R.x + Math.cos(a) * e, z:R.z + Math.sin(a) * e, y:prof(t), s:d * (.8 + k * .5), c:cores[v], k}); } });
+      const esp = ["olive", "palm", "pine", "round"][hs % 4]; if(rg > 3.5){ TR.push([...unmxG(R.x, R.z), esp]); if(rg > 11) for(let i = 0; i < 4; i++){ const a = i * Math.PI / 2 + .6; TR.push([...unmxG(R.x + Math.cos(a) * rg * .42, R.z + Math.sin(a) * rg * .42), esp === "palm" ? "round" : esp]); } } });
+    /* entradas */
+    roads.forEach(r => { if(r.round || r.pts.length < 2 || !(DWf(r) >= 6) || /^(service|track|path|footway|cycleway|pedestrian)$/.test(r.hw || "")) return;
+      [0, 1].forEach(fim => { const P = fim ? r.pts.slice().reverse() : r.pts, p = mx(P[0][0], P[0][1]); if(!near(P[0], 450)) return; const R = A.find(o => Math.abs(Math.hypot(p.x - o.x, p.z - o.z) - o.r(Math.atan2(p.z - o.z, p.x - o.x))) < 2); if(!R) return;
+        const D = corta(P, R.w / 2 + 1.2, 0).map(q => mx(q[0], q[1])); if(D.length < 2) return; const at = d => { let i = 0; while(i < D.length - 2){ const l = Math.hypot(D[i + 1].x - D[i].x, D[i + 1].z - D[i].z); if(l >= d) break; d -= l; i++; } const a = D[i], b = D[i + 1], l = Math.hypot(b.x - a.x, b.z - a.z) || 1; if(d > l) return null; return {x:a.x + (b.x - a.x) * d / l, z:a.z + (b.z - a.z) * d / l, ux:-(b.x - a.x) / l, uz:-(b.z - a.z) / l}; };
+        const W2 = DWf(r) / 2, entra = !r.oneway || fim;   /* sentido único: só entra se acabar na rotunda (pontos invertidos = fim) */
+        /* separador de entrada: gota em relevo no meio das ruas de dois sentidos */
+        if(!r.oneway && W2 >= 3.6){ const B = geo, C = [[0, .5], [1.5, .62], [4.5, .42], [8.5, .12]].map(([d, w]) => { const q = at(d); return q && [q.x + q.uz * w, q.z - q.ux * w, q.x - q.uz * w, q.z + q.ux * w]; }); if(C.every(Boolean)){ const y = .15, qd = (k, a, b, c, d) => B[k].push(...a, ...b, ...c, ...a, ...c, ...d);
+            for(let i = 0; i < 3; i++){ const a = C[i], b = C[i + 1]; qd("calcada", [a[0], y, a[1]], [a[2], y, a[3]], [b[2], y, b[3]], [b[0], y, b[1]]); qd("lancil", [a[0], 0, a[1]], [a[0], y, a[1]], [b[0], y, b[1]], [b[0], 0, b[1]]); qd("lancil", [a[2], y, a[3]], [a[2], 0, a[3]], [b[2], 0, b[3]], [b[2], y, b[3]]); } const a = C[0]; qd("lancil", [a[0], 0, a[1]], [a[0], y, a[1]], [a[2], y, a[3]], [a[2], 0, a[3]]); } }
+        if(!entra) return; const q = at(1.2); if(!q) return; const sx = q.x - q.uz * (W2 + 1), sz = q.z + q.ux * (W2 + 1), an = Math.atan2(q.ux, q.uz); if(clearOf(sx, sz)){ PO1.push({x:sx, z:sz, h:3.05}); CED.push({x:sx, z:sz, a:an}); ROT.push({x:sx, z:sz, a:an}); }
+        if(R.ilha && R.ri > 2.5){ const t = Math.atan2(q.z - R.z, q.x - R.x), e = R.r(t) - R.w / 2 - 1.1, bx = R.x + Math.cos(t) * e, bz = R.z + Math.sin(t) * e, a2 = Math.atan2(-Math.cos(t), -Math.sin(t)); BAL.push({x:bx, z:bz, a:a2}); [-.7, .7].forEach(d => PO1.push({x:bx + Math.sin(t) * d, z:bz - Math.cos(t) * d, h:1.0})); } }); });
+    Object.entries(geo).forEach(([k, L]) => { if(!L.length) return; const g = new T.BufferGeometry(), P = new Float32Array(L), U = new Float32Array(L.length / 3 * 2), e = k === "relva" ? 5 : 2.2; for(let i = 0; i < P.length / 3; i++){ U[i * 2] = P[i * 3] / e; U[i * 2 + 1] = P[i * 3 + 2] / e; } g.setAttribute("position", new T.BufferAttribute(P, 3)); g.setAttribute("uv", new T.BufferAttribute(U, 2)); g.computeVertexNormals(); const nn = g.attributes.normal; if(k !== "lancil") for(let i = 0; i < nn.count; i++) if(nn.getY(i) < 0) nn.setXYZ(i, -nn.getX(i), -nn.getY(i), -nn.getZ(i));
+      const m = new T.Mesh(g, Mt[k]); m.castShadow = k !== "calcada"; m.receiveShadow = true; G.add(m); });
+    if(FL.length){ const m = new T.InstancedMesh(new T.IcosahedronGeometry(1, 1), Mt.flor, FL.length), c = new T.Color(); FL.forEach((f, i) => { m.setMatrixAt(i, M4.compose(V.set(f.x, f.y + f.s * .35, f.z), Q.setFromAxisAngle(up, f.k * 6), S.set(f.s, f.s * .8, f.s))); m.setColorAt(i, c.set(f.c).multiplyScalar((night ? .3 : .85) + f.k * .25)); }); m.castShadow = true; G.add(m); }
+    inst(new T.CylinderGeometry(.04, .05, 1, 6).translate(0, .5, 0), Mt.poste, PO1, x => M4.compose(V.set(x.x, 0, x.z), Q.identity(), S.set(1, x.h, 1)));
+    const ms = k => { const m = new T.MeshBasicMaterial({map:sinal(k), side:T.DoubleSide, alphaTest:.4, toneMapped:false}); if(night) m.color.setScalar(.6); m.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace("#include <map_fragment>", "vec4 sampledDiffuseColor = texture2D(map, gl_FrontFacing ? vec2(1.0 - vUv.x, vUv.y) : vUv); diffuseColor *= sampledDiffuseColor;"); }; m.customProgramCacheKey = () => "2l"; return m; };
+    const poe = (g, k, L) => inst(g, ms(k), L, x => M4.compose(V.set(x.x, 0, x.z), Q.setFromAxisAngle(up, x.a + Math.PI), S.set(1, 1, 1)));
+    poe(new T.PlaneGeometry(2.2, .55).translate(0, .95, .06), "bal", BAL); poe(new T.PlaneGeometry(.95, .95).translate(0, 2.62, .06), "ced", CED); poe(new T.PlaneGeometry(.72, .72).translate(0, 1.78, .06), "rot", ROT);
+    log("vista 3D: rotundas", {n:A.length, entradas:CED.length, arbustos:FL.length}); };
+  const unmxG = (x, z) => [PO.lat - z / MGR, PO.lon + x / (MGR * Math.cos(PO.lat * Math.PI / 180))];
   /* marcações na estrada: linhas brancas contínuas nas bermas e linhas de cedência à entrada das rotundas */
   const markRoads = (D, roads, near, off) => { const F = []; try{
-      const roundPts = []; roads.forEach(r => { if(r.round) r.pts.forEach(p => roundPts.push(p)); });
-      roads.forEach(r => { if(r.pts.length < 2 || r.round || /^(service|track|path|footway|cycleway|pedestrian)$/.test(r.hw || "") || DWf(r) < 7 || !r.pts.some(p => near(p, 700))) return; const d = DWf(r) / 2 - .4;
-        F.push({type:"Feature", properties:{k:0}, geometry:{type:"LineString", coordinates:off(r.pts, d)}}, {type:"Feature", properties:{k:0}, geometry:{type:"LineString", coordinates:off(r.pts, -d)}});
-        [[0, 1], [r.pts.length - 1, r.pts.length - 2]].forEach(([e, f]) => { const p = r.pts[e], q = r.pts[f]; if(!roundPts.some(z => Math.abs(z[0] - p[0]) < 2e-5 && Math.abs(z[1] - p[1]) < 2.6e-5)) return;
-          if(r.oneway && e !== r.pts.length - 1) return;   /* sentido único a sair da rotunda: sem cedência */
-          const L = Math.hypot((q[0] - p[0]) * 110540, (q[1] - p[1]) * 87000); if(L < 4) return; const k = 3.5 / L, c = [p[0] + (q[0] - p[0]) * k, p[1] + (q[1] - p[1]) * k];
+      const roundPts = []; roads.forEach(r => { if(r.round) r.pts.forEach(p => roundPts.push([p[0], p[1], DWf(r) / 2])); });
+      const naRot = p => roundPts.find(z => Math.abs(z[0] - p[0]) < 2e-5 && Math.abs(z[1] - p[1]) < 2.6e-5);
+      roads.forEach(r => { if(r.pts.length < 2 || r.round || /^(service|track|path|footway|cycleway|pedestrian)$/.test(r.hw || "") || DWf(r) < 7 || !r.pts.some(p => near(p, 700))) return; const d = DWf(r) / 2 - .4, ra = naRot(r.pts[0]), rb = naRot(r.pts[r.pts.length - 1]), PT = ra || rb ? corta(r.pts, ra ? ra[2] : 0, rb ? rb[2] : 0) : r.pts; if(PT.length < 2) return;
+        F.push({type:"Feature", properties:{k:0}, geometry:{type:"LineString", coordinates:off(PT, d)}}, {type:"Feature", properties:{k:0}, geometry:{type:"LineString", coordinates:off(PT, -d)}});
+        [[0, 1, ra], [PT.length - 1, PT.length - 2, rb]].forEach(([e, f, z]) => { const p = PT[e], q = PT[f]; if(!z) return;
+          if(r.oneway && e !== PT.length - 1) return;   /* sentido único a sair da rotunda: sem cedência */
+          const L = Math.hypot((q[0] - p[0]) * 110540, (q[1] - p[1]) * 87000); if(L < 1) return; const k = .5 / L, c = [p[0] + (q[0] - p[0]) * k, p[1] + (q[1] - p[1]) * k];
           const ux = (q[1] - p[1]) * 87000 / L, uy = (q[0] - p[0]) * 110540 / L, W = DWf(r) / 2, s0 = r.oneway ? -W : 0;   /* faixa de entrada = do lado direito de quem chega */
           const side = e === 0 ? -1 : 1, P0 = [c[1] + uy * s0 * side / 87000, c[0] - ux * s0 * side / 110540], P1 = [c[1] + uy * W * side / 87000, c[0] - ux * W * side / 110540];
           F.push({type:"Feature", properties:{k:1}, geometry:{type:"LineString", coordinates:[P0, P1]}}); }); });
@@ -1147,7 +1202,7 @@
       if(best > 3 * RC) RS.forEach(tr); if(!bs) return {b:0, w:7, d:1e9, nx:0, nz:0};
       return {b:Math.atan2(bs.dx, bs.dz), w:bs.w, d:best, nx:bs.x + bs.dx * bt, nz:bs.z + bs.dz * bt}; };   /* v798: w × RK = largura desenhada */
     /* v798: ponto (coordenadas locais) fora de todas as ruas desenhadas? (nos cruzamentos um poste podia cair na outra rua) */
-    const unmx = (x, z) => [PO.lat - z / 110540, PO.lon + x / (111320 * Math.cos(PO.lat * Math.PI / 180))];
+    const unmx = (x, z) => [PO.lat - z / MGR, PO.lon + x / (MGR * Math.cos(PO.lat * Math.PI / 180))];
     const clearOf = (x, z) => { const o = brg(unmx(x, z)); return o.d > o.w * RK / 2 + .4; };
     if(await pausa(tok)) return;
     /* árvores */
@@ -1180,10 +1235,11 @@
     inst(new T.PlaneGeometry(.5, 1).rotateX(-Math.PI / 2).translate(0, .06, 0), new T.MeshBasicMaterial({color:night ? 0xc8d0da : 0xffffff, transparent:true, opacity:.92, depthWrite:false}), ZB, x => { M4.compose(V.set(x.x, 0, x.z), Q.setFromAxisAngle(up, x.b), S.set(1, 1, 3)); });
     if(await pausa(tok)) return;
     /* rotundas: ilha verde com lancil no meio (mapa) */
-    try{ const F = []; roads.filter(r => r.round && r.pts.length > 5).forEach(r => { const P = r.pts, cl = P.reduce((a, p) => a + p[0], 0) / P.length, co = P.reduce((a, p) => a + p[1], 0) / P.length;
-        const rad = P.reduce((a, p) => a + Math.hypot((p[0] - cl) * 110540, (p[1] - co) * 87000), 0) / P.length - (r.w || 7) * RK / 2 - .5; if(!(rad > 1.5) || rad > 80) return;
-        const ring = []; for(let i = 0; i <= 32; i++){ const a = i / 32 * 2 * Math.PI; ring.push([co + Math.sin(a) * rad / 87000, cl + Math.cos(a) * rad / 110540]); } F.push({type:"Feature", geometry:{type:"Polygon", coordinates:[ring]}}); });
-      setGx("isl", F); }catch(e){}
+    try{ const A = rotundas(roads), F = [], E = [], L = [], P = [], pl = (R, d) => { const o = []; for(let i = 0; i <= 48; i++){ const a = i / 48 * 2 * Math.PI, q = R.r(a) + d; const [la, lo] = unmx(R.x + Math.cos(a) * q, R.z + Math.sin(a) * q); o.push([lo, la]); } return o; };
+      A.forEach(R => { P.push({type:"Feature", properties:{w:R.w}, geometry:{type:"LineString", coordinates:pl(R, 0)}});
+        if(R.ilha) F.push({type:"Feature", geometry:{type:"Polygon", coordinates:[pl(R, -R.w / 2 - .5)]}}); E.push({type:"Feature", geometry:{type:"LineString", coordinates:pl(R, -R.w / 2 + .35)}});
+        for(let k = 1; k < R.n; k++) L.push({type:"Feature", geometry:{type:"LineString", coordinates:pl(R, -R.w / 2 + R.w * k / R.n)}}); });
+      setGx("rotA", P); setGx("isl", F); setGx("rotE", E); setGx("rotL", L); if(A.length) rotObj(A, roads, G, near, inst, M4, Q, V, S, TR, night, clearOf); }catch(e){ log("vista 3D: rotundas falharam", {e:String(e).slice(0, 90)}); }
     let nSwk = 0, nMk = 0;
     /* v778: separadores de faixas onde o OpenStreetMap diz quantas vias tem a rua */
     try{ const LF = [], off = (P, d) => { const o = []; for(let i = 0; i < P.length; i++){ const a = P[Math.max(0, i - 1)], c = P[Math.min(P.length - 1, i + 1)], k = Math.cos(P[i][0] * Math.PI / 180); let dx = (c[1] - a[1]) * k, dy = c[0] - a[0]; const nn = Math.hypot(dx, dy) || 1; dx /= nn; dy /= nn; o.push([P[i][1] + dy * d / 111320 / k, P[i][0] - dx * d / 110540]); } return o; };
@@ -1287,6 +1343,17 @@
       const g = Math.sign(k), C = [[0, 2.6], [0, .2]];
       if(Math.abs(k) === 1){ const a = 38 * Math.PI / 180; for(let i = 1; i <= 6; i++){ const t = i / 6 * a; C.push([g * (1.2 - 1.2 * Math.cos(t)), .2 - 1.2 * Math.sin(t)]); } C.push([C[C.length - 1][0] + g * Math.sin(a) * .5, C[C.length - 1][1] - Math.cos(a) * .5]); return ribbon(C, W, HW, HL); }
       const Rr = 1.05; for(let i = 1; i <= 10; i++){ const t = i / 10 * Math.PI / 2; C.push([g * (Rr - Rr * Math.cos(t)), .2 - Rr * Math.sin(t)]); } C.push([g * (Rr + .35), .2 - Rr]); return ribbon(C, W, HW, HL * .9); };
+    /* v843: na própria manobra, uma seta larga que segue a curva do percurso (nas rotundas, todo o anel até à saída), com luz a correr no sentido da viagem */
+    if(!props.flow){ const c = document.createElement("canvas"); c.width = 64; c.height = 128; const g = c.getContext("2d"); g.fillStyle = "#ffffff"; g.fillRect(0, 0, 64, 128); g.strokeStyle = "#2f86ff"; g.lineWidth = 15; g.lineJoin = "round"; g.lineCap = "round"; [0, 128].forEach(o => { g.beginPath(); g.moveTo(12, 84 - 0 + o - 64); g.lineTo(32, 60 + o - 64); g.lineTo(52, 84 + o - 64); g.stroke(); }); const t = props.flow = new T.CanvasTexture(c); t.wrapT = T.RepeatWrapping; t.encoding = T.sRGBEncoding; t.anisotropy = 4;
+      const o = {transparent:true, depthWrite:false, side:T.DoubleSide, vertexColors:true, toneMapped:false, polygonOffset:true}; props.fm = [new T.MeshBasicMaterial({...o, color:0x0a48c4, polygonOffsetFactor:-4}), new T.MeshBasicMaterial({...o, map:t, polygonOffsetFactor:-6}), new T.MeshBasicMaterial({...o, polygonOffsetFactor:-6})]; }
+    const fita = (st, k, G) => { let se = st.at; if(!k) return; const rot = /roundabout|rotary/.test(st.maneuver.type || ""); if(rot){ if(/exit/.test(st.maneuver.type)) return; const q = window.__nvRot && window.__nvRot(st); if(!q || !q.se) return; se = q.se; }
+      const a = st.at - 13, b = se + (rot ? 13 : 11), C = []; for(let s = a; s <= b + .01; s += 1){ const p = drAt(s); if(!p) return; const q = mx(p.la, p.lo); C.push([q.x, q.z]); } if(C.length < 8) return;
+      for(let n = 0; n < 12; n++) for(let i = 1; i < C.length - 1; i++) C[i] = [(C[i - 1][0] + C[i][0] * 2 + C[i + 1][0]) / 4, (C[i - 1][1] + C[i][1] * 2 + C[i + 1][1]) / 4];
+      const U = C.map((_, i) => { const p = C[Math.max(0, i - 1)], q = C[Math.min(C.length - 1, i + 1)], l = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1; return [(q[0] - p[0]) / l, (q[1] - p[1]) / l]; }), n = C.length, e = C[n - 1], u = U[n - 1];
+      const faz = (w, hw, hl, tr, y, ms) => { const mk = (P, UV, A, I, D, m) => { const g = new T.BufferGeometry(); g.setAttribute("position", new T.Float32BufferAttribute(P, 3)); g.setAttribute("uv", new T.Float32BufferAttribute(UV, 2)); g.setAttribute("color", new T.Float32BufferAttribute(A, 4)); g.setIndex(I); g.userData.dir = D; const o = new T.Mesh(g, m); o.userData.s = b - 2; o.renderOrder = y > .2 ? 3 : 2; o.frustumCulled = false; G.add(o); };
+        const P = [], UV = [], A = [], I = [], D = []; C.forEach((c, i) => { const [ux, uz] = U[i], f = Math.min(1, i / 7); [-1, 1].forEach(sd => { P.push(c[0] - uz * sd * w / 2, y, c[1] + ux * sd * w / 2); UV.push(sd < 0 ? 0 : 1, i / 2.6); A.push(1, 1, 1, f); D.push(ux, uz); }); if(i){ const q = i * 2; I.push(q - 2, q - 1, q, q - 1, q + 1, q); } }); mk(P, UV, A, I, D, ms[0]);
+        const px = -u[1], pz = u[0], bx = e[0] - u[0] * tr, bz = e[1] - u[1] * tr; mk([bx + px * hw, y, bz + pz * hw, bx + u[0] * hl, y, bz + u[1] * hl, bx - px * hw, y, bz - pz * hw], [0, 0, .5, 1, 1, 0], new Array(12).fill(1), [0, 1, 2], [...u, ...u, ...u], ms[1]); };
+      faz(2.15, 2.55, 4.3, .45, .17, [props.fm[0], props.fm[0]]); faz(1.45, 1.75, 3.05, 0, .21, [props.fm[1], props.fm[2]]); };
     const mat = new T.MeshBasicMaterial({color:th === "night" ? 0xd8e0ea : 0xffffff, transparent:true, opacity:.88, depthWrite:false, side:T.DoubleSide, polygonOffset:true, polygonOffsetFactor:-2});
     const c = nv.r.cum, P = nv.r.pts;
     nv.r.steps.forEach(st => { if(!st.maneuver || /depart|arrive/.test(st.maneuver.type)) return; const k = turnOf(st);
@@ -1296,6 +1363,7 @@
         const dp = drAt(sAt); if(dp){ const q2 = mx(dp.la, dp.lo); OX = q2.x - q.x; OZ = q2.z - q.z; ux = dp.e; uz = -dp.n; }   /* v793: na linha colada à rua */
         const g = new T.ShapeGeometry(shape(k)); g.rotateX(-Math.PI / 2); g.scale(1, 1, -1);   /* v804: já em metros (≈ 5 m de comprimento); ponta para a frente */
         const m = new T.Mesh(g, mat); m.position.set(q.x + OX, .07, q.z + OZ); m.rotation.y = Math.atan2(-ux, -uz); m.userData.s = sAt; G.add(m);
+        if(back === 25) fita(st, k, G);
         /* v787: nas rotundas, o número da saída pintado ao lado da seta */
         const ex = st.maneuver && /roundabout|rotary/.test(st.maneuver.type || "") && st.maneuver.exit; if(ex && back === 25){
           const cv = document.createElement("canvas"); cv.width = cv.height = 128; const cg = cv.getContext("2d"); cg.fillStyle = th === "night" ? "#d8e0ea" : "#ffffff"; cg.font = "bold 92px system-ui, sans-serif"; cg.textAlign = "center"; cg.textBaseline = "middle"; cg.fillText(String(ex), 64, 70);
@@ -1303,7 +1371,7 @@
           nm.position.set(q.x + OX + ux * 4.2, .08, q.z + OZ + uz * 4.2); nm.rotation.y = Math.atan2(-ux, -uz); nm.userData.s = sAt + 4; G.add(nm); } }); }); try{ elevGroup(G, false); }catch(e){} };
   /* v792: rodas a girar com a velocidade, luzes de travagem a acender ao abrandar, pisca antes das viragens */
   const anim = {t:0, ang:0, v:0, gt:0, gv:0, dec:0, rp:0};
-  const animCar = () => { const now = performance.now(), dt = Math.min(.12, anim.t ? (now - anim.t) / 1000 : 0); anim.t = now;
+  const animCar = () => { const now = performance.now(); if(props.flow) props.flow.offset.y = -(now / 1100) % 1; const dt = Math.min(.12, anim.t ? (now - anim.t) / 1000 : 0); anim.t = now;
     const G = typeof RD !== "undefined" && RD.gps || null, kmh = G && isFinite(G.kmh) ? +G.kmh : 0;
     if(G && G.t !== anim.gt){ const d = anim.gt ? (G.t - anim.gt) / 1000 : 0; if(d > .2 && d < 5){ const a = (anim.gv - kmh) / d; anim.dec = anim.dec * .4 + a * .6; } anim.gt = G.t; anim.gv = kmh; }
     anim.v += (kmh - anim.v) * Math.min(1, dt * 3);

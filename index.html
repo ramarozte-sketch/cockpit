@@ -351,6 +351,7 @@ body.layout-auto .view.navview{height:calc(100vh - 32px)}
 .nvsteps{margin-top:12px;max-height:none}
 .nvstep{display:flex;gap:12px;align-items:center;padding:10px 4px;border-bottom:1px solid var(--line)}
 .nvstep i{font-style:normal;font-size:24px;width:32px;text-align:center;color:var(--accent)}
+.nvstep i svg{width:32px;height:32px;display:block}
 .nvstep span{flex:1;min-width:0}
 .nvstep small{color:var(--muted);white-space:nowrap}
 .nvstep.done{opacity:.4}
@@ -3691,7 +3692,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v842";
+const APP_VERSION = "v843";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -10915,7 +10916,7 @@ async function nvPlan(dest, reroute){
   $("nvTitle").textContent = dest.name;
   $("nvRoute").hidden = false; $("nvInfo").textContent = reroute ? "Percurso recalculado." : "";
   $("nvSend").hidden = !!cfg.passenger;
-  $("nvSteps").innerHTML = steps.map((st,i)=>`<div class="nvstep" data-st="${i}"><i>${st.arrow}</i><span>${esc(st.text)}</span><small>${st.distance ? fmtDist(st.distance) : ""}</small></div>`).join("");
+  $("nvSteps").innerHTML = steps.map((st,i)=>`<div class="nvstep" data-st="${i}"><i>${(window.__nvSvg && window.__nvSvg(st.arrow, st)) || st.arrow}</i><span>${esc(st.text)}</span><small>${st.distance ? fmtDist(st.distance) : ""}</small></div>`).join("");
   nvProgress();
   renderTrip().catch(()=>{}); if(!reroute) renderRouteWeather().catch(()=>{});
   return true;
@@ -27333,13 +27334,31 @@ body.nvFull .nvmapbtns{z-index:1000}
   }catch(e){ console.log("v745 ecrã total", e); }
   /* setas das manobras */
   try{
-    const P = "M12 3l6 7h-4v11h-4V10H6z";
-    const rot = {"↑":0, "↗":45, "↱":90, "↳":135, "↶":180, "↲":225, "↰":270, "↖":315, "←":270, "→":90, "↓":180};
-    const svg = g => { if(g === "⟳" || g === "↻" || g === "↺") return '<svg viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" d="M18 8a7 7 0 1 0 1.5 6"/><path fill="currentColor" d="M20.5 3.5V10H14z"/></svg>';
-      if(!(g in rot)) return null; return '<svg viewBox="0 0 24 24"><path fill="currentColor" transform="rotate(' + rot[g] + ' 12 12)" d="' + P + '"/></svg>'; };
+    /* v843: ícones de manobra modernos — caminho a seguir em branco, as outras ruas esbatidas; rotunda desenhada com a saída verdadeira */
+    const angN = a => ((a + 540) % 360) - 180, em = (r, s) => { const c = r.cum, P = r.pts; let i = 0, j = c.length - 1; while(j - i > 1){ const m = (i + j) >> 1; if(c[m] <= s) i = m; else j = m; } const t = c[j] > c[i] ? Math.max(0, Math.min(1, (s - c[i]) / (c[j] - c[i]))) : 0; return [P[i][0] + (P[j][0] - P[i][0]) * t, P[i][1] + (P[j][1] - P[i][1]) * t]; };
+    const rumo = (r, s, d) => { const a = em(r, s - d), b = em(r, s + d), k = Math.cos(a[0] * Math.PI / 180); return Math.atan2((b[1] - a[1]) * k, b[0] - a[0]) * 180 / Math.PI; };
+    /* rotunda: onde se sai (metros no percurso) e o ângulo em relação à entrada (0 = em frente, + direita) */
+    const nvRot = window.__nvRot = st => { const r = typeof nv !== "undefined" && nv.r; if(!r || !r.cum || !st || !(r.steps || []).includes(st)) return null; if(st._rb && st._rb.r === r) return st._rb;
+      const i = r.steps.indexOf(st), nx = r.steps[i + 1], ex = st.maneuver.exit || 0; let se = null; if(nx && /exit (roundabout|rotary)/.test(nx.maneuver && nx.maneuver.type || "")) se = nx.at;
+      else { const lim = Math.min(r.total - 30, st.at + 320, nx && nx.maneuver.type !== "arrive" ? nx.at : 1e9); for(let s = st.at + 12; s < lim; s += 3){ const a = rumo(r, s, 4), b = rumo(r, s + 13, 4), c = rumo(r, s + 26, 4); if(Math.abs(angN(b - a)) < 7 && Math.abs(angN(c - b)) < 7){ se = s; break; } } }
+      let ang = null; if(se != null){ ang = angN(rumo(r, Math.min(r.total - 6, se + 14), 5) - rumo(r, Math.max(6, st.at - 14), 5)); if(ang > 140 && ex !== 1) ang -= 360; } if(ang == null) ang = [0, 80, 0, -85, -150][Math.min(4, ex || 2)];
+      return st._rb = {r, se, ang:Math.max(-165, Math.min(150, ang)), ex}; };
+    const LF = (d, o) => '<path d="' + d + '" fill="none" stroke="currentColor" stroke-width="' + (o ? 5 : 6) + '" stroke-linecap="round" stroke-linejoin="round"' + (o ? ' opacity=".34"' : "") + "/>";
+    const HD = (x, y, a, k) => '<path transform="translate(' + x.toFixed(1) + " " + y.toFixed(1) + ") rotate(" + a.toFixed(0) + ") scale(" + (k || 1) + ')" d="M-8 3L0-7L8 3Z" fill="currentColor" stroke="currentColor" stroke-width="3.4" stroke-linejoin="round"/>';
+    const DIR = {"↑":LF("M24 43V16") + HD(24, 13, 0), "↗":LF("M17 26V6", 1) + LF("M17 43V33Q17 28 20.500 24.500L30 15") + HD(32, 13, 45), "↱":LF("M15 24V6", 1) + LF("M15 43V28Q15 20 23 20H31") + HD(34, 20, 90), "→":LF("M8 24H31") + HD(35, 24, 90), "↳":LF("M14 12V5", 1) + LF("M14 43V19Q14 12 19 17L29 27") + HD(31.500, 29.500, 135), "↓":LF("M24 5V32") + HD(24, 35, 180)};
+    const MIR = {"↖":"↗", "↰":"↱", "←":"→", "↲":"↳"};
+    const sv = b => '<svg viewBox="0 0 48 48" aria-hidden="true">' + b + "</svg>";
+    const svg = window.__nvSvg = (g, st) => {
+      if(g === "⟳" || g === "↻" || g === "↺"){ const q = st && nvRot(st) || {ang:0, ex:st && st.maneuver && st.maneuver.exit || 0}, R = 9, cx = 24, cy = 24, pt = (b, d) => [cx + d * Math.sin(b * Math.PI / 180), cy - d * Math.cos(b * Math.PI / 180)], A = pt(180, R), B = pt(q.ang, R), E = pt(q.ang, R + 5), H = pt(q.ang, R + 8.5), f = p => p[0].toFixed(1) + " " + p[1].toFixed(1);
+        return sv('<circle cx="24" cy="24" r="9" fill="none" stroke="currentColor" stroke-width="4.600" opacity=".34"/>' + [-90, 0, 90].filter(b => Math.abs(angN(b - q.ang)) > 38).map(b => LF("M" + f(pt(b, R + 3)) + "L" + f(pt(b, R + 9)), 1)).join("") +
+          '<path d="M24 45V33A9 9 0 ' + (180 - q.ang > 180 ? 1 : 0) + " 0 " + f(B) + "L" + f(E) + '" fill="none" stroke="currentColor" stroke-width="5.400" stroke-linecap="round" stroke-linejoin="round"/>' + HD(H[0], H[1], q.ang, .78) + (q.ex ? '<text x="24" y="28.200" text-anchor="middle" font-size="11.500" font-weight="800" font-family="system-ui,sans-serif" fill="currentColor">' + q.ex + "</text>" : "")); }
+      if(g === "🏁") return sv('<path d="M24 45C24 45 39 30 39 18.500A15 15 0 0 0 9 18.500C9 30 24 45 24 45Z" fill="currentColor"/><circle cx="24" cy="18.500" r="6" fill="#0b57d0"/>');
+      if(g === "↶") return sv(LF("M33 43V20A9 9 0 0 0 15 20V29") + HD(15, 32, 180));
+      if(MIR[g]) return sv('<g transform="translate(48 0) scale(-1 1)">' + DIR[MIR[g]] + "</g>"); return DIR[g] ? sv(DIR[g]) : null; };
+    const passo = () => { try{ return nv.r && nv.r.steps.find(st => st.at > nv.s + 8 && st.maneuver.type !== "depart"); }catch(e){ return null; } };
     const el = document.getElementById("nvArrow");
-    const fix = () => { const t = (el.textContent || "").trim(); if(el.querySelector("svg") && el._g === t) return; const h = svg(t); if(h){ el._g = t; el.innerHTML = h; } };
-    new MutationObserver(() => { if(!el.querySelector("svg") || el.textContent.trim()) fix(); }).observe(el, {childList:true, characterData:true, subtree:true});
+    const fix = () => { const t = (el.textContent || "").trim(); if(el.querySelector("svg") && !(t in DIR) && !MIR[t] && !/[⟳↻↺🏁↶]/u.test(t)) return; const h = svg(t, passo()); if(h){ el._g = t; el.innerHTML = h; } };
+    new MutationObserver(() => { if(!el.querySelector("svg")) fix(); }).observe(el, {childList:true, characterData:true, subtree:true});
     fix();
   }catch(e){}
 })();
@@ -28159,15 +28178,14 @@ body:not(.nvFull) #nvMapMenu{bottom:76px}
 (function(){
   try{
     const txt = $("nvNextText"); if(txt && !$("nvThen")){ const d = document.createElement("div"); d.id = "nvThen"; (($("nvLanes")) || txt).after(d); }
-    const P = "M12 3l6 7h-4v11h-4V10H6z", ROT = {"↑":0, "↗":45, "↱":90, "↳":135, "↶":180, "↲":225, "↰":270, "↖":315, "←":270, "→":90};
-    const ic = a => a in ROT ? '<svg viewBox="0 0 24 24"><path fill="currentColor" transform="rotate(' + ROT[a] + ' 12 12)" d="' + P + '"/></svg>' : (a === "🏁" ? "🏁" : "↻");
+    const ic = (a, st) => (window.__nvSvg && window.__nvSvg(a, st)) || a;
     const esc = t => String(t || "").replace(/[&<>]/g, c => ({"&":"&amp;", "<":"&lt;", ">":"&gt;"})[c]);
     const _p = nvProgress;
     nvProgress = function(){ _p.apply(this, arguments);
       try{ const el = $("nvThen"); if(!el) return; el.classList.remove("on"); const r = nv.r; if(!r || !nv.active) return;
         const idx = r.steps.findIndex(st => st.at > nv.s + 8 && st.maneuver.type !== "depart"); if(idx < 0) return;
         const a = r.steps[idx], b = r.steps[idx + 1]; if(!b || b.at - a.at > 400) return;
-        el.innerHTML = "Depois: <i>" + ic(b.arrow || (b.maneuver && b.maneuver.type === "arrive" ? "🏁" : "↑")) + "</i><span>" + esc(b.maneuver && b.maneuver.type === "arrive" ? "Chegada" : b.text) + "</span>"; el.classList.add("on"); }catch(e){} };
+        el.innerHTML = "Depois: <i>" + ic(b.arrow || (b.maneuver && b.maneuver.type === "arrive" ? "🏁" : "↑"), b) + "</i><span>" + esc(b.maneuver && b.maneuver.type === "arrive" ? "Chegada" : b.text) + "</span>"; el.classList.add("on"); }catch(e){} };
   }catch(e){ console.log("v759 depois", e); }
   /* bateria com o gasto desta viagem */
   try{
@@ -28592,11 +28610,12 @@ body.nvFull:not(.nvOn) #nvFullInfo{display:none}
 .navmapbox .nvbanner b{font-size:24px !important;line-height:1.05 !important}
 .navmapbox .nvbanner #nvNextText{font-size:14px !important;line-height:1.2 !important;margin-top:2px !important;-webkit-line-clamp:2}
 .navmapbox .nvbanner .nvarrow{font-size:30px !important;width:40px !important;height:40px !important;flex:none}
-.navmapbox .nvbanner .nvarrow svg{width:30px !important;height:30px !important}
+.navmapbox .nvbanner .nvarrow svg{width:36px !important;height:36px !important;display:block}
+body.nvFull .navmapbox .nvbanner .nvarrow svg{width:54px !important;height:54px !important}
 .navmapbox .nvbanner #nvThen{margin-top:4px;padding:2px 8px;font-size:12px;gap:6px}
-.navmapbox .nvbanner #nvThen i,.navmapbox .nvbanner #nvThen i svg{width:15px;height:15px}
+.navmapbox .nvbanner #nvThen i,.navmapbox .nvbanner #nvThen i svg{width:22px;height:22px}
 body.nvFull .navmapbox .nvbanner{max-width:min(420px,42vw) !important;padding:8px 14px 8px 8px !important}
-body.nvFull .navmapbox .nvbanner .nvarrow{width:50px !important;height:50px !important;border-radius:12px !important;font-size:32px !important}
+body.nvFull .navmapbox .nvbanner .nvarrow{width:64px !important;height:64px !important;border-radius:16px !important;font-size:36px !important;background:linear-gradient(160deg,#3f95ff,#0b57d0) !important;box-shadow:inset 0 1px 0 #ffffff59,0 4px 14px #0b57d066}
 body.nvFull .navmapbox .nvbanner b{font-size:26px !important}
 body.nvFull .navmapbox .nvbanner #nvNextText{font-size:14px !important}
 </style>
