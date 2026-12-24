@@ -18,3 +18,5 @@ juniper.vis: lista dos triângulos do modelo que se veem de fora (gerada a parti
 
 juniper-leve.glb: versão simplificada do juniper.glb feita pelo Cockpit para a vista foto-realista (peças juntas por material e
 menos triângulos: 307 mil → 42 mil; na app, a cor da pintura é a escolhida nas definições). Mesmo autor e mesma licença (CC BY-NC 4.0).
+
+tex/*.webp: texturas geradas por código para o Cockpit (sem imagens de terceiros).

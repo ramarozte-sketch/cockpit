@@ -3691,7 +3691,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v840";
+const APP_VERSION = "v841";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -10939,6 +10939,10 @@ function nvProgress(){
 /* v836: para onde o carro vai (graus), pelo GPS ou pelas últimas posições; null se estiver parado ou sem certeza */
 function nvHeading(){ try{ const g = RD.gps, now = Date.now(); if(g && now - g.t < 5000 && g.hd != null && isFinite(g.hd) && g.kmh > 7) return Math.round(g.hd + 360) % 360;
     const L = RDV.hist, b = L[L.length - 1]; if(!b || now - b.ts > 8000) return null; for(let i = L.length - 2; i >= 0; i--){ const a = L[i], e = (b.lon - a.lon) * 111320 * Math.cos(toRad(b.lat)), n = (b.lat - a.lat) * 110540; if(Math.hypot(e, n) > Math.max(15, b.acc)) return Math.round(Math.atan2(e, n) * 180 / Math.PI + 360) % 360; } }catch(e){} return null; }
+/* v841: o carro vai mesmo no percurso? Há algum troço dele a menos de 25 m e com o mesmo rumo (± 60°)? null = sem rumo certo */
+function nvAligned(lat, lon, hd){ if(hd == null || !nv.r) return null; const P = nv.r.pts, k = Math.cos(toRad(lat)) * 111320, ky = 110540, n = P.length;
+  for(let i = Math.max(0, nv.lastIdx - 10); i < Math.min(n - 1, nv.lastIdx + 200); i++){ const ax = (P[i][1] - lon) * k, ay = (P[i][0] - lat) * ky, dx = (P[i+1][1] - P[i][1]) * k, dy = (P[i+1][0] - P[i][0]) * ky, L2 = dx * dx + dy * dy; if(!L2) continue; const t = Math.max(0, Math.min(1, -(ax * dx + ay * dy) / L2)); if(Math.hypot(ax + dx * t, ay + dy * t) > 25) continue;
+    const a = Math.abs(((Math.atan2(dx, dy) * 180 / Math.PI - hd + 540) % 360) - 180); if(a < 60) return true; } return false; }
 function nvOnPos(lat, lon, src){
   if(!isFinite(lat) || !isFinite(lon)) return;
   if(src === "gps") nv.lastGps = Date.now();
@@ -10946,13 +10950,14 @@ function nvOnPos(lat, lon, src){
   if(nvMap){ if(!nvMap.hasLayer(nvCarMk)) nvCarMk.addTo(nvMap); if(window.__nvAnimTo && nv.active) window.__nvAnimTo(lat, lon); else { nvCarMk.setLatLng([lat, lon]); if(nv.follow && nv.active) nvMap.setView([lat, lon], Math.max(nvMap.getZoom(), 16), {animate:true}); } }
   if(!nv.r || !nv.active) return;
   const pr = nvProject(lat, lon);
-  /* v836: só recalcula se estiver mesmo fora (3 s seguidos, descontando a imprecisão do GPS) e a andar; se seguires outro caminho de propósito,
-     espera cada vez mais entre recálculos (8, 8, 15, 25, 40 s) — chegava a recalcular de 9 em 9 s */
-  const now = Date.now(), H = typeof RDV !== "undefined" && RDV.hist[RDV.hist.length - 1], acc = H && H.acc || 0, lim = Math.max(40, Math.min(90, acc * 1.3));
-  if(pr.d > lim){ nv.off++; if(nv.off === 1) nv.offT = now; nv.onT = 0; const g = RD.gps, kmh = g && now - g.t < 5000 ? g.kmh : null, n = nv.rrN || 0;
-    if(nv.off >= 2 && now - nv.offT > 3000 && !(kmh != null && kmh < 3) && now - nv.lastReroute > [8, 8, 15, 25, 40][Math.min(n, 4)] * 1000){ nv.lastReroute = now; nv.rrN = n + 1; const hd = nvHeading();
-      try{ LZ.log("navegação: fora do percurso, a recalcular", {m:Math.round(pr.d), kmh:kmh == null ? null : Math.round(kmh), precisao:Math.round(acc), rumo:hd, vez:n + 1}); }catch(e){}
-      if(n < 2) try{ toast("A recalcular o percurso…"); }catch(e){} nvPlan(nv.dest, true); } }
+  /* v836/v841: fora do percurso = longe da linha (30 m, ou mais se o GPS for impreciso) OU já noutra rua: a mais de 12 m e com outro rumo, ou em sentido contrário.
+     Antes só dava por isso aos 40 m e com 3 s: na prática, 50 a 70 m depois do cruzamento */
+  const now = Date.now(), H = typeof RDV !== "undefined" && RDV.hist[RDV.hist.length - 1], acc = H && H.acc || 0, lim = Math.max(30, Math.min(90, acc * 1.3)), g = RD.gps, kmh = g && now - g.t < 5000 ? g.kmh : null, hd = nvHeading();
+  const rumoMau = kmh != null && kmh > 8 && acc < 20 && nvAligned(lat, lon, hd) === false, outra = rumoMau && pr.d > Math.max(12, acc), contra = rumoMau && !outra;
+  if(pr.d > lim || outra || contra){ nv.off++; if(nv.off === 1) nv.offT = now; nv.onT = 0; const n = nv.rrN || 0;
+    if(nv.off >= 2 && now - nv.offT > (contra ? 4000 : 1800) && !(kmh != null && kmh < 3) && !nv.rrBusy && now - nv.lastReroute > [4, 6, 10, 20, 30][Math.min(n, 4)] * 1000){ nv.lastReroute = now; nv.rrN = n + 1; nv.rrBusy = 1;
+      try{ LZ.log("navegação: fora do percurso, a recalcular", {m:Math.round(pr.d), kmh:kmh == null ? null : Math.round(kmh), precisao:Math.round(acc), rumo:hd, porque:contra ? "sentido contrário" : outra && pr.d <= lim ? "outra rua" : "distância", vez:n + 1}); }catch(e){}
+      if(n < 2) try{ toast("A recalcular o percurso…"); }catch(e){} Promise.resolve(nvPlan(nv.dest, true)).catch(() => {}).then(() => { nv.rrBusy = 0; }); } }
   else { nv.off = 0; nv.s = Math.max(nv.s, pr.s); if(!nv.onT) nv.onT = now; else if(now - nv.onT > 30000) nv.rrN = 0; }
   nvProgress();
 }
@@ -26822,7 +26827,7 @@ body.layout-tesla .rail .nav[aria-current="page"] svg{color:var(--accent)}
         const steps = ins.map((x, k) => { const nx = ins[k + 1]; const mv = String(x.maneuver || "");
           const type = /^ARRIVE/.test(mv) ? "arrive" : mv === "DEPART" ? "depart" : /ROUNDABOUT/.test(mv) ? "roundabout" : "turn";
           return {maneuver:{type, location:[x.point.longitude, x.point.latitude], exit:x.roundaboutExitNumber}, distance:nx ? Math.max(0, nx.routeOffsetInMeters - x.routeOffsetInMeters) : 0, name:x.street || "",
-            _tt:String(x.message || "").replace(/<[^>]+>/g, "").trim(), _arrow:/ROUNDABOUT/.test(mv) ? "⟳" : (ARROW[mv] || "↑")}; });
+            _mv:mv, _tt:String(x.message || "").replace(/<[^>]+>/g, "").trim(), _arrow:/ROUNDABOUT/.test(mv) ? "⟳" : (ARROW[mv] || "↑")}; });
         const s = r.summary || {};
         const secs = (r.sections || []).filter(x => x.sectionType === "TRAFFIC").map(x => ({a:x.startPointIndex, b:x.endPointIndex, mag:x.magnitudeOfDelay || 0, delay:x.delayInSeconds || 0, cat:x.simpleCategory || ""}));
         const all = r.sections || [];
@@ -26837,7 +26842,10 @@ body.layout-tesla .rail .nav[aria-current="page"] svg{color:var(--accent)}
     nvRoute = async function(from, to){
       if(!key() || (window.__WZ && window.__WZ.via)) return _nr.apply(this, arguments);
       try{
-        if(!TT.cache || !TT.routes.length){ TT.routes = await query(from, to); TT.sel = 0; TT.at = Date.now(); }
+        if(!TT.cache || !TT.routes.length){ const hd0 = nv.active && nv.r && typeof nvHeading === "function" ? nvHeading() : null; TT.routes = await query(from, to); TT.sel = 0; TT.at = Date.now();
+          /* v841: ao recalcular em andamento, prefere o caminho que segue em frente: um que comece por voltar para trás só ganha se poupar mais de 4 min */
+          if(hd0 != null && TT.routes.length){ const kx = Math.cos(toRad(from.lat)) * 111320, V = TT.routes.map(r => { let q = r.pts[r.pts.length - 1], L = 0; for(let i = 1; i < r.pts.length; i++){ L += hav(r.pts[i-1], r.pts[i]); if(L >= 60){ q = r.pts[i]; break; } } const a = Math.abs(((Math.atan2((q[1] - r.pts[0][1]) * kx, (q[0] - r.pts[0][0]) * 110540) * 180 / Math.PI - hd0 + 540) % 360) - 180), volta = a > 120 || /UTURN/.test(JSON.stringify((r.steps[1] || {})._mv || "")); return {a, volta, c:r.t + (volta ? 240 : 0)}; });
+            TT.sel = V.reduce((b, v, i) => v.c < V[b].c ? i : b, 0); try{ LZ.log("tomtom: percurso novo", {escolhido:TT.sel + 1, de:V.length, desvioDoRumo:Math.round(V[TT.sel].a), voltaAtras:V[TT.sel].volta, min:Math.round(TT.routes[TT.sel].t / 60)}); }catch(e){} } }
         TT.cache = false;
         const r = TT.routes[TT.sel] || TT.routes[0]; if(!r) throw new Error("sem percurso");
         return {geometry:{coordinates:r.pts.map(p => [p[1], p[0]])}, legs:[{steps:r.steps}], duration:r.t, _tt:r};
@@ -27890,8 +27898,9 @@ body.fsdOn .navmapbox .leaflet-control-zoom{display:none}
         else if(t.highway){ const ln = parseInt(t.lanes, 10); let w = ROADW[t.highway] || 6; if(ln > 0) w = Math.max(w, ln * 3.3 + (t.oneway === "yes" ? 0 : .5)); roads.push({pts, w, main:/motorway|trunk|primary/.test(t.highway), oneway:t.oneway === "yes" || t.junction === "roundabout", lanes:ln || 0, round:t.junction === "roundabout", hw:t.highway, sw:swOf(t), ms:parseInt(t.maxspeed) || 0, nm:t.name || "", br:t.bridge && t.bridge !== "no" ? 1 : 0, tn:t.tunnel && t.tunnel !== "no" ? 1 : 0}); } });
       return {roads, bld, sig, trees, green, cross, lamps}; };
   /* v764: a box faz o trabalho pesado — vai ao OpenStreetMap, simplifica e guarda; o carro só recebe o essencial */
-  const boxB = () => { try{ const b = (typeof castBases === "function" ? castBases() : []).find(x => x.nome === "box"); return b && b.base ? {u:String(b.base).replace(/\/+$/, "") + "/osm3d?k=" + encodeURIComponent(b.key || ""), } : null; }catch(e){ return null; } };
-  const boxGet = async (url, opt, ms) => { const c = new AbortController(), tm = setTimeout(() => c.abort(), ms); try{ const r = await fetch(url, Object.assign({signal:c.signal}, opt || {})); if(!r.ok) return {err:"box:" + r.status}; return {j:await r.json()}; }catch(e){ return {err:"box:" + (e && e.name === "AbortError" ? "tempo" : "rede")}; }finally{ clearTimeout(tm); } };
+  /* v841: a box primeiro, seja qual for o servidor escolhido para a transmissão (com «cloudflare» o 3D nunca a usava). Se não responder, fica 10 min de lado */
+  let boxOff = 0; const boxB = () => { try{ if(!cfg.pkey || Date.now() < boxOff) return null; return {u:castBoxBase() + "/osm3d?k=" + encodeURIComponent(cfg.pkey)}; }catch(e){ return null; } };
+  const boxGet = async (url, opt, ms) => { const c = new AbortController(), tm = setTimeout(() => c.abort(), ms); try{ const r = await fetch(url, Object.assign({signal:c.signal}, opt || {})); if(!r.ok){ if(r.status === 401 || r.status === 403 || r.status === 404 || r.status >= 500) boxOff = Date.now() + 600000; return {err:"box:" + r.status}; } return {j:await r.json()}; }catch(e){ boxOff = Date.now() + 600000; try{ LZ.log("vista 3D: box não respondeu", {erro:e && e.name === "AbortError" ? "tempo" : "rede"}); }catch(x){} return {err:"box:" + (e && e.name === "AbortError" ? "tempo" : "rede")}; }finally{ clearTimeout(tm); } };
   const GRID = .004;
   const load = async (lat0, lon0) => {
     if(D.busy) return; D.busy = true;
@@ -27902,7 +27911,7 @@ body.fsdOn .navmapbox .leaflet-control-zoom{display:none}
     try{
       let j = null; const errs = []; D.st = "load";
       const bx = boxB(); let dd = null;
-      if(bx){ const r = await boxGet(bx.u + "&lat=" + lat0.toFixed(5) + "&lon=" + lon0.toFixed(5), null, 40000); if(r.j && r.j.ok && r.j.d) dd = r.j.d; else errs.push(r.err || "box:vazio"); }
+      if(bx){ const r = await boxGet(bx.u + "&lat=" + lat0.toFixed(5) + "&lon=" + lon0.toFixed(5), null, 20000); if(r.j && r.j.ok && r.j.d) dd = r.j.d; else errs.push(r.err || "box:vazio"); }
       if(dd){ j = {box:1}; }
       /* v762: se a consulta completa falhar em todos os servidores, tenta uma mais leve (raio menor) — melhor pouco do que nada */
       for(const f of [1, .55]){ if(j) break; const q = Q(f);
@@ -27934,7 +27943,7 @@ body.fsdOn .navmapbox .leaflet-control-zoom{display:none}
         const q = `[out:json][timeout:60];(way["highway"~"^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|service|motorway_link|trunk_link|primary_link|secondary_link|tertiary_link)$"](around:350,${L});way["building"](around:220,${L});node["highway"~"^(traffic_signals|stop)$"](around:300,${L});node["natural"="tree"](around:150,${L});node["highway"="crossing"](around:250,${L});way["leisure"~"^(park|garden|pitch)$"](around:250,${L});way["landuse"~"^(grass|forest|meadow|recreation_ground)$"](around:250,${L}););out geom tags;`;
         let j = null; const errs = [];
         const bx = boxB();
-        if(bx){ const r = await boxGet(bx.u, {method:"POST", body:JSON.stringify({pts:pts.slice(0, 60).map(p => [+p[0].toFixed(5), +p[1].toFixed(5)])}), headers:{"Content-Type":"text/plain"}}, 90000);
+        if(bx){ const r = await boxGet(bx.u, {method:"POST", body:JSON.stringify({pts:pts.slice(0, 60).map(p => [+p[0].toFixed(5), +p[1].toFixed(5)])}), headers:{"Content-Type":"text/plain"}}, 60000);
           if(r.j && r.j.ok && r.j.cells){ const now = Date.now();
             for(const k of Object.keys(r.j.cells)){ const old = await IDB.get(k); if(old && old.d && !old.pre && now - old.t < 7 * 864e5) continue; const d = r.j.cells[k]; await IDB.put(k, {t:now, pre:1, d}); nC++; nR += d.roads.length; nB += d.bld.length; }
             continue; }
