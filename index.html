@@ -3692,7 +3692,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v843";
+const APP_VERSION = "v844";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -27309,6 +27309,42 @@ body.nvFull .nvmapbtns{z-index:1000}
 /* setas das manobras em desenho (o browser do Tesla não tem os símbolos ↰ ↱) */
 #nvArrow svg{width:1em;height:1em;display:block}
 </style>
+<script>/* v844: ícones do mapa todos no mesmo traço (24×24, linha redonda) */
+(function(){
+  const P = {
+    centrar:'<circle cx="12" cy="12" r="3.200" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="7"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>',
+    som:'<path d="M4 9.500v5h3.500L12 18.500v-13L7.500 9.500z" fill="currentColor"/><path d="M15.500 9a4.200 4.200 0 0 1 0 6M18.300 6.300a8 8 0 0 1 0 11.400"/>',
+    somoff:'<path d="M4 9.500v5h3.500L12 18.500v-13L7.500 9.500z" fill="currentColor"/><path d="M16 9.500l5 5M21 9.500l-5 5"/>',
+    volume:'<path d="M5 4v7M5 15v5M12 4v3M12 11v9M19 4v9M19 17v3"/><circle cx="5" cy="13" r="2"/><circle cx="12" cy="9" r="2"/><circle cx="19" cy="15" r="2"/>',
+    transito:'<rect x="7.500" y="2.500" width="9" height="19" rx="4"/><circle cx="12" cy="7" r="1.500" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.500" fill="currentColor" stroke="none"/><circle cx="12" cy="17" r="1.500" fill="currentColor" stroke="none"/>',
+    mapa:'<path d="M3 6.500l6-2.500 6 2.500 6-2.500v13.500l-6 2.500-6-2.500-6 2.500zM9 4v13.500M15 6.500V20"/>',
+    perigo:'<path d="M12 4L2.800 19.500h18.400z"/><path d="M12 10v4.500M12 17v.1"/>',
+    bussola:'<circle cx="12" cy="12" r="9"/><path d="M15.800 8.200l-2.300 5.300-5.300 2.300 2.300-5.300z" fill="currentColor"/>',
+    norte:'<path d="M12 3l6 17-6-4-6 4z" fill="currentColor"/>',
+    ecra:'<path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/>',
+    sair:'<path d="M6 6l12 12M18 6L6 18"/>',
+    relevo:'<path d="M2.500 19L9 7.500l4 7 2.500-4L21.500 19z"/><path d="M7.300 10.500L9 12.300l1.600-1.700"/>',
+    globo:'<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3.800 6 3.800 9s-.8 6-3.800 9c-3-3-3.800-6-3.800-9S9 6 12 3z"/>',
+    mais:'<path d="M12 5v14M5 12h14"/>', menos:'<path d="M5 12h14"/>',
+    repor:'<path d="M4.500 12a7.500 7.500 0 1 0 2.400-5.500"/><path d="M4 3.800v4.400h4.400"/>',
+    dianoite:'<circle cx="12" cy="12" r="8.500"/><path d="M12 3.500a8.500 8.500 0 0 1 0 17z" fill="currentColor"/>',
+    camara:'<rect x="2.500" y="7" width="13" height="10.500" rx="2.500"/><path d="M15.500 11l6-3v8.500l-6-3z" fill="currentColor"/>',
+    radar:'<rect x="4" y="5" width="13" height="9" rx="2.500"/><circle cx="10.500" cy="9.500" r="2.300"/><path d="M17 7.500l4-1.500v7l-4-1.500M10.500 14v6M7 20h7"/>',
+    obra:'<path d="M9.800 4h4.400l4.300 15h-13zM3 19.500h18M8.300 9.500h7.400M7 14.500h10"/>',
+    acidente:'<path d="M12 2.500l2 5 5-2.200-2.200 5 5 1.700-5 2 2.200 5-5-2.200-2 5-2-5-5 2.200 2.200-5-5-2 5-1.700-2.200-5 5 2.200z"/>',
+    corte:'<circle cx="12" cy="12" r="9"/><path d="M7 12h10" stroke-width="3.400"/>',
+    fila:'<path d="M4.500 13.500l1.600-4.800A2.500 2.500 0 0 1 8.500 7h7a2.500 2.500 0 0 1 2.400 1.700l1.600 4.800v4.500h-15z"/><path d="M5 13h14M7 18v1.500M17 18v1.500"/>',
+    policia:'<path d="M12 3l7.500 2.800v5.700c0 4.500-3.200 8-7.500 9.500-4.300-1.500-7.500-5-7.500-9.500V5.800z"/><path d="M9 11.800l2.200 2.200 4-4.300"/>'};
+  const S = k => '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' + P[k] + "</svg>";
+  window.__ico = k => P[k] ? S(k) : "";
+  const AL = {"📷":"radar", "🚧":"obra", "💥":"acidente", "⛔":"corte", "🚫":"corte", "🚗":"fila", "🚙":"fila", "🚦":"fila", "⚠️":"perigo", "⚠":"perigo", "👮":"policia", "🚓":"policia", "🚔":"policia"};
+  window.__icoAl = e => AL[String(e || "").trim()] ? S(AL[String(e).trim()]) : null;
+  const u = k => 'url("data:image/svg+xml,' + encodeURIComponent(S(k).replace(/currentColor/g, "#000")) + '")', B = [["#nvRecenter", "centrar"], ["#nvSound", "som"], ['#nvSound[aria-label*="deslig" i]', "somoff"], ["#nvVolBtn", "volume"], ["#nvTraffic", "transito"], ["#nvMapSrc", "mapa"], ["#nvReport", "perigo"], ["#nvHeadBtn", "bussola"], ['#nvHeadBtn[aria-label*="norte" i]', "norte"], ["#nvFullBtn", "ecra"], ["body.nvFull #nvFullBtn", "sair"]];
+  const st = document.createElement("style"), pre = s => s.startsWith("body") ? s.replace(" #", " .navmapbox .nvmapbtns #") : ".navmapbox .nvmapbtns " + s;
+  st.textContent = B.map(([s, k]) => { const q = pre(s), m = u(k); return q + "::before{content:\"\";display:block;flex:none;width:26px;height:26px;background:currentColor;-webkit-mask:" + m + " center/contain no-repeat;mask:" + m + " center/contain no-repeat}" + q + "{font-size:0 !important}" + q + " .nfI," + q + " i.ic," + q + " b{display:none !important}"; }).join("\n");
+  document.head.appendChild(st);
+})();
+</script>
 <script>/* v745: botão «⛶ Ecrã total» / «✕ Sair» no Mapa com a navegação ativa; fica só o mapa, a próxima manobra, chegada, distância e tempo */
 (function(){
   try{
@@ -27501,7 +27537,7 @@ body.nvFull #trBanner{top:auto !important;bottom:92px}
       list.slice(0, cam ? 1 : 2).forEach(x => rows.push({cls:x.a.bad ? "bad" : "", ic:x.a.ico, t:x.a.txt, s:x.a.street || x.a.desc || "", d:x.d}));
       rows.sort((a, b) => a.d - b.d);
       const more = list.length - rows.filter(r => r.cls !== "cam").length;
-      al.innerHTML = rows.map(r => `<div class="al ${r.cls}"><span class="ic">${esc(r.ic)}</span><span class="tx"><b>${esc(r.t)}</b>${r.s ? `<small>${esc(r.s)}</small>` : ""}</span><span class="dd">${fmt(r.d)}</span></div>`).join("") +
+      al.innerHTML = rows.map(r => `<div class="al ${r.cls}"><span class="ic">${(window.__icoAl && window.__icoAl(r.ic)) || esc(r.ic)}</span><span class="tx"><b>${esc(r.t)}</b>${r.s ? `<small>${esc(r.s)}</small>` : ""}</span><span class="dd">${fmt(r.d)}</span></div>`).join("") +
         (more > 0 ? `<div class="more">+${more} ${more === 1 ? "alerta" : "alertas"} no percurso</div>` : "");
     }catch(e){} };
     window.__nfAlerts = alerts;
@@ -28124,7 +28160,7 @@ body:not(.nvFull) #fsdZoomUi{top:calc(50% - 33px)}
     if(cfg.fsdEngine === "three"){ window.__fsdLoadOld(); return; }
     const css = document.createElement("link"); css.rel = "stylesheet"; css.href = "maplibre-gl.css?v=5.24.2"; document.head.appendChild(css);
     const gl = () => add("fsdgl.js?v=" + APP_VERSION, () => {});
-    /* v838: maplibre-gl.js tem uma alteração nossa: a largura das ruas por categoria deixou de ficar presa ao zoom de cada mosaico (com a câmara inclinada mudava de mosaico para mosaico) */ add("maplibre-gl.js?v=5.24.2-c1", () => { if(window.THREE) gl(); else add("three.min.js?v=r149", gl); });
+    /* v838: maplibre-gl.js tem uma alteração nossa: a largura das ruas por categoria deixou de ficar presa ao zoom de cada mosaico (com a câmara inclinada mudava de mosaico para mosaico) */ add("maplibre-gl.js?v=5.24.2-c2", () => { if(window.THREE) gl(); else add("three.min.js?v=r149", gl); });
     setTimeout(() => { if(!window.maplibregl) window.__fsdLoadOld(); }, 25000); };
   setInterval(() => { if(want()) load(); }, 1500);
 })();
@@ -29073,5 +29109,34 @@ body.photo3d #fsdZoomUi button[data-ph]{background:#2f86ff55}
   mk(); setTimeout(mk, 2000);
 })();
 </script>
+<style>
+/* v844: painéis do mapa com o mesmo desenho (fundo, cantos, contorno, sombra e letra) */
+.navmapbox{--pn:rgba(13,18,28,.92);--pb:1px solid #ffffff1f;--ps:0 10px 28px #0007;--pr:18px}
+body.nvFull .navmapbox .nvbanner,body.nvFull #nvFullInfo,body.nvFull .navmapbox .nvmapbtns,#fsdZoomUi,#spdW .cur,#nfAlerts .al{background:var(--pn) !important;border:var(--pb) !important;box-shadow:var(--ps) !important}
+body.nvFull .navmapbox .nvbanner,body.nvFull #nvFullInfo,#spdW .cur,#nfAlerts .al{border-radius:var(--pr) !important}
+body.nvFull #nvFullInfo{height:80px;align-items:center !important}
+body.nvFull .navmapbox .nvbanner{min-height:80px;box-sizing:border-box}
+body.nvFull #nvFullInfo .fi{text-align:left}
+body.nvFull #nvFullInfo .fi span,#spdW .cur small{font:600 12px/1.2 system-ui !important;letter-spacing:.02em !important;text-transform:none !important;color:#a9b6c9;opacity:1 !important}
+body.nvFull .navmapbox .nvbanner b,body.nvFull #nvFullInfo .fi b,#spdW .cur b{font:700 27px/1.1 var(--f-digital,system-ui) !important;color:#fff}
+body.nvFull .navmapbox .nvbanner #nvNextText{font:500 15px/1.25 system-ui !important;color:#d3deec}
+body.nvFull #nvFullInfo .fi:first-child b{color:#7fe0a2 !important}
+#spdW .cur{height:72px !important;min-width:72px !important;box-sizing:border-box}
+#spdW .lim{width:72px !important;height:72px !important;box-sizing:border-box}
+#spdW.over .cur{background:#c62828 !important;border-color:#ff8a80 !important}
+#nfAlerts .al.bad{background:rgba(70,14,20,.94) !important;border-color:#ff6b6b66 !important}
+#nfAlerts .al.cam{border-color:#ffb74d77 !important}
+#nfAlerts .ic{border-radius:12px;background:#2b3546;color:#fff}
+#nfAlerts .al.bad .ic{background:#d23b3b}
+#nfAlerts .al.cam .ic{background:#e08a1e}
+#nfAlerts .ic svg{width:26px;height:26px;display:block}
+#nfAlerts .tx b{font:600 16px/1.25 system-ui !important}
+#nfAlerts .tx small{color:#a9b6c9}
+body.nvFull .nvmapbtns #nvTraffic:not(.nfOff){color:#fff !important}
+body.nvFull .nvmapbtns .btn.nfOn,body.nvFull .nvmapbtns .btn.on:not(#nvTraffic){color:#9be3ff !important}
+#fsdZoomUi{border-radius:28px !important;gap:4px;padding:6px}
+#fsdZoomUi button{display:flex;align-items:center;justify-content:center}
+#fsdZoomUi button svg{width:26px;height:26px;display:block}
+</style>
 </body>
 </html>
