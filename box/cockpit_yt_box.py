@@ -14,7 +14,7 @@ Usa só a biblioteca padrão do Python. Configuração em /etc/cockpit-yt.conf:
 import base64, collections, hashlib, json, math, os, random, re, socket, ssl, struct, sys, threading, time
 import urllib.error, urllib.parse, urllib.request
 
-VERSION = "1.36"
+VERSION = "1.37"
 CONF = os.environ.get("COCKPIT_YT_CONF", "/etc/cockpit-yt.conf")
 ALPH = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 MAXH = 480
@@ -1694,6 +1694,90 @@ def radio_logo(h, q, head=False):
     if not hit[0]: return out(404, b"sem logotipo", "text/plain")
     return out(200, hit[0], hit[1])
 
+# ------------------------------------------------------------------ partilhar a viagem em direto
+# O carro cria a viagem (com a chave do Cockpit) e manda a posição de 15 em 15 s. Quem tiver o endereço (22 letras ao acaso) vê o mapa.
+# Fica só na memória: nada vai para o disco nem para o registo. Apaga-se 10 min depois de acabar, 30 min sem notícias do carro ou ao fim de 12 h.
+VIAG = {}
+VIAG_LOCK = threading.Lock()
+def _viag_limpa():
+    n = time.time()
+    for k in [k for k, v in VIAG.items() if n - v["t"] > (600 if v["fim"] else 1800) or n - v["t0"] > 43200]: VIAG.pop(k, None)
+def _num(v, a, b):
+    try: v = float(v)
+    except Exception: return None
+    return v if a <= v <= b else None
+def viagem(h, path, q):
+    def out(code, b, ctype="application/json; charset=utf-8", extra=()):
+        if not isinstance(b, bytes): b = json.dumps(b, ensure_ascii=False, separators=(",", ":")).encode()
+        h.close_connection = True
+        h.send_response(code); h.send_header("Content-Type", ctype); h.send_header("Content-Length", str(len(b))); h.send_header("Connection", "close")
+        h.send_header("Cache-Control", "no-store"); h.send_header("X-Robots-Tag", "noindex, nofollow"); h.send_header("X-Content-Type-Options", "nosniff")
+        for a, v in extra: h.send_header(a, v)
+        h.end_headers()
+        if h.command != "HEAD": h.wfile.write(b)
+    cors = [("Access-Control-Allow-Origin", "*")]
+    with VIAG_LOCK: _viag_limpa()
+    if path == "/viagem":
+        chave = read_conf().get("chave", "").strip()
+        if not chave or q.get("k", "") != chave: return out(403, {"ok": False, "motivo": "chave errada"}, extra=cors)
+        if h.command != "POST": return out(200, {"ok": True, "versao": VERSION, "ativas": len(VIAG)}, extra=cors)
+        ln = int(h.headers.get("Content-Length") or 0)
+        if not 0 < ln <= 60000: return out(413, {"ok": False}, extra=cors)
+        try: o = json.loads(h.rfile.read(ln).decode("utf-8"))
+        except Exception: return out(400, {"ok": False}, extra=cors)
+        if not isinstance(o, dict): return out(400, {"ok": False}, extra=cors)
+        with VIAG_LOCK:
+            i = str(o.get("id") or ""); v = VIAG.get(i)
+            if o.get("fim"):
+                if v: v["fim"] = "chegou" if o.get("chegou") else "parou"; v["t"] = time.time(); v["pos"] = None; v["rota"] = []   # a posição deixa logo de estar disponível
+                return out(200, {"ok": True}, extra=cors)
+            if not v or v["fim"]:
+                if i: return out(410, {"ok": False, "motivo": "acabou"}, extra=cors)
+                import secrets
+                while len(VIAG) >= 5: VIAG.pop(min(VIAG, key=lambda k: VIAG[k]["t"]), None)
+                i = secrets.token_urlsafe(16); v = VIAG[i] = {"t0": time.time(), "t": 0, "fim": "", "pos": None, "rota": [], "dest": "", "eta": None, "falta": None, "kmh": None}
+            la, lo = _num(o.get("lat"), -90, 90), _num(o.get("lon"), -180, 180)
+            if la is not None and lo is not None: v["pos"] = [round(la, 5), round(lo, 5)]
+            v["eta"] = _num(o.get("eta"), 0, 1e14); v["falta"] = _num(o.get("falta"), 0, 1e8); v["kmh"] = _num(o.get("kmh"), 0, 300); v["t"] = time.time()
+            if isinstance(o.get("dest"), str): v["dest"] = o["dest"][:80]
+            if isinstance(o.get("rota"), list):
+                R = []
+                for p in o["rota"][:400]:
+                    if isinstance(p, list) and len(p) == 2:
+                        a, b = _num(p[0], -90, 90), _num(p[1], -180, 180)
+                        if a is not None and b is not None: R.append([round(a, 5), round(b, 5)])
+                v["rota"] = R
+        return out(200, {"ok": True, "id": i}, extra=cors)
+    m = re.match(r"^/v/([A-Za-z0-9_-]{20,30})(\.json)?$", path)
+    if not m or h.command not in ("GET", "HEAD"): return out(404, b"", "text/plain")
+    with VIAG_LOCK: v = VIAG.get(m.group(1)); v = dict(v) if v else None
+    if m.group(2):
+        if not v: return out(404, {"ok": False})
+        return out(200, {"ok": True, "pos": v["pos"], "rota": v["rota"], "dest": v["dest"], "eta": v["eta"], "falta": v["falta"], "kmh": v["kmh"], "fim": v["fim"], "ha": int(time.time() - v["t"])})
+    return out(200, VIAG_HTML.encode("utf-8"), "text/html; charset=utf-8", [("Referrer-Policy", "origin"), ("X-Frame-Options", "DENY"),
+        ("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline' https://cdnjs.cloudflare.com; style-src 'unsafe-inline' https://cdnjs.cloudflare.com; img-src data: https://tile.openstreetmap.org https://cdnjs.cloudflare.com; connect-src 'self'; base-uri 'none'; form-action 'none'")])
+VIAG_HTML = r"""<!doctype html><html lang="pt"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="robots" content="noindex"><title>Viagem em direto</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css" crossorigin="anonymous">
+<style>html,body{margin:0;height:100%;background:#0c1119;color:#fff;font:16px/1.4 system-ui,sans-serif}body{display:flex;flex-direction:column}#m{flex:1;min-height:0;background:#1a2230}#c{padding:16px 18px calc(16px + env(safe-area-inset-bottom))}
+#h{font-size:28px;font-weight:700;margin:0}#s{margin:2px 0 0;color:#b7c4d6}#d{margin:8px 0 0;overflow-wrap:anywhere}#a{margin:8px 0 0;font-size:13px;color:#8ea0b8}.p{width:22px;height:22px;border-radius:50%;background:#2f8cff;border:4px solid #fff;box-shadow:0 2px 10px #0009;box-sizing:border-box}</style></head>
+<body><div id="m"></div><div id="c"><p id="h">A carregar…</p><p id="s"></p><p id="d"></p><p id="a"></p></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js" crossorigin="anonymous"></script>
+<script>(function(){var $=function(i){return document.getElementById(i)},L=window.L,m=null,k=null,r=null,rk="",ini=false,T=0;
+if(L){m=L.map("m").setView([39.5,-8.2],7);L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:19,attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'}).addTo(m)}
+function hm(t){return new Date(t).toLocaleTimeString("pt-PT",{hour:"2-digit",minute:"2-digit"})}
+function km(x){return x<1000?Math.round(x/10)*10+" m":(x/1000).toLocaleString("pt-PT",{maximumFractionDigits:1})+" km"}
+function acaba(t,s){$("h").textContent=t;$("s").textContent=s;$("a").textContent="";if(k){m.removeLayer(k);k=null}if(r){m.removeLayer(r);r=null}}
+function ve(){fetch(location.pathname+".json",{cache:"no-store"}).then(function(x){if(x.status===404)return null;return x.json()}).then(function(v){
+if(!v){acaba("Esta partilha já acabou","O endereço deixou de funcionar.");return}
+$("d").textContent=v.dest?"Destino: "+v.dest:"";if(v.fim){acaba(v.fim==="chegou"?"Chegou ao destino":"A partilha foi parada","");return}
+var min=v.eta?Math.max(0,Math.round((v.eta-Date.now())/60000)):null;$("h").textContent=v.eta?"Chega às "+hm(v.eta):"A caminho";
+$("s").textContent=[min!=null?"faltam "+(min>=60?Math.floor(min/60)+" h "+min%60+" min":min+" min"):"",v.falta!=null?km(v.falta):""].filter(Boolean).join(" · ");
+$("a").textContent=v.ha<60?"Posição de agora mesmo":"Última posição há "+Math.round(v.ha/60)+" min"+(v.ha>120?" (o carro pode estar sem rede)":"");
+if(m){var q=JSON.stringify(v.rota);if(q!==rk){rk=q;if(r)m.removeLayer(r);r=v.rota.length>1?L.polyline(v.rota,{color:"#2f8cff",weight:6,opacity:.75}).addTo(m):null}
+if(v.pos){if(!k)k=L.marker(v.pos,{icon:L.divIcon({className:"",html:'<div class="p"></div>',iconSize:[22,22],iconAnchor:[11,11]})}).addTo(m);else k.setLatLng(v.pos);if(!ini){ini=true;r?m.fitBounds(r.getBounds().extend(v.pos),{padding:[30,30]}):m.setView(v.pos,14)}else if(!m.getBounds().contains(v.pos))m.panTo(v.pos)}}
+T=setTimeout(ve,document.hidden?60000:10000)}).catch(function(){$("a").textContent="Sem ligação. A tentar outra vez…";T=setTimeout(ve,15000)})}
+document.addEventListener("visibilitychange",function(){if(!document.hidden){clearTimeout(T);ve()}});ve()})();</script></body></html>"""
+
 def lan_server(c):
     code = c.get("codigo", "").strip()
     _bid, TOK = keys(c.get("chave", "").strip() or c.get("proxy", "").strip().rstrip("/"))
@@ -1735,6 +1819,8 @@ def lan_server(c):
                 return radio_logo(self, q, head)
             if u.path == "/osm3d":
                 return osm3d(self, q)
+            if u.path == "/viagem" or u.path.startswith("/v/"):
+                return viagem(self, u.path, q)
             if u.path in ("/sync", "/turn"):
                 return cast_route(self, u.path, q)
             if u.path in ("/", "/px") and "url" in q:

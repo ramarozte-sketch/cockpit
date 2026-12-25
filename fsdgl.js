@@ -250,7 +250,8 @@
   const putImgs = (t, upd) => { const I = IMG(t, 1); CHAO.map(k => [k, I[k]]).forEach(([k, v]) => { try{ if(map.hasImage(k)) map.updateImage(k, v); else map.addImage(k, v, {pixelRatio:PR(k)}); }catch(e){} }); };
 
   /* ---------- mapa ---------- */
-  const GX = {}; let gxT = 0; const setGx = (g, F) => { F.forEach(f => { (f.properties = f.properties || {}).g = g; }); GX[g] = F; clearTimeout(gxT); gxT = setTimeout(() => { try{ const s = map.getSource("gx"); if(s) s.setData({type:"FeatureCollection", features:[].concat(...Object.values(GX))}); }catch(e){} }, 0); };
+  const GX = {}; let gxT = 0, gxA = 0; const setGx = (g, F) => { F.forEach(f => { (f.properties = f.properties || {}).g = g; }); GX[g] = F; clearTimeout(gxT); if(!gxA) gxA = performance.now();   /* v860: durante a montagem do bairro junta tudo num só envio (cada envio refaz todos os blocos do mapa) */
+    const mont = () => { try{ return props.busy && performance.now() - gxA < 12000; }catch(e){ return false; } }, vai = () => { if(mont()){ gxT = setTimeout(vai, 250); return; } gxA = 0; let k = 0; const L = [].concat(...Object.values(GX)); try{ const j = JSON.stringify(L); if(j === setGx.j) return; setGx.j = j; const s = map.getSource("gx"); if(s) s.setData({type:"FeatureCollection", features:L}); else setGx.j = ""; }catch(e){} }; gxT = setTimeout(vai, 0); };
   /* v834: escolher os mosaicos à vista é metade do trabalho de processador de cada imagem. Com o carro a andar em frente a escolha
      quase não muda: refaz-se no máximo a cada 130 ms, ou logo que ande 3 m, rode 1,5° ou mude o zoom */
   const poupa = f => { let u = 0, k = null; return function(tr){ const n = performance.now(), c = tr.center, q = [c.lat, c.lng, tr.bearing, tr.zoom, tr.pitch, tr.height, tr.width];
@@ -432,7 +433,7 @@
 
   const setTheme = () => { const n = themeName(); if(n === th || !ready) return; th = n;
     try{ const s = styleFor(th); s.layers.forEach(L => { Object.entries(L.paint || {}).forEach(([k, v]) => { if(/color/.test(k)) map.setPaintProperty(L.id, k, v); }); });
-      map.setSky(s.sky); map.setLight(s.light); putImgs(th, 1); wetOn = null; ASP.img = null; carKey = ""; propKey = ""; }catch(e){} skyFx.key = ""; };
+      map.setSky(s.sky); map.setLight(s.light); putImgs(th, 1); setGx.j = ""; setGx("x", []); wetOn = null; ASP.img = null; carKey = ""; propKey = ""; }catch(e){} skyFx.key = ""; };
   window.__fsdSimples = () => { document.body.classList.toggle("fsdSimp", !!cfg.fsdSimples); if(!ready) return; const v = cfg.fsdSimples; cfg.fsdSimples = !v; const A = styleFor(th).layers; cfg.fsdSimples = v; const B = styleFor(th).layers;
     B.forEach((L, i) => { const a = A[i].paint || {}, b = L.paint || {}; new Set([...Object.keys(a), ...Object.keys(b)]).forEach(k => { if(JSON.stringify(a[k]) !== JSON.stringify(b[k])) try{ map.setPaintProperty(L.id, k, b[k]); }catch(e){ log("vista 3D: estilo", {camada:L.id, k, e:String(e).slice(0, 60)}); } }); }); propKey = ""; frame.k = ""; bZoff = 0; ["bld", "bldT", "roof"].forEach(l => { try{ map.setLayoutProperty(l, "visibility", "visible"); }catch(e){} }); log("vista 3D: estilo simples", {ligado:!!v}); };
   document.body.classList.toggle("fsdSimp", !!cfg.fsdSimples);
@@ -1412,7 +1413,7 @@
   const asphPoe = d => { ASP.img = d; const t = ASP[th]; if(t){ t.image.getContext("2d").putImageData(d, 0, 0); t.needsUpdate = true; } };
   const wetTick = () => { try{ const w = /rain|storm/.test(wxKind()); if(w === wetOn || !ready) return; wetOn = w; const I = IMG(th, 1); if(w){ const c = document.createElement("canvas"); c.width = 512; c.height = 256; const g = c.getContext("2d"); g.putImageData(I.asph, 0, 0);
         g.fillStyle = th === "night" ? "rgba(0,0,0,.35)" : "rgba(30,40,55,.32)"; g.fillRect(0, 0, 512, 256); for(let i = 0; i < 90; i++){ g.fillStyle = th === "night" ? "rgba(255,220,160,.10)" : "rgba(255,255,255,.22)"; g.fillRect(Math.random() * 512, Math.random() * 256, 10 + Math.random() * 40, 1 + Math.random() * 3); }
-        const d = g.getImageData(0, 0, 512, 256); map.updateImage("asph", d); asphPoe(d); } else { map.updateImage("asph", I.asph); asphPoe(I.asph); } log("vista 3D: estrada", {molhada:w}); }catch(e){} };
+        const d = g.getImageData(0, 0, 512, 256); map.updateImage("asph", d); asphPoe(d); } else { map.updateImage("asph", I.asph); asphPoe(I.asph); } setGx.j = ""; setGx("x", []); log("vista 3D: estrada", {molhada:w}); }catch(e){} };
   /* v835: a construção das casas e objetos corre aos bocados (no máximo ~6 ms de cada vez) e só troca pelos antigos quando está pronta, já à altura
      do terreno. Antes era tudo de seguida: o mapa parava 0,2 a 0,5 s, e as casas desapareciam e voltavam */
   /* v857: refazer sem pressa (telhados que chegaram, carros estacionados, acertos): espera 15 s depois da última montagem e junta tudo numa só */
@@ -1565,6 +1566,10 @@
     await Promise.race([alt, new Promise(r => setTimeout(r, 4000))]); if(tok !== props.tok) return;   /* espera pelas alturas (no máximo 4 s) */
     /* v841: só troca depois de o mapa base ter escondido os edifícios que ficam por baixo dos novos */
     try{ checkBld(); for(let i = 0; i < 15 && !map.isSourceLoaded("omt"); i++) await new Promise(r => setTimeout(r, 100)); }catch(e){} if(tok !== props.tok) return;
+    /* v860: a geometria nova (~10 MB) vai para a placa gráfica aos bocados, uma ou duas peças por imagem e sem se ver, e só depois se troca. Antes ia toda na mesma imagem */
+    try{ const OB = []; G.traverse(o => { if((o.isMesh || o.isPoints) && !o.isInstancedMesh && o.geometry && o.geometry.attributes.position) OB.push(o); }); const W3 = new T.Group(); W3.matrixAutoUpdate = false; props.root.add(W3); let b = 0;
+      for(const o of OB){ if(o.parent !== G) continue; const g = o.geometry, d = {s:g.drawRange.start, c:g.drawRange.count}, q = new T.Mesh(g, o.material); let kb = 0; Object.values(g.attributes).forEach(a => { kb += a.array.byteLength / 1024; }); if(kb < 40) continue; g.setDrawRange(0, 0); q.frustumCulled = false; W3.add(q); (W3.userData.d = W3.userData.d || []).push([g, d]); b += kb; if(b > 700){ b = 0; map.triggerRepaint(); await new Promise(r => setTimeout(r, 40)); } if(tok !== props.tok) break; }
+      map.triggerRepaint(); await new Promise(r => setTimeout(r, 40)); props.root.remove(W3); (W3.userData.d || []).forEach(([g, d]) => g.setDrawRange(d.s, d.c)); }catch(e){ log("vista 3D: envio aos bocados falhou", {e:String(e).slice(0, 80)}); } if(tok !== props.tok) return;
     tira(); props.g = G; props.root.add(G); SUN.upd = 1; try{ map.triggerRepaint(); }catch(e){}
     props.busy = 0; props.fimB = performance.now(); props.nB = (props.nB || 0) + 1; if(props.nB <= 2){ ligT = Math.max(ligT, performance.now() + 4000); Q2.lowT = 0; ema = Math.min(ema, 33); }   /* v852: a fluidez só conta 10 s depois de o bairro estar montado (antes media durante o carregamento e baixava a resolução sem razão) */
     try{ log("vista 3D: objetos", {telhados:nRoof, candeeiros:nLamp, arvores:TR.length, arvoresPostas:nFake, semaforos:SG.length, stop:ST.length, passadeiras:zDone.length, passeios:nSwk, edificios3d:H3.n, doMapaBase:H3.extra || 0, marcas:nMk, bocasTunel:nBoca, cruzamentos:CZ ? CZ.n : 0, ...(H3.jard || {}), ...RX}); }catch(e){} };
