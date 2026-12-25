@@ -30,9 +30,10 @@
   const W = m => ["interpolate", ["exponential", 2], ["zoom"], 12, m * MZ / 16, 20, m * MZ * 16, 24, m * MZ * 256];   /* v791: até ao zoom 24 — antes parava no 20 e, mais perto, as ruas ficavam estreitas em relação ao carro */   /* largura em metros → píxeis, a esta latitude */
   /* v775: larguras perto das reais (antes eram mais largas e a estrada aparecia por baixo das casas nas ruas estreitas) */
   /* v790: larguras como na realidade com passeio incluído (faixas de ~3,5 m + berma): o carro deixou de parecer maior que a rua */
-  const RW = {motorway:22, trunk:19, primary:16, secondary:14, tertiary:12, minor:10, service:6, track:4, raceway:12, busway:9};
+  /* v852: agora sim as larguras reais (faixas de 3 a 3,5 m). As de antes compensavam um erro de escala corrigido na v838: uma rua residencial ficava com 10 m, mais 2,4 m de passeio de cada lado, e cortava 2 em cada 3 casas */
+  const RW = {motorway:13.5, trunk:12, primary:10, secondary:9, tertiary:8, minor:6.8, service:4.6, track:3.4, raceway:12, busway:7};
   const MGR = 111194.93;   /* v843: metros por grau como o mapa os conta (esfera de 6371 km). Com 110540 os objetos 3D ficavam deslocados 0,6 % na direção norte-sul: 2 m aos 350 m do ponto de partida, 9 m aos 1500 m */
-  const RK = 1.45;   /* ruas do OSM (largura base) → largura desenhada */
+  const RK = 1.12;   /* ruas do OSM (largura base) → largura desenhada */
   /* v798: largura com que a rua é mesmo desenhada (classe do mapa vetorial ou largura do OSM, a maior) — postes, árvores e passeios ficam fora dela */
   const CLS = hw => !hw ? "" : /^motorway/.test(hw) ? "motorway" : /^trunk/.test(hw) ? "trunk" : /^primary/.test(hw) ? "primary" : /^secondary/.test(hw) ? "secondary" : /^tertiary/.test(hw) ? "tertiary" : hw === "service" ? "service" : hw === "track" ? "track" : hw === "busway" ? "busway" : "minor";
   const DWf = r => Math.max((RW[CLS(r.hw)] || 0), (r.w || 7) * RK);   /* v784: um pouco mais largas (as ruas pareciam estreitas) */
@@ -73,8 +74,8 @@
       {id:"islG", type:"fill", source:"gx", filter:["==", ["get", "g"], "isl"], paint:{"fill-pattern":"grass"}},
       {id:"rail", type:"line", source:"omt", "source-layer":"transportation", filter:["all", ["==", ["get", "class"], "rail"], ["!=", ["get", "brunnel"], "tunnel"]], paint:{"line-color":pick("rail", th), "line-width":W(1.6)}},
       /* v798: passeios ao lado das ruas (calçada) com lancil do lado da estrada */
-      {id:"swk", type:"line", source:"gx", filter:["==", ["get", "g"], "swk"], minzoom:15, layout:{"line-cap":"butt", "line-join":"round"}, paint:{"line-pattern":"calc", "line-width":W(2.3)}},
-      {id:"swkK", type:"line", source:"gx", filter:["==", ["get", "g"], "swk"], minzoom:15, layout:{"line-join":"round"}, paint:{"line-color":pick("kerb", th), "line-width":W(.3), "line-offset":["interpolate", ["exponential", 2], ["zoom"], 12, ["*", ["get", "s"], -1.15 * MZ / 16], 20, ["*", ["get", "s"], -1.15 * MZ * 16], 24, ["*", ["get", "s"], -1.15 * MZ * 256]]}},
+      {id:"swk", type:"line", source:"gx", filter:["==", ["get", "g"], "swk"], minzoom:15, layout:{"line-cap":"butt", "line-join":"round"}, paint:{"line-pattern":"calc", "line-width":W(1.8)}},
+      {id:"swkK", type:"line", source:"gx", filter:["==", ["get", "g"], "swk"], minzoom:15, layout:{"line-join":"round"}, paint:{"line-color":pick("kerb", th), "line-width":W(.3), "line-offset":["interpolate", ["exponential", 2], ["zoom"], 12, ["*", ["get", "s"], -.9 * MZ / 16], 20, ["*", ["get", "s"], -.9 * MZ * 16], 24, ["*", ["get", "s"], -.9 * MZ * 256]]}},
       /* v838: rua dentro de um túnel — por baixo das ruas da superfície, esbatida; com o carro lá dentro passa para cima de um fundo escuro (tunHi) */
       {id:"tunLo", type:"line", source:"omt", "source-layer":"transportation", filter:["all", ["in", ["get", "class"], ["literal", Object.keys(RW)]], ["==", ["get", "brunnel"], "tunnel"]], minzoom:13, layout:{"line-cap":"butt", "line-join":"round"}, paint:{"line-color":pick("tun", th), "line-width":["interpolate", ["exponential", 2], ["zoom"], 12, ["*", roadW, MZ / 16], 20, ["*", roadW, MZ * 16], 24, ["*", roadW, MZ * 256]], "line-opacity":.5}},
       {id:"tunLoE", type:"line", source:"omt", "source-layer":"transportation", filter:["all", ["in", ["get", "class"], ["literal", Object.keys(RW)]], ["==", ["get", "brunnel"], "tunnel"]], minzoom:15, layout:{"line-join":"round"}, paint:{"line-color":pick("tunE", th), "line-gap-width":["interpolate", ["exponential", 2], ["zoom"], 12, ["*", roadW, MZ / 16], 20, ["*", roadW, MZ * 16], 24, ["*", roadW, MZ * 256]], "line-width":W(.35), "line-opacity":.8, "line-dasharray":[6, 5]}},
@@ -85,6 +86,7 @@
         paint:{"line-color":pick("tun0", th), "line-width":["interpolate", ["exponential", 2], ["zoom"], 12, ["*", roadW, MZ / 16], 20, ["*", roadW, MZ * 16], 24, ["*", roadW, MZ * 256]]}},
       {id:"road", type:"line", source:"omt", "source-layer":"transportation", filter:["all", ["in", ["get", "class"], ["literal", Object.keys(RW)]], ["!=", ["get", "brunnel"], "tunnel"]], layout:{"line-cap":"butt", "line-join":"round"},
         paint:{"line-pattern":"asph", "line-width":["interpolate", ["exponential", 2], ["zoom"], 12, ["*", roadW, MZ / 16], 20, ["*", roadW, MZ * 16], 24, ["*", roadW, MZ * 256]]}},
+      {id:"roadW", type:"line", source:"gx", filter:["==", ["get", "g"], "roadW"], minzoom:14, layout:{"line-cap":"butt", "line-join":"round"}, paint:{"line-pattern":"asph", "line-width":["interpolate", ["exponential", 2], ["zoom"], 12, ["*", ["get", "w"], MZ / 16], 20, ["*", ["get", "w"], MZ * 16], 24, ["*", ["get", "w"], MZ * 256]]}},
       /* v778: marcas como em Portugal — linha do meio branca, tracejada nas ruas e contínua nas vias rápidas */
       {id:"center", type:"line", source:"omt", "source-layer":"transportation", minzoom:15, filter:["all", ["in", ["get", "class"], ["literal", ["primary", "secondary", "tertiary", "minor"]]], ["!=", ["get", "oneway"], 1], ["!=", ["get", "brunnel"], "tunnel"]],
         paint:{"line-color":pick("dash", th), "line-width":W(.2), "line-opacity":.9, "line-dasharray":[12, 18]}},
@@ -262,7 +264,7 @@
   let errs = 0;
   map.on("styleimagemissing", e => { try{ if(!map.hasImage(e.id)){ const I = IMG(th, 1); if(I[e.id]) map.addImage(e.id, I[e.id], {pixelRatio:PR(e.id)}); } }catch(x){} });
   map.on("error", e => { errs++; if(errs <= 3) log("vista 3D (mapa vetorial): erro", {erro:String(e && e.error && e.error.message || e).slice(0, 160)}); });
-  map.on("load", async () => { await BTok; ready = true; try{ map.style._updateSources = poupa(map.style._updateSources.bind(map.style)); }catch(e){}
+  map.on("load", async () => { await BTok; ready = true; try{ const tr = map.triggerRepaint.bind(map); map.triggerRepaint = () => { if(!window.__fsdPhoto) tr(); }; window.__fsdRep = tr; }catch(e){}   /* v852: com a vista foto-realista por cima, este mapa pára mesmo (continuava a desenhar cada mosaico que chegava) */ try{ map.style._updateSources = poupa(map.style._updateSources.bind(map.style)); }catch(e){}
     try{ const S = map.style, up = S._updatePlacement.bind(S); let u = 0; S._updatePlacement = function(){ if(u && Date.now() - u < 5000) return false; u = Date.now(); return up.apply(null, arguments); }; }catch(e){}   /* v835: não há letreiros neste mapa: nada para arrumar em cada imagem */ log("vista 3D: mapa vetorial (MapLibre) pronto", {ms:Math.round(performance.now() - t0)}); putImgs(th); addCar(); setRoute(true); try{ reliefApply(); }catch(e){} });
   /* ---------- v828: relevo do terreno. Alturas abertas (Terrarium, AWS Open Data / Mapzen) — o MapLibre deforma o chão e as ruas
      e cada objeto 3D (casas, árvores, candeeiros, sinais, carro) é posto à altura do terreno no seu sítio. Botão ⛰ liga/desliga. ---------- */
@@ -478,7 +480,7 @@
   const KX = la => 111320 * Math.cos(la * Math.PI / 180), KY = 110540;
   /* faixa: nas ruas de dois sentidos, a da direita; nos sentidos únicos com 2+ faixas, a da direita; nas rotundas e sentidos únicos de 1 faixa, ao meio */
   /* v794: sempre na faixa mais à direita do nosso sentido (centro dessa faixa = metade da rua menos meia faixa) */
-  const laneOff = r => { const W = DWf(r), one = r.oneway || r.round, n = Math.max(1, one ? (r.lanes || (r.round && W >= 12 ? 2 : 1)) : Math.round((r.lanes || 2) / 2)), half = W / 2, lw = (one ? W : half) / n;
+  const laneOff = r => { const W = DWf(r), one = r.oneway || r.round, n = Math.max(1, one ? (r.lanes || (r.round && W >= 9 ? 2 : 1)) : Math.round((r.lanes || 2) / 2)), half = W / 2, lw = (one ? W : half) / n;
     return Math.max(0, Math.min(half - 1.4, half - lw / 2)); };
   /* DR: janela do percurso (−60 m … +3 km), em pontos de 6 m, já colada à rua e deslocada para a faixa */
   let DR = null, drV = 0;
@@ -926,10 +928,10 @@
     const SG = new Map(), SGC = 40, HQ = [], VIAS = [], ENT = []; let nCut = 0, nDrop = 0;
     (D.roads || []).forEach(r => { if(tnl(r) || !r.pts || r.pts.length < 2 || /^(footway|path|steps|cycleway|track|bridleway|pedestrian|service|corridor|platform)$/.test(r.hw || "")) return;
       if(!near(r.pts[0], 700) && !near(r.pts[r.pts.length - 1], 700)) return;
-      const sw = r.sw || "", hasSw = /^(both|yes|left|right)$/.test(sw) || (!sw && !r.round && /^(residential|unclassified|living_street|tertiary|secondary|primary|tertiary_link|secondary_link)$/.test(r.hw || "residential") && DWf(r) < 22);
-      const c = DWf(r) / 2 + (hasSw ? 2.4 : .35); if(!r.br && !r.round && /^(residential|living_street|unclassified|tertiary|secondary)$/.test(r.hw || "residential")) VIAS.push({r, c});
+      const sw = r.sw || "", hasSw = /^(both|yes|left|right)$/.test(sw) || (!sw && !r.round && /^(residential|unclassified|living_street|tertiary|secondary|primary|tertiary_link|secondary_link)$/.test(r.hw || "residential") && DWf(r) < 17);
+      const c = DWf(r) / 2 + (hasSw ? 1.9 : .35), cc = DWf(r) / 2 + (hasSw ? .6 : .3);   /* v852: as casas só são cortadas se entrarem mesmo na rua; sobre o passeio podem ficar, como nas aldeias */ if(!r.br && !r.round && /^(residential|living_street|unclassified|tertiary|secondary)$/.test(r.hw || "residential")) VIAS.push({r, c});
       for(let i = 1; i < r.pts.length; i++){ const a = mx(r.pts[i - 1][0], r.pts[i - 1][1]), b = mx(r.pts[i][0], r.pts[i][1]), L = Math.hypot(b.x - a.x, b.z - a.z); if(L < .3) continue;
-        const sg = {ax:a.x, az:a.z, ux:(b.x - a.x) / L, uz:(b.z - a.z) / L, L, c};
+        const sg = {ax:a.x, az:a.z, ux:(b.x - a.x) / L, uz:(b.z - a.z) / L, L, c:cc};
         const x0 = Math.min(a.x, b.x) - c, x1 = Math.max(a.x, b.x) + c, z0 = Math.min(a.z, b.z) - c, z1 = Math.max(a.z, b.z) + c;
         for(let gx = Math.floor(x0 / SGC); gx <= Math.floor(x1 / SGC); gx++) for(let gz = Math.floor(z0 / SGC); gz <= Math.floor(z1 / SGC); gz++){ const k = gx + "," + gz; if(!SG.has(k)) SG.set(k, []); SG.get(k).push(sg); } } });
     const clipBehind = R0 => { let R = R0, x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9; R.forEach(p => { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); z0 = Math.min(z0, p[1]); z1 = Math.max(z1, p[1]); });
@@ -1091,7 +1093,7 @@
     try{ const HG = new Map(), HC = 20, ALC = 14, bx = R => { let a = 1e9, b = -1e9, c = 1e9, d = -1e9; R.forEach(p => { a = Math.min(a, p[0]); b = Math.max(b, p[0]); c = Math.min(c, p[1]); d = Math.max(d, p[1]); }); return [a, b, c, d]; }, ch = (x, z) => x * 100003 + z;
       HQ.forEach(q => { const [a, b, c, d] = bx(q.R); for(let x = Math.floor((a - ALC) / HC); x <= Math.floor((b + ALC) / HC); x++) for(let z = Math.floor((c - ALC) / HC); z <= Math.floor((d + ALC) / HC); z++){ const L = HG.get(ch(x, z)); if(L) L.push(q); else HG.set(ch(x, z), [q]); } });
       const dS = (px, pz, a, b) => { const dx = b[0] - a[0], dz = b[1] - a[1], L2 = dx * dx + dz * dz, t = L2 ? Math.max(0, Math.min(1, ((px - a[0]) * dx + (pz - a[1]) * dz) / L2)) : 0; return Math.hypot(px - a[0] - dx * t, pz - a[1] - dz * t); };
-      const RB = new Map(); (D.roads || []).forEach(r => { if(tnl(r) || !r.pts) return; const v = r.hw || "", c = /^(footway|path|steps|cycleway|pedestrian|bridleway|corridor|platform)$/.test(v) ? 1.3 : v === "service" || v === "track" ? 2.6 : DWf(r) / 2 + 2.2; for(let i = 1; i < r.pts.length; i++){ if(!near(r.pts[i - 1], 420) && !near(r.pts[i], 420)) continue; const a = mx(r.pts[i - 1][0], r.pts[i - 1][1]), b = mx(r.pts[i][0], r.pts[i][1]), g = {r, a:[a.x, a.z], b:[b.x, b.z], c};
+      const RB = new Map(); (D.roads || []).forEach(r => { if(tnl(r) || !r.pts) return; const v = r.hw || "", c = /^(footway|path|steps|cycleway|pedestrian|bridleway|corridor|platform)$/.test(v) ? 1.3 : v === "service" || v === "track" ? 2.6 : DWf(r) / 2 + 1.7; for(let i = 1; i < r.pts.length; i++){ if(!near(r.pts[i - 1], 420) && !near(r.pts[i], 420)) continue; const a = mx(r.pts[i - 1][0], r.pts[i - 1][1]), b = mx(r.pts[i][0], r.pts[i][1]), g = {r, a:[a.x, a.z], b:[b.x, b.z], c};
           for(let x = Math.floor((Math.min(a.x, b.x) - c - 1) / HC); x <= Math.floor((Math.max(a.x, b.x) + c + 1) / HC); x++) for(let z = Math.floor((Math.min(a.z, b.z) - c - 1) / HC); z <= Math.floor((Math.max(a.z, b.z) + c + 1) / HC); z++){ const L = RB.get(ch(x, z)); if(L) L.push(g); else RB.set(ch(x, z), [g]); } } });
       const casaDe = (x, z) => { let bd = 1e9, bq = null; for(const q of HG.get(ch(Math.floor(x / HC), Math.floor(z / HC))) || []){ if(inRing(x, z, q.R)) return {q, d:0}; for(let i = 0; i < q.R.length; i++){ const d = dS(x, z, q.R[i], q.R[(i + 1) % q.R.length]); if(d < bd){ bd = d; bq = q; } } } return bq && bd <= ALC ? {q:bq, d:bd} : null; };
       const feitos = new Map(); let metros = 0; VIAS.forEach(v => { v.d = Math.min(...v.r.pts.map(p => Math.hypot((p[0] - c0.lat) * 110540, (p[1] - c0.lng) * 87000))); }); VIAS.sort((a, b) => a.d - b.d);   /* as ruas mais perto primeiro */
@@ -1399,8 +1401,8 @@
         const add = [], rr = (seed => () => (seed = (seed * 16807) % 2147483647) / 2147483647)(Math.floor(Math.abs(PO.lat * 1e5)) + 3);
         (D.green || []).forEach(G0 => { if(add.length > 260 || !G0.length || !near(G0[0], 600)) return; const R = G0.map(p => [p[1], p[0]]); let a0 = 1e9, a1 = -1e9, o0 = 1e9, o1 = -1e9; G0.forEach(p => { a0 = Math.min(a0, p[0]); a1 = Math.max(a1, p[0]); o0 = Math.min(o0, p[1]); o1 = Math.max(o1, p[1]); });
           const st = 13 / 110540, so = 13 / 87000; for(let la = a0 + st / 2; la < a1 && add.length < 260; la += st) for(let lo = o0 + so / 2; lo < o1 && add.length < 260; lo += so){ const jl = la + (rr() - .5) * st * .6, jo = lo + (rr() - .5) * so * .6; if(inRing(jo, jl, R) && ok(jl, jo)) add.push([jl, jo]); } });
-        roadsG.filter(r => DWf(r) >= 12 && !r.round).forEach(r => { for(let i = 1; i < r.pts.length && add.length < 420; i++){ const a = r.pts[i - 1], c = r.pts[i], L = Math.hypot((c[0] - a[0]) * 110540, (c[1] - a[1]) * 87000); if(L < 1) continue;
-            const ux = (c[1] - a[1]) * 87000 / L, uy = (c[0] - a[0]) * 110540 / L, f = DWf(r) / 2 + 2.6;
+        roadsG.filter(r => DWf(r) >= 7.9 && !r.round).forEach(r => { for(let i = 1; i < r.pts.length && add.length < 420; i++){ const a = r.pts[i - 1], c = r.pts[i], L = Math.hypot((c[0] - a[0]) * 110540, (c[1] - a[1]) * 87000); if(L < 1) continue;
+            const ux = (c[1] - a[1]) * 87000 / L, uy = (c[0] - a[0]) * 110540 / L, f = DWf(r) / 2 + 2.3;
             for(let d = 8; d < L; d += 17) for(const sd of [1, -1]){ const la = a[0] + (c[0] - a[0]) * d / L - ux * f * sd / 110540, lo = a[1] + (c[1] - a[1]) * d / L + uy * f * sd / 87000; if(near([la, lo], 450) && ok(la, lo)){ const t = [la, lo]; t.av = 1; add.push(t); } } } });
         nFake = add.length; TR = TR.concat(add); }catch(e){} }   /* v775: nenhuma árvore em cima da estrada */
     /* v802: árvores desenhadas em buildReal (por espécie) */
@@ -1431,14 +1433,15 @@
       roadsG.forEach(r => { const n = r.lanes || 0; if(n < 2 || r.round) return; const RWd = Math.max(DWf(r), n * 3.3), lw = RWd / n;
         for(let j = 1; j < n; j++){ const d = j * lw - RWd / 2; if(!r.oneway && Math.abs(d) < .4) continue; pedacos(CZ, r).forEach(q => LF.push({type:"Feature", geometry:{type:"LineString", coordinates:off(q.PT, d)}})); } });
       setGx("lanes", LF);
+      setGx("roadW", roadsG.filter(r => !r.round && !tnl(r) && r.pts.length > 1 && DWf(r) > (RW[CLS(r.hw)] || 5) + .4).map(r => ({type:"Feature", properties:{w:DWf(r)}, geometry:{type:"LineString", coordinates:r.pts.map(p => [p[1], p[0]])}})));
     if(await pausa(tok)) return;
       /* v798: passeios — onde o OSM diz que há (sidewalk=both/left/right); sem essa etiqueta, nas ruas urbanas com casas ao lado */
       const SW = [], BC = new Map(), CC = .0004; (D.bld || []).forEach(bb => { const p = bb.pts && bb.pts[0]; if(!p || !near(p, 900)) return; const k = Math.floor(p[0] / CC) + "," + Math.floor(p[1] / CC); BC.set(k, (BC.get(k) || 0) + 1); });
       const built = r => { let n = 0; for(let i = 0; i < r.pts.length; i += 2){ const p = r.pts[i]; for(let a = -1; a <= 1; a++) for(let b2 = -1; b2 <= 1; b2++) n += BC.get((Math.floor(p[0] / CC) + a) + "," + (Math.floor(p[1] / CC) + b2)) || 0; if(n >= 3) return true; } return false; };
       roadsG.forEach(r => { if(r.round || r.pts.length < 2) return; const sw = r.sw || ""; let sides = [];
         if(/^(both|yes)$/.test(sw)) sides = [1, -1]; else if(sw === "right") sides = [1]; else if(sw === "left") sides = [-1];
-        else if(!sw && /^(residential|unclassified|living_street|tertiary|secondary|primary|tertiary_link|secondary_link)$/.test(r.hw || "residential") && DWf(r) < 22 && built(r)) sides = [1, -1];
-        const d = DWf(r) / 2 + 1.15; sides.forEach(sd => SW.push({type:"Feature", properties:{s:sd}, geometry:{type:"LineString", coordinates:off(r.pts, d * sd)}})); });
+        else if(!sw && /^(residential|unclassified|living_street|tertiary|secondary|primary|tertiary_link|secondary_link)$/.test(r.hw || "residential") && DWf(r) < 17 && built(r)) sides = [1, -1];
+        const d = DWf(r) / 2 + .9; sides.forEach(sd => SW.push({type:"Feature", properties:{s:sd}, geometry:{type:"LineString", coordinates:off(r.pts, d * sd)}})); });
       setGx("swk", SW); nSwk = SW.length; nMk = markRoads(D, roadsG, near, off, CZ); }catch(e){}
     if(await pausa(tok)) return;
     /* v780: linhas de paragem brancas antes dos semáforos e dos STOP (uma em cada sentido, na metade direita da rua) */
@@ -1512,6 +1515,7 @@
     /* v841: só troca depois de o mapa base ter escondido os edifícios que ficam por baixo dos novos */
     try{ checkBld(); for(let i = 0; i < 15 && !map.isSourceLoaded("omt"); i++) await new Promise(r => setTimeout(r, 100)); }catch(e){} if(tok !== props.tok) return;
     tira(); props.g = G; props.root.add(G); SUN.upd = 1; try{ map.triggerRepaint(); }catch(e){}
+    props.nB = (props.nB || 0) + 1; if(props.nB <= 2){ ligT = Math.max(ligT, performance.now() + 4000); Q2.lowT = 0; ema = Math.min(ema, 33); }   /* v852: a fluidez só conta 10 s depois de o bairro estar montado (antes media durante o carregamento e baixava a resolução sem razão) */
     try{ log("vista 3D: objetos", {telhados:nRoof, candeeiros:nLamp, arvores:TR.length, arvoresPostas:nFake, semaforos:SG.length, stop:ST.length, passadeiras:zDone.length, passeios:nSwk, edificios3d:H3.n, doMapaBase:H3.extra || 0, marcas:nMk, bocasTunel:nBoca, cruzamentos:CZ ? CZ.n : 0, ...(H3.jard || {}), ...RX}); }catch(e){} };
   /* v780: setas brancas pintadas no chão 25 m e 60 m antes de cada manobra, na faixa do percurso */
   let arrKey = ""; window.__fsdProps = props; window.__fsdCar = car;
@@ -1737,7 +1741,7 @@
     if(frame.oc){ last = 0; return; }
     if(t - last < (ema > 45 ? 30 : 15)) return; const dt0 = last ? t - last : 33, dt = Math.min(200, dt0); if(dt0 < 60000 && document.visibilityState === "visible"){ if(frame.mv){ if(dt0 > BL.max) BL.max = dt0; if(dt0 > 250) BL.n++; BL.q++; BL.s += dt; } } last = t; if(frame.mv) ema = ema * .95 + dt * .05;   /* v831: só conta quando o mapa está mesmo a desenhar — parado dava 19 ms e escondia a lentidão */
     /* v831: se ficar lento em andamento (mais de 38 ms por imagem durante 4 s), baixa um degrau de cada vez: resolução, sombras, relevo, carros estacionados, resolução */
-    if(ema > 38 && frame.mv && t - ligT > 6000 && document.visibilityState === "visible" && !cfg.fsdQualFix && !window.__fsdPhoto){ if(!Q2.lowT) Q2.lowT = t; else if(t - Q2.lowT > 4000){ Q2.lowT = t; const m0 = Math.round(ema);
+    if(ema > 38 && frame.mv && props.nB && t - ligT > 6000 && document.visibilityState === "visible" && !cfg.fsdQualFix && !window.__fsdPhoto){ if(!Q2.lowT) Q2.lowT = t; else if(t - Q2.lowT > 4000){ Q2.lowT = t; const m0 = Math.round(ema);
       const ql = o => log("vista 3D: qualidade reduzida", Object.assign(o, {ms:m0})), res = r => { Q2.res = r; map.setPixelRatio(r); ql({sem:"resolução", para:r}); };
       if(RLF() && Q2.sr && shOK()){ Q2.sr = false; Q2.srNo = 1; srG(0); ql({sem:"sombras (relevo)"}); }
       else if(Q2.res > 1) res(Q2.res > 1.3 ? 1.25 : 1);

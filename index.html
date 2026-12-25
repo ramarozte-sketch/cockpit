@@ -2078,6 +2078,7 @@ body.layout-atv .rail{display:none}
           <div class="row" style="gap:8px;align-items:center;margin:-2px 0 8px"><button class="btn" id="btnEpgNow" type="button">⟳ Atualizar guia agora</button><span class="small muted" id="epgNowInfo"></span></div>
           <label class="f">Endereço do proxy<input type="url" id="setProxy" placeholder="https://cockpit-proxy.<conta>.workers.dev"></label>
           <label class="f">Chave do proxy<input type="password" id="setPkey" autocomplete="off"></label>
+          <label class="row small"><input type="checkbox" onchange="document.getElementById('setPkey').type=this.checked?'text':'password'"> Mostrar a chave</label>
           <p class="small muted" style="margin:6px 0 0">Proxy Deno (recomendado para canais que recusam a Cloudflare): se estiver configurado, o vídeo passa sempre por ele.</p>
           <label class="f" style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" id="setPxBox"> Canais em http pela box de casa (https://ramaro.ddns.net) quando a página é https</label>
           <label class="f">Endereço do 2.º proxy<input type="url" id="setProxy2" placeholder="https://o-teu-projeto.deno.dev"></label>
@@ -3698,7 +3699,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v851";
+const APP_VERSION = "v852";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -29030,13 +29031,14 @@ body.photo3d #fsdZoomUi button[data-ph]{background:#2f86ff55}
   const autoQ = () => (TESLA || FONE) && !(cfg.cesQ === 0 || cfg.cesQ === 1 || cfg.cesQ === 2 || cfg.cesQ === 3);
   const N0 = FONE ? 1 : 2; let nv3 = FONE ? 1 : 3; try{ const n = parseInt(localStorage.getItem("ck_cesNv2"), 10), v = parseInt(localStorage.getItem("ck_cesNv"), 10); if(n >= 0 && n < NV.length) nv3 = Math.max(N0, n); else if(TESLA && v >= 1) nv3 = Math.min(NV.length - 1, v + 2); }catch(e){}
   const teto = q => { try{ const w = div.clientWidth, h = Math.min(div.clientHeight, screen.height * 3); if(w && h) q.res = Math.min(q.res, Math.sqrt(4.5e6 / (w * h))); }catch(e){} return q; };
-  const qOf = () => teto(qBase()), qBase = () => { if(!autoQ()){ const q = QS()[qi()], f = AQ.fr; if(f){ q.sse *= Math.pow(1.6, f); q.far *= Math.pow(.75, f); q.res = Math.max(ef() * .75, q.res * Math.pow(.85, f)); } return q; } const q = Object.assign({}, QS()[FONE ? 1 : 0], NV[nv3]); if(FONE){ q.res *= ef(); q.cache = 320e6; q.n = "Automática"; } return q; };
-  const AQ = {t0:0, n:0, s:0, last:0, up:0, no:9, fr:0, dn:0, tn:0, ts:0, pior:0, t1:0};
+  /* v852: começa com pouco detalhe, para aparecer logo alguma coisa, e sobe em dois passos quando as imagens chegam */
+  const qOf = () => { const q = teto(qBase()); if(AQ.ar < 2){ q.sse = Math.max(q.sse, AQ.ar ? 9 : 22); if(!AQ.ar){ q.res *= .75; q.msaa = 1; } } return q; }, qBase = () => { if(!autoQ()){ const q = QS()[qi()], f = AQ.fr; if(f){ q.sse *= Math.pow(1.6, f); q.far *= Math.pow(.75, f); q.res = Math.max(ef() * .75, q.res * Math.pow(.85, f)); } return q; } const q = Object.assign({}, QS()[FONE ? 1 : 0], NV[nv3]); if(FONE){ q.res *= ef(); q.cache = 320e6; q.n = "Automática"; } return q; };
+  const AQ = {t0:0, n:0, s:0, last:0, up:0, no:9, fr:0, ar:0, arT:0, dn:0, tn:0, ts:0, pior:0, t1:0};
   const nBl = () => { try{ const e = tiles._statistics || tiles.statistics; return e ? {desenhos:e.numberOfCommands, blocos:e.selected, prontos:e.numberOfTilesWithContentReady, memoria_mb:Math.round((tiles.totalMemoryUsageInBytes || 0) / 1048576)} : null; }catch(e){ return null; } };
-  const regista = fim => { if(AQ.tn < 5) return; log("vista foto-realista: fluidez", {ms:Math.round(AQ.ts / AQ.tn), pior_ms:Math.round(AQ.pior), imagens:AQ.tn, qualidade:qOf().n, degrau:autoQ() ? nv3 : null, resolucao:+qOf().res.toFixed(2), tela:V ? V.canvas.width + "x" + V.canvas.height : "", aliviada:AQ.fr, blocos:nBl(), fim:!!fim}); AQ.tn = AQ.ts = AQ.pior = 0; };
+  const regista = fim => { if(AQ.tn < 5) return; log("vista foto-realista: fluidez", {ms:Math.round(AQ.ts / AQ.tn), pior_ms:Math.round(AQ.pior), imagens:AQ.tn, qualidade:qOf().n, degrau:autoQ() ? nv3 : null, resolucao:+qOf().res.toFixed(2), tela:V ? V.canvas.width + "x" + V.canvas.height : "", aliviada:AQ.fr, processador_ms:AQ.cn ? +(AQ.cs / AQ.cn).toFixed(1) : null, blocos:nBl(), fim:!!fim}); AQ.cs = AQ.cn = 0; AQ.tn = AQ.ts = AQ.pior = 0; };
   const mudaNv = (n, ms) => { nv3 = n; AQ.n = AQ.s = AQ.up = AQ.dn = 0; AQ.t0 = performance.now(); applyQ(); try{ localStorage.setItem("ck_cesNv2", n); }catch(e){} log("vista foto-realista: ajuste automático", {degrau:n, resolucao:NV[n].res, ms:Math.round(ms)}); };
   /* mede de 4 em 4 s; desce se passar de 45 ms duas vezes seguidas, sobe se ficar 40 s perto do máximo (30 imagens/s) */
-  const mede = tn => { if(!V.canvas.clientWidth){ AQ.last = tn; return; } const d = tn - AQ.last; AQ.last = tn; if(d <= 0 || d > 5000 || document.visibilityState !== "visible") return; if(tn - onT < 8000) return;   /* a arrancar */
+  const mede = tn => { if(!V.canvas.clientWidth){ AQ.last = tn; return; } const d = tn - AQ.last; AQ.last = tn; if(d <= 0 || d > 5000 || document.visibilityState !== "visible") return; if(tn - onT < 8000 || AQ.ar < 2 || tn - AQ.arT < 6000) return;   /* a arrancar */
     AQ.tn++; AQ.ts += d; if(d > AQ.pior) AQ.pior = d; if(!AQ.t1) AQ.t1 = tn; if(tn - AQ.t1 > (AQ.lg ? 60000 : 20000)){ AQ.t1 = tn; AQ.lg = 1; regista(); }
     if(!AQ.t0) AQ.t0 = tn; AQ.n++; AQ.s += d; if(tn - AQ.t0 < 4000 || (AQ.n < 10 && (tn - AQ.t0 < 9000 || AQ.n < 2))) return; const ms = AQ.s / AQ.n; AQ.n = AQ.s = 0; AQ.t0 = tn;
     /* v851: qualidade escolhida à mão mas pesada demais (menos de 14 imagens por segundo): alivia um pouco de cada vez, no máximo 4 vezes, sem sair do nível escolhido */
@@ -29069,7 +29071,7 @@ body.photo3d #fsdZoomUi button[data-ph]{background:#2f86ff55}
         tiles = await C.createGooglePhotorealistic3DTileset(undefined, {maximumScreenSpaceError:qOf().sse, cacheBytes:qOf().cache, maximumCacheOverflowBytes:qOf().cache, preloadWhenHidden:false, skipLevelOfDetail:qOf().skip});
         V.scene.primitives.add(tiles); applyQ();
         car = V.entities.add({position:C.Cartesian3.fromDegrees(-9.14, 38.72, 0), model:Object.assign({uri:await carroURL(), minimumPixelSize:40, scale:1.05, lightColor:new C.Cartesian3(2.2, 2.2, 2.2)}, TESLA ? {} : {silhouetteColor:C.Color.WHITE.withAlpha(.55), silhouetteSize:1})});
-        V.scene.preRender.addEventListener(tick);
+        V.scene.preRender.addEventListener(tick); let c0 = 0; V.scene.preUpdate.addEventListener(() => { c0 = performance.now(); }); V.scene.postRender.addEventListener(() => { if(c0){ AQ.cs = (AQ.cs || 0) + performance.now() - c0; AQ.cn = (AQ.cn || 0) + 1; } });
         log("vista foto-realista: ligada", {cesium:CV, qualidade:qOf().n, tesla:TESLA, telemovel:FONE, resolucao:+qOf().res.toFixed(2), tela:V.canvas.width + "x" + V.canvas.height}); let rt = 0; const rz = () => { clearTimeout(rt); rt = setTimeout(applyQ, 400); }; addEventListener("resize", rz); try{ visualViewport.addEventListener("resize", rz); }catch(e){}   /* rodar o telemóvel muda os píxeis por ponto */
       }
       say(""); window.__fsdPhoto = true; document.body.classList.add("photo3d"); try{ document.getElementById("fsdGl").style.visibility = "hidden"; }catch(e){} cfg.fsdPhoto = true; saveCfg();
@@ -29080,11 +29082,12 @@ body.photo3d #fsdZoomUi button[data-ph]{background:#2f86ff55}
       toast(/401|403|Invalid access token|token/i.test(m) ? "O token do Cesium ion foi recusado — confirma-o nas Definições (e os endereços permitidos)." : "Vista foto-realista indisponível: " + m.slice(0, 90), true);
       return false; }
   }
-  function stop(){ try{ regista(true); }catch(e){} AQ.t0 = AQ.t1 = AQ.last = AQ.lg = AQ.n = AQ.s = AQ.up = AQ.dn = 0; onT = 0; tilesOk = false; AL.t = 0; window.__fsdPhoto = false; try{ document.getElementById("fsdGl").style.visibility = ""; }catch(e){} document.body.classList.remove("photo3d"); if(div) div.style.display = "none"; say(""); cfg.fsdPhoto = false; saveCfg(); }
+  function stop(){ try{ regista(true); }catch(e){} AQ.t0 = AQ.t1 = AQ.last = AQ.lg = AQ.n = AQ.s = AQ.up = AQ.dn = 0; onT = 0; AQ.ar = 0; tilesOk = false; try{ setTimeout(() => window.__fsdRep && window.__fsdRep(), 50); }catch(e){} AL.t = 0; window.__fsdPhoto = false; try{ document.getElementById("fsdGl").style.visibility = ""; }catch(e){} document.body.classList.remove("photo3d"); if(div) div.style.display = "none"; say(""); cfg.fsdPhoto = false; saveCfg(); }
   const AL = {t:0, d:12, a:null, b:null, la:null, lo:null, oc:0, q:0}; let tilesOk = false, onT = 0;
   function tick(){
     if(!window.__fsdPhoto || !V) return; fit();
-    const tn = performance.now(); if(!onT) onT = tn; mede(tn);
+    const tn = performance.now(); if(!onT){ onT = tn; AQ.ar = 0; AQ.arT = tn; applyQ(); } mede(tn);
+    if(AQ.ar < 2 && ((tiles && tiles.tilesLoaded && tn - AQ.arT > 900 && ((tiles._statistics || {}).selected || 0) > 0) || tn - AQ.arT > 9000)){ AQ.ar++; AQ.arT = tn; applyQ(); if(AQ.ar === 2) log("vista foto-realista: detalhe completo", {s:+((tn - onT) / 1000).toFixed(1), blocos:nBl()}); }
     if(!tilesOk && tiles && tiles.tilesLoaded && tn - onT > 700 && ((tiles._statistics || {}).selected || 0) > 0){ tilesOk = true; say(""); log("vista foto-realista: imagens carregadas", {s:Math.round((tn - onT) / 1000)}); }
     if(!tilesOk && tn - onT > 25000 && tn - onT < 25100) say("As imagens estão a demorar — confirma a rede e o token…");
     const P = window.__fsdCar; if(!P) return;
