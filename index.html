@@ -3698,7 +3698,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v850";
+const APP_VERSION = "v851";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -29019,24 +29019,28 @@ body.photo3d #fsdZoomUi button[data-ph]{background:#2f86ff55}
   /* v825: qualidade. Menos «erro no ecrã» = mais pormenor (mais dados e processador). No Tesla começa em «Normal», no PC em «Alta». */
   /* v826: o browser do Tesla não diz «Tesla» no navegador (parece um Chrome em Linux) — usa a deteção da própria app */
   const FONE = !!window.__FONE, TESLA = !FONE && (!!window.__TESLA || /Tesla|QtCarBrowser/i.test(navigator.userAgent)), ef = () => window.__dprR ? window.__dprR() : window.devicePixelRatio || 1;
-  /* v850: «res» = píxeis desenhados por ponto da página. «Ultra»: fotografias no detalhe máximo até bem longe e imagem desenhada acima da resolução do ecrã */
+  /* v850: «res» = píxeis desenhados por ponto da página. v851: a «Ultra» pedia detalhe máximo até 14 km e andava a 5 imagens por segundo no telemóvel; agora o máximo é à volta do carro (uns 300 m), onde se nota */
   const QS = () => { const e = ef(); return [{n:"Normal", sse:28, msaa:1, res:FONE ? e * .75 : .75, skip:true, cache:192e6, far:2500, fxaa:false},
               {n:"Alta", sse:10, msaa:4, res:e, skip:false, cache:512e6, far:6000, fxaa:true},
               {n:"Máxima", sse:4, msaa:4, res:e * 1.25, skip:false, cache:768e6, far:9000, fxaa:true},
-              {n:"Ultra", sse:1.5, msaa:4, res:Math.max(e * 1.25, Math.min(3, e * 1.5)), skip:false, cache:FONE ? 768e6 : 1.4e9, far:14000, fxaa:true, dd:4e-4, df:8}]; };
+              {n:"Ultra", sse:1.5, msaa:4, res:Math.max(e * 1.25, Math.min(3, e * 1.5)), skip:false, cache:FONE ? 768e6 : 1.4e9, far:6000, fxaa:true, dd:3e-3, df:40}]; };
   const qi = () => { const q = cfg.cesQ; return q === 0 || q === 1 || q === 2 || q === 3 ? q : (TESLA ? 0 : 1); };
   /* v838: na qualidade automática do Tesla a resolução e o pormenor ajustam-se sozinhos ao que a placa aguenta (e voltam a subir quando há folga). Fica guardado o degrau onde acabou */
   const NV = FONE ? [{res:1.25, sse:3, far:8000, msaa:4}, {res:1, sse:6, far:6000, msaa:4}, {res:.85, sse:10, far:4000, msaa:1}, {res:.7, sse:16, far:3000, msaa:1}, {res:.55, sse:24, far:2200, msaa:1}, {res:.45, sse:36, far:1600, msaa:1}] : [{res:1.22, sse:10, far:4000}, {res:1.1, sse:15, far:3500}, {res:1, sse:22, far:3000}, {res:.75, sse:28, far:2500}, {res:.65, sse:36, far:2000}, {res:.55, sse:46, far:1600}, {res:.48, sse:60, far:1200}];
   const autoQ = () => (TESLA || FONE) && !(cfg.cesQ === 0 || cfg.cesQ === 1 || cfg.cesQ === 2 || cfg.cesQ === 3);
   const N0 = FONE ? 1 : 2; let nv3 = FONE ? 1 : 3; try{ const n = parseInt(localStorage.getItem("ck_cesNv2"), 10), v = parseInt(localStorage.getItem("ck_cesNv"), 10); if(n >= 0 && n < NV.length) nv3 = Math.max(N0, n); else if(TESLA && v >= 1) nv3 = Math.min(NV.length - 1, v + 2); }catch(e){}
-  const qOf = () => { if(!autoQ()) return QS()[qi()]; const q = Object.assign({}, QS()[FONE ? 1 : 0], NV[nv3]); if(FONE){ q.res *= ef(); q.cache = 320e6; q.n = "Automática"; } return q; };
-  const AQ = {t0:0, n:0, s:0, last:0, up:0, no:9, dn:0, tn:0, ts:0, pior:0, t1:0};
-  const regista = fim => { if(AQ.tn < 20) return; log("vista foto-realista: fluidez", {ms:Math.round(AQ.ts / AQ.tn), pior_ms:Math.round(AQ.pior), imagens:AQ.tn, qualidade:qOf().n, degrau:autoQ() ? nv3 : null, resolucao:qOf().res, tela:V ? V.canvas.width + "x" + V.canvas.height : "", fim:!!fim}); AQ.tn = AQ.ts = AQ.pior = 0; };
+  const teto = q => { try{ const w = div.clientWidth, h = Math.min(div.clientHeight, screen.height * 3); if(w && h) q.res = Math.min(q.res, Math.sqrt(4.5e6 / (w * h))); }catch(e){} return q; };
+  const qOf = () => teto(qBase()), qBase = () => { if(!autoQ()){ const q = QS()[qi()], f = AQ.fr; if(f){ q.sse *= Math.pow(1.6, f); q.far *= Math.pow(.75, f); q.res = Math.max(ef() * .75, q.res * Math.pow(.85, f)); } return q; } const q = Object.assign({}, QS()[FONE ? 1 : 0], NV[nv3]); if(FONE){ q.res *= ef(); q.cache = 320e6; q.n = "Automática"; } return q; };
+  const AQ = {t0:0, n:0, s:0, last:0, up:0, no:9, fr:0, dn:0, tn:0, ts:0, pior:0, t1:0};
+  const nBl = () => { try{ const e = tiles._statistics || tiles.statistics; return e ? {desenhos:e.numberOfCommands, blocos:e.selected, prontos:e.numberOfTilesWithContentReady, memoria_mb:Math.round((tiles.totalMemoryUsageInBytes || 0) / 1048576)} : null; }catch(e){ return null; } };
+  const regista = fim => { if(AQ.tn < 5) return; log("vista foto-realista: fluidez", {ms:Math.round(AQ.ts / AQ.tn), pior_ms:Math.round(AQ.pior), imagens:AQ.tn, qualidade:qOf().n, degrau:autoQ() ? nv3 : null, resolucao:+qOf().res.toFixed(2), tela:V ? V.canvas.width + "x" + V.canvas.height : "", aliviada:AQ.fr, blocos:nBl(), fim:!!fim}); AQ.tn = AQ.ts = AQ.pior = 0; };
   const mudaNv = (n, ms) => { nv3 = n; AQ.n = AQ.s = AQ.up = AQ.dn = 0; AQ.t0 = performance.now(); applyQ(); try{ localStorage.setItem("ck_cesNv2", n); }catch(e){} log("vista foto-realista: ajuste automático", {degrau:n, resolucao:NV[n].res, ms:Math.round(ms)}); };
   /* mede de 4 em 4 s; desce se passar de 45 ms duas vezes seguidas, sobe se ficar 40 s perto do máximo (30 imagens/s) */
-  const mede = tn => { if(!V.canvas.clientWidth){ AQ.last = tn; return; } const d = tn - AQ.last; AQ.last = tn; if(d <= 0 || d > 1500 || document.visibilityState !== "visible") return; if(tn - onT < 8000) return;   /* a arrancar */
+  const mede = tn => { if(!V.canvas.clientWidth){ AQ.last = tn; return; } const d = tn - AQ.last; AQ.last = tn; if(d <= 0 || d > 5000 || document.visibilityState !== "visible") return; if(tn - onT < 8000) return;   /* a arrancar */
     AQ.tn++; AQ.ts += d; if(d > AQ.pior) AQ.pior = d; if(!AQ.t1) AQ.t1 = tn; if(tn - AQ.t1 > (AQ.lg ? 60000 : 20000)){ AQ.t1 = tn; AQ.lg = 1; regista(); }
-    if(!autoQ()) return; if(!AQ.t0) AQ.t0 = tn; AQ.n++; AQ.s += d; if(tn - AQ.t0 < 4000 || AQ.n < 10) return; const ms = AQ.s / AQ.n; AQ.n = AQ.s = 0; AQ.t0 = tn;
+    if(!AQ.t0) AQ.t0 = tn; AQ.n++; AQ.s += d; if(tn - AQ.t0 < 4000 || (AQ.n < 10 && (tn - AQ.t0 < 9000 || AQ.n < 2))) return; const ms = AQ.s / AQ.n; AQ.n = AQ.s = 0; AQ.t0 = tn;
+    /* v851: qualidade escolhida à mão mas pesada demais (menos de 14 imagens por segundo): alivia um pouco de cada vez, no máximo 4 vezes, sem sair do nível escolhido */
+    if(!autoQ()){ if(ms <= 70) AQ.dn = 0; else if(++AQ.dn >= 2 && AQ.fr < 4){ AQ.dn = 0; AQ.fr++; applyQ(); const q = qOf(); log("vista foto-realista: aliviada", {passo:AQ.fr, ms:Math.round(ms), qualidade:q.n, detalhe:+q.sse.toFixed(1), resolucao:+q.res.toFixed(2)}); } return; }
     if(ms > 45){ AQ.up = 0; if(++AQ.dn >= 2 && nv3 < NV.length - 1){ if(AQ.sb && tn - AQ.sb < 30000) AQ.no = nv3; AQ.sb = 0; mudaNv(nv3 + 1, ms); } }   /* não aguentou o degrau para onde tinha acabado de subir: não insiste */
     else { AQ.dn = 0; if(ms < 37){ if(++AQ.up >= 10 && nv3 > 0 && nv3 - 1 !== AQ.no){ AQ.sb = tn; mudaNv(nv3 - 1, ms); } } else AQ.up = 0; } };
   /* v838: carro leve (42 mil triângulos e 15 peças, em vez de 307 mil e 89) e na cor escolhida: muda-se a cor da pintura dentro do ficheiro */
@@ -29064,7 +29068,7 @@ body.photo3d #fsdZoomUi button[data-ph]{background:#2f86ff55}
         V.scene.screenSpaceCameraController.enableInputs = false;   /* a câmara segue o carro */
         tiles = await C.createGooglePhotorealistic3DTileset(undefined, {maximumScreenSpaceError:qOf().sse, cacheBytes:qOf().cache, maximumCacheOverflowBytes:qOf().cache, preloadWhenHidden:false, skipLevelOfDetail:qOf().skip});
         V.scene.primitives.add(tiles); applyQ();
-        car = V.entities.add({position:C.Cartesian3.fromDegrees(-9.14, 38.72, 0), model:Object.assign({uri:await carroURL(), minimumPixelSize:40, scale:1.05, heightReference:C.HeightReference.CLAMP_TO_GROUND, lightColor:new C.Cartesian3(2.2, 2.2, 2.2)}, TESLA ? {} : {silhouetteColor:C.Color.WHITE.withAlpha(.55), silhouetteSize:1})});
+        car = V.entities.add({position:C.Cartesian3.fromDegrees(-9.14, 38.72, 0), model:Object.assign({uri:await carroURL(), minimumPixelSize:40, scale:1.05, lightColor:new C.Cartesian3(2.2, 2.2, 2.2)}, TESLA ? {} : {silhouetteColor:C.Color.WHITE.withAlpha(.55), silhouetteSize:1})});
         V.scene.preRender.addEventListener(tick);
         log("vista foto-realista: ligada", {cesium:CV, qualidade:qOf().n, tesla:TESLA, telemovel:FONE, resolucao:+qOf().res.toFixed(2), tela:V.canvas.width + "x" + V.canvas.height}); let rt = 0; const rz = () => { clearTimeout(rt); rt = setTimeout(applyQ, 400); }; addEventListener("resize", rz); try{ visualViewport.addEventListener("resize", rz); }catch(e){}   /* rodar o telemóvel muda os píxeis por ponto */
       }
@@ -29076,18 +29080,21 @@ body.photo3d #fsdZoomUi button[data-ph]{background:#2f86ff55}
       toast(/401|403|Invalid access token|token/i.test(m) ? "O token do Cesium ion foi recusado — confirma-o nas Definições (e os endereços permitidos)." : "Vista foto-realista indisponível: " + m.slice(0, 90), true);
       return false; }
   }
-  function stop(){ try{ regista(true); }catch(e){} AQ.t0 = AQ.t1 = AQ.last = AQ.lg = AQ.n = AQ.s = AQ.up = AQ.dn = 0; onT = 0; window.__fsdPhoto = false; try{ document.getElementById("fsdGl").style.visibility = ""; }catch(e){} document.body.classList.remove("photo3d"); if(div) div.style.display = "none"; say(""); cfg.fsdPhoto = false; saveCfg(); }
-  let tilesOk = false, onT = 0;
+  function stop(){ try{ regista(true); }catch(e){} AQ.t0 = AQ.t1 = AQ.last = AQ.lg = AQ.n = AQ.s = AQ.up = AQ.dn = 0; onT = 0; tilesOk = false; AL.t = 0; window.__fsdPhoto = false; try{ document.getElementById("fsdGl").style.visibility = ""; }catch(e){} document.body.classList.remove("photo3d"); if(div) div.style.display = "none"; say(""); cfg.fsdPhoto = false; saveCfg(); }
+  const AL = {t:0, d:12, a:null, b:null, la:null, lo:null, oc:0, q:0}; let tilesOk = false, onT = 0;
   function tick(){
     if(!window.__fsdPhoto || !V) return; fit();
     const tn = performance.now(); if(!onT) onT = tn; mede(tn);
-    if(!tilesOk && tiles && tiles.tilesLoaded){ tilesOk = true; say(""); log("vista foto-realista: imagens carregadas", {s:Math.round((tn - onT) / 1000)}); }
+    if(!tilesOk && tiles && tiles.tilesLoaded && tn - onT > 700 && ((tiles._statistics || {}).selected || 0) > 0){ tilesOk = true; say(""); log("vista foto-realista: imagens carregadas", {s:Math.round((tn - onT) / 1000)}); }
     if(!tilesOk && tn - onT > 25000 && tn - onT < 25100) say("As imagens estão a demorar — confirma a rede e o token…");
     const P = window.__fsdCar; if(!P) return;
     const now = performance.now();
-    /* altura do chão debaixo do carro (o modelo encosta-se sozinho; a câmara precisa de saber a altura) */
-    if(now - lastSample > 1200 && tiles){ lastSample = now; const c0 = C.Cartographic.fromDegrees(P.lon, P.lat);
-      V.scene.sampleHeightMostDetailed([c0]).then(r => { if(r && r[0] && isFinite(r[0].height)) groundH = groundH == null ? r[0].height : groundH * .5 + r[0].height * .5; }).catch(() => {}); }
+    /* v851: altura do chão. Antes o Cesium procurava-a em todos os blocos a cada imagem, mais uma medição completa a cada 1,2 s mesmo com o carro parado. Agora mede-se debaixo do
+       carro e um pouco à frente, só quando ele anda (parado: de 6 em 6 s), e entre os dois pontos faz-se a conta */
+    const kX = 111320 * Math.cos(P.lat * Math.PI / 180), dst = (a, b, c, d) => Math.hypot((a - c) * 111320, (b - d) * kX), and = AL.la == null ? 1e9 : dst(P.lat, P.lon, AL.la, AL.lo), dT = Math.min(.25, (now - (AL.q || now)) / 1000); AL.q = now;
+    if(!AL.oc && tiles && now - AL.t > 900 && (and > AL.d * .6 || now - AL.t > 6000 || groundH == null)){ AL.t = now; AL.oc = 1; let v = 0; try{ v = Math.max(0, +RD.gps.kmh || 0) / 3.6; }catch(e){} const d = Math.max(12, Math.min(90, v * 2.6)), h = P.hdg * Math.PI / 180, la = P.lat, lo = P.lon, la2 = la + Math.cos(h) * d / 111320, lo2 = lo + Math.sin(h) * d / kX;
+      V.scene.sampleHeightMostDetailed([C.Cartographic.fromDegrees(lo, la), C.Cartographic.fromDegrees(lo2, la2)], [car]).then(r => { AL.oc = 0; const a = r && r[0] && r[0].height, b = r && r[1] && r[1].height; if(!isFinite(a) || a == null) return; AL.la = la; AL.lo = lo; AL.d = d; AL.a = a; AL.b = b != null && isFinite(b) && Math.abs(b - a) < d * .3 + 1 ? b : a;   /* salto grande: apanhou um telhado ou uma árvore */ if(groundH == null) groundH = a; }).catch(() => { AL.oc = 0; }); }
+    if(AL.a != null && groundH != null){ const alvo = AL.a + (AL.b - AL.a) * Math.min(1.2, dst(P.lat, P.lon, AL.la, AL.lo) / AL.d); groundH += (alvo - groundH) * (Math.abs(alvo - groundH) > 25 ? 1 : Math.min(1, dT * 5)); }
     const gh = groundH == null ? 0 : groundH, pos = C.Cartesian3.fromDegrees(P.lon, P.lat, gh);
     car.position = pos; car.orientation = C.Transforms.headingPitchRollQuaternion(pos, new C.HeadingPitchRoll(C.Math.toRadians(P.hdg + 90), 0, 0));
     const VW = (cfg.fsdView | 0), dist = [42, 24, 80, 150][VW] || 42, pit = [-20, -14, -32, -70][VW] || -20, zk = Math.pow(1.5, 20.7 - (cfg.fsdGlZoom || 20.7));
@@ -29117,7 +29124,7 @@ body.photo3d #fsdZoomUi button[data-ph]{background:#2f86ff55}
     document.getElementById("cesSave").onclick = () => { const v = document.getElementById("cesTok").value.trim().replace(/^["']|["']$/g, ""); if(v && !/^eyJ[\w-]+\.[\w-]+\.[\w-]+$/.test(v)){ toast("Isto não parece um token do Cesium ion (começa por «eyJ» e tem dois pontos).", true); return; }
       cfg.cesiumTok = v; saveCfg(); st(); toast(v ? "Token guardado. Abre o mapa 3D e toca em 🌍." : "Token apagado."); };
     const qs = document.getElementById("cesQ"); qs.value = cfg.cesQ === 0 || cfg.cesQ === 1 || cfg.cesQ === 2 || cfg.cesQ === 3 ? String(cfg.cesQ) : "auto";
-    qs.onchange = () => { cfg.cesQ = qs.value === "auto" ? null : +qs.value; saveCfg(); applyQ(); try{ log("vista foto-realista: qualidade", {q:qOf().n}); }catch(e){} toast("Vista foto-realista: qualidade " + qOf().n); };
+    qs.onchange = () => { cfg.cesQ = qs.value === "auto" ? null : +qs.value; saveCfg(); AQ.fr = AQ.dn = 0; applyQ(); try{ log("vista foto-realista: qualidade", {q:qOf().n}); }catch(e){} toast("Vista foto-realista: qualidade " + qOf().n); };
     document.getElementById("cesDel").onclick = () => { cfg.cesiumTok = ""; cfg.fsdPhoto = false; saveCfg(); document.getElementById("cesTok").value = ""; st(); try{ stop(); }catch(e){} };
     st(); };
   mk(); setTimeout(mk, 2000);
