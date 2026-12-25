@@ -1730,10 +1730,11 @@
     closed:'<circle cx="12" cy="12" r="9" fill="currentColor"/><rect x="6.5" y="10.6" width="11" height="2.8" rx="1.4" style="fill:var(--c)"/>',
     works:'<path d="M10.6 3.5h2.8l5 15h-12.8z" fill="currentColor"/><path d="M8.8 9h6.4l.8 2.6H8z M7.4 13.6h9.2l.8 2.6H6.6z" style="fill:var(--c)"/><rect x="4" y="18.5" width="16" height="2.4" rx="1.2" fill="currentColor"/>',
     jam:'<path d="M4.5 15 6.3 9.6A2.2 2.2 0 0 1 8.4 8h7.2a2.2 2.2 0 0 1 2.1 1.6L19.5 15v3.4a1 1 0 0 1-1 1h-1.3a1 1 0 0 1-1-1v-.9H7.8v.9a1 1 0 0 1-1 1H5.5a1 1 0 0 1-1-1z" fill="currentColor"/><circle cx="7.9" cy="14.6" r="1.2" style="fill:var(--c)"/><circle cx="16.1" cy="14.6" r="1.2" style="fill:var(--c)"/>'};
-  const KIND = {"👮":"police", "💥":"crash", "⚠️":"hazard", "⚠":"hazard", "⛔":"closed", "🚫":"closed", "🚧":"works", "🚗":"jam", "📷":"radar"};
+  Object.assign(SVG, {lomba:'<path d="M3 17h4.500c2.500 0 2.500-6 4.500-6s2 6 4.500 6H21" fill="none" stroke="currentColor" stroke-width="2.600" stroke-linecap="round" stroke-linejoin="round"/>', pn:'<path d="M8 20V6h8v14M8 11h8M6 21l2-3M18 21l-2-3" fill="none" stroke="currentColor" stroke-width="2.300" stroke-linecap="round" stroke-linejoin="round"/>', escola:'<path d="M12 4 2.500 9 12 14l9.500-5z" fill="currentColor"/><path d="M6.500 12v4c3 2.700 8 2.700 11 0v-4" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linejoin="round"/>'});
+  const KIND = {lomba:"lomba", pn:"pn", escola:"escola", "👮":"police", "💥":"crash", "⚠️":"hazard", "⚠":"hazard", "⛔":"closed", "🚫":"closed", "🚧":"works", "🚗":"jam", "📷":"radar"};
   const marks = new Map(); let alertSig = "";
   const setAlerts = () => { if(!ready) return; const L = [];
-    (window.__TR && window.__TR.alerts || []).forEach(a => { if(!a.jam) L.push({k:"a" + a.id, lat:a.lat, lon:a.lon, ico:a.ico || "⚠️", bad:a.bad, t:a.txt || ""}); });
+    (window.__TR && window.__TR.alerts || []).forEach(a => { if(!a.jam) L.push({k:"a" + a.id, lat:a.lat, lon:a.lon, ico:a.ico || "⚠️", bad:a.bad, t:a.txt || ""}); }); try{ window.__ckPts && window.__ckPts().forEach(q => L.push({k:"p" + q.id, lat:q.la, lon:q.lo, ico:q.k, t:q.nm || ""})); }catch(e){}
     if(cfg.radarOn !== false && typeof RD !== "undefined") (RD.cams || []).forEach(c => L.push({k:"r" + c.lat.toFixed(5) + c.lon.toFixed(5), lat:c.lat, lon:c.lon, ico:"📷", lim:c.max || 0, radar:1}));
     const sg = L.map(x => x.k).join("|"); if(sg === alertSig) return; alertSig = sg; const keep = new Set(L.map(x => x.k));
     for(const [k, mk] of marks) if(!keep.has(k)){ mk.remove(); marks.delete(k); }
