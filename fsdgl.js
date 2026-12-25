@@ -326,7 +326,9 @@
       BL.max = BL.n = BL.q = BL.s = BL.js = BL.jn = BL.mt = BL.mv = 0; ligT = performance.now(); propKey = ""; arrKey = ""; }catch(e){ log("vista 3D: relevo falhou", {erro:String(e && e.message || e).slice(0, 100)}); } };
   /* põe um grupo de objetos 3D à altura do terreno (e constrói as pontes) */
   const BRG = [];
-  let pT = 0; const pausa = async tok => { if(performance.now() - pT > 6){ await new Promise(r => setTimeout(r, 10)); pT = performance.now(); } return tok !== props.tok; };
+  let pT = 0; /* v855: a construir o bairro? (enquanto constrói, a lentidão é do processador e passa sozinha: não conta para baixar a qualidade) */
+  const aMontar = () => props.busy && performance.now() - props.busy < 45000 || performance.now() - (props.fimB || 0) < 4000;
+  const pausa = async tok => { const leve = window.__T3 && props.nB; if(performance.now() - pT > (leve ? 4 : 6)){ await new Promise(r => setTimeout(r, leve ? 14 : 10)); pT = performance.now(); } return tok !== props.tok; };
   const elevGroup = async (G, withBridges) => { if(!RLF() || !G || G.userData.elev || !PO) return; G.userData.elev = 1;
     try{ await demEnsure(PO.lat, PO.lon, 900); if(withBridges) await Promise.all([...bridgeSet(window.__fsdData)].map(r => { const a = r.pts[0], b = r.pts[r.pts.length - 1]; return Promise.all([a, b].map(p => { const t = tXY(p[0], p[1]); return demLoad(Math.floor(t[0]), Math.floor(t[1])); })); })); }catch(e){}
     const fora = () => G.userData.tok ? G.userData.tok !== props.tok : G.parent !== props.root; if(fora()) return;   /* entretanto foi substituído */
@@ -1378,7 +1380,7 @@
   const buildProps = async () => { const D = window.__fsdData; if(!props.scene || !D || !carLL || D.hold > Date.now()) return;   /* v830: espera pela junção das ruas da frente, para não construir duas vezes */
     const PO0 = PO; if(!PO || Math.hypot((carLL.lng - PO.lon) * 87000, (carLL.lat - PO.lat) * 110540) > 1500) PO = {lat:carLL.lat, lon:carLL.lng};
     tunMarca(D); const key = D.t + ":" + PO.lat + th; if(key === propKey) return; if(window.__fsdPhoto) return;   /* v851: por baixo da vista foto-realista não se constrói nada; faz-se ao voltar */ propKey = key; arrKey = "";
-    const tok = props.tok = (props.tok || 0) + 1; pT = performance.now();
+    const tok = props.tok = (props.tok || 0) + 1; pT = props.busy = performance.now();
     const tira = () => { if(!props.g) return; props.root.remove(props.g); props.g.traverse(o => { if(o.geometry) o.geometry.dispose(); if(o.isInstancedMesh && o.dispose) o.dispose(); }); props.g = null; };
     if(PO0 && PO0 !== PO && TUN.g){ const d = mx(PO0.lat, PO0.lon); TUN.seg.forEach(g => { g.ax += d.x; g.az += d.z; }); TUN.g.position.x += d.x; TUN.g.position.z += d.z; if(TUN.in) setRoute(true); }   /* v839: num túnel comprido o interior acompanha a mudança de origem */
     if(PO0 !== PO) tira();   /* a origem das coordenadas mudou: os antigos já não estão no sítio */
@@ -1524,7 +1526,7 @@
     /* v841: só troca depois de o mapa base ter escondido os edifícios que ficam por baixo dos novos */
     try{ checkBld(); for(let i = 0; i < 15 && !map.isSourceLoaded("omt"); i++) await new Promise(r => setTimeout(r, 100)); }catch(e){} if(tok !== props.tok) return;
     tira(); props.g = G; props.root.add(G); SUN.upd = 1; try{ map.triggerRepaint(); }catch(e){}
-    props.nB = (props.nB || 0) + 1; if(props.nB <= 2){ ligT = Math.max(ligT, performance.now() + 4000); Q2.lowT = 0; ema = Math.min(ema, 33); }   /* v852: a fluidez só conta 10 s depois de o bairro estar montado (antes media durante o carregamento e baixava a resolução sem razão) */
+    props.busy = 0; props.fimB = performance.now(); props.nB = (props.nB || 0) + 1; if(props.nB <= 2){ ligT = Math.max(ligT, performance.now() + 4000); Q2.lowT = 0; ema = Math.min(ema, 33); }   /* v852: a fluidez só conta 10 s depois de o bairro estar montado (antes media durante o carregamento e baixava a resolução sem razão) */
     try{ log("vista 3D: objetos", {telhados:nRoof, candeeiros:nLamp, arvores:TR.length, arvoresPostas:nFake, semaforos:SG.length, stop:ST.length, passadeiras:zDone.length, passeios:nSwk, edificios3d:H3.n, doMapaBase:H3.extra || 0, marcas:nMk, bocasTunel:nBoca, cruzamentos:CZ ? CZ.n : 0, ...(H3.jard || {}), ...RX}); }catch(e){} };
   /* v780: setas brancas pintadas no chão 25 m e 60 m antes de cada manobra, na faixa do percurso */
   let arrKey = ""; window.__fsdProps = props; window.__fsdCar = car;
@@ -1749,11 +1751,11 @@
     /* v840: com o mapa fora do ecrã (velocímetros, música, definições…) não se desenha nada. Antes continuava a trabalhar às escondidas, num quadro de 400×300 */
     if(t - frame.vt > 250 || !frame.vt){ frame.vt = t; const v = el.offsetWidth > 0 && el.offsetHeight > 0; if(v !== !frame.oc){ frame.oc = !v; if(v){ map.resize(); ligT = Math.max(ligT, t - 9000); Q2.lowT = Q2.upT = 0; frame.k = ""; log("vista 3D: mapa à vista outra vez", {parado_s:Math.round((t - (frame.ot || t)) / 1000)}); } else frame.ot = t; } }
     if(frame.oc){ last = 0; return; }
-    if(t - last < (ema > 45 ? 30 : 15)) return; const dt0 = last ? t - last : 33, dt = Math.min(200, dt0); if(dt0 < 60000 && document.visibilityState === "visible"){ if(frame.mv){ if(dt0 > BL.max) BL.max = dt0; if(dt0 > 1500 && ready){ const u = (window.__lzInfo || []).slice(-1)[0] || {}; log("vista 3D: paragem", {s:+(dt0 / 1000).toFixed(1), depoisDe:u.e, as:u.quando}); } if(dt0 > 250) BL.n++; BL.q++; BL.s += dt; } } last = t; if(frame.mv) ema = ema * .95 + dt * .05;   /* v831: só conta quando o mapa está mesmo a desenhar — parado dava 19 ms e escondia a lentidão */
+    if(t - last < (ema > 45 ? 30 : 15)) return; const dt0 = last ? t - last : 33, dt = Math.min(200, dt0); if(dt0 < 60000 && document.visibilityState === "visible"){ if(frame.mv){ if(dt0 > BL.max) BL.max = dt0; if(dt0 > 1500 && ready){ const u = (window.__lzInfo || []).slice(-1)[0] || {}; log("vista 3D: paragem", {s:+(dt0 / 1000).toFixed(1), depoisDe:u.e, as:u.quando}); } if(dt0 > 250) BL.n++; BL.q++; BL.s += dt; } } last = t; if(frame.mv && !aMontar()) ema = ema * .95 + dt * .05;   /* v831: só conta quando o mapa está mesmo a desenhar — parado dava 19 ms e escondia a lentidão */
     /* v831: se ficar lento em andamento (mais de 38 ms por imagem durante 4 s), baixa um degrau de cada vez: resolução, sombras, relevo, carros estacionados, resolução */
-    if(ema > (window.__T3 && Q2.res > 1 ? 28 : 38) && frame.mv && props.nB && t - ligT > 6000 && document.visibilityState === "visible" && !cfg.fsdQualFix && !window.__fsdPhoto){ if(!Q2.lowT) Q2.lowT = t; else if(t - Q2.lowT > 4000){ Q2.lowT = t; const m0 = Math.round(ema);
+    if(ema > (window.__T3 ? Q2.res > 1 ? 28 : Q2.res === 1 ? 33 : 38 : 38) && !aMontar() && frame.mv && props.nB && t - ligT > 6000 && document.visibilityState === "visible" && !cfg.fsdQualFix && !window.__fsdPhoto){ if(!Q2.lowT) Q2.lowT = t; else if(t - Q2.lowT > 4000){ Q2.lowT = t; const m0 = Math.round(ema);
       const ql = o => log("vista 3D: qualidade reduzida", Object.assign(o, {ms:m0})), res = r => { Q2.res = r; map.setPixelRatio(r); ql({sem:"resolução", para:r}); };
-      if(m0 <= 38 && Q2.res > 1){ res(1); Q2.teto = Q2.teto || 1.01; }
+      if(m0 <= 38 && Q2.res > 1){ res(1); Q2.teto = 1.01; Q2.tetoT = t; }
       else if(RLF() && Q2.sr && shOK()){ Q2.sr = false; Q2.srNo = 1; srG(0); ql({sem:"sombras (relevo)"}); }
       else if(Q2.res > 1) res(Q2.res > 1.3 ? 1.25 : 1);
       else if(!NMoff && !cfg.fsdLite){ relevoFora(); ql({sem:"relevo das paredes e telhas"}); }
@@ -1761,19 +1763,20 @@
       else if(Q2.shadows && !RLF()){ Q2.shadows = false; ql({sem:"sombras"}); }
       else if(Q2.parked){ Q2.parked = false; propKey = ""; ql({sem:"carros estacionados"}); }
       else if(Q2.res > .7) res(.7);
-      else if(RLF() && ema > 60){ cfg.fsdRelief = false; reliefApply(); ql({sem:"relevo"}); try{ toast("Vista 3D: relevo desligado para ficar mais fluido (⛰ volta a ligar)"); }catch(e){} } } } else if(ema <= (window.__T3 && Q2.res > 1 ? 28 : 38)) Q2.lowT = 0;
+      else if(RLF() && ema > 60 && (Q2.rlN = (Q2.rlN || 0) + 1) > 4){ cfg.fsdRelief = false; reliefApply(); ql({sem:"relevo"}); try{ toast("Vista 3D: relevo desligado para ficar mais fluido (⛰ volta a ligar)"); }catch(e){} } } } else if(ema <= (window.__T3 ? Q2.res > 1 ? 28 : Q2.res === 1 ? 33 : 38 : 38)){ Q2.lowT = 0; Q2.rlN = 0; }
     /* v836: e volta a subir quando há folga (menos de 20 ms durante 25 s): 0,7 → 0,85 → 1 → resolução nativa do ecrã. Se não aguentar o degrau (mais de 24 ms), desce e não insiste nesta viagem */
-    if(frame.mv && !cfg.fsdQualFix && !window.__fsdPhoto && t - ligT > 15000 && document.visibilityState === "visible"){ const nat = Math.max(1, Math.min(1.25, Math.round((window.devicePixelRatio || 1) * 100) / 100)), ST = [.7, .85, 1].concat(nat > 1.05 ? [nat] : [], PB > nat ? [PB] : []), i = ST.indexOf(Q2.res);
+    if(frame.mv && !cfg.fsdQualFix && !window.__fsdPhoto && t - ligT > 10000 && document.visibilityState === "visible" && !aMontar()){ if(Q2.teto && t - (Q2.tetoT || 0) > 180000) Q2.teto = 0;   /* passados 3 min volta a tentar */ const nat = Math.max(1, Math.min(1.25, Math.round((window.devicePixelRatio || 1) * 100) / 100)), ST = [.7, .85, 1].concat(nat > 1.05 ? [nat] : [], PB > nat ? [PB] : []), i = ST.indexOf(Q2.res);
       const muda = (r, e) => { Q2.res = r; Q2.upT = 0; map.setPixelRatio(r); log(e, {para:r, ms:Math.round(ema)}); };
       /* v838: sombras com relevo — entram com folga (menos de 20 ms durante 25 s); se passar de 24 ms na experiência, ou de 26 ms durante 10 s depois, saem e não voltam nesta viagem */
       const sR = RLF() && Q2.sr && shOK(), tira = () => { Q2.sr = false; Q2.srNo = 1; Q2.srT = Q2.srH = 0; srG(0); log("vista 3D: sombras com relevo não aguentam", {ms:Math.round(ema)}); };
       if(sR && Q2.srT && t - Q2.srT > 4000){ if(ema > 24) tira(); else if(t - Q2.srT > 25000){ Q2.srT = 0; srG(1); log("vista 3D: sombras com relevo ficam", {ms:Math.round(ema)}); } }
       else if(sR && !Q2.srT && ema > 26){ if(!Q2.srH) Q2.srH = t; else if(t - Q2.srH > 10000) tira(); } else Q2.srH = 0;
-      if(Q2.srT){} else if(Q2.subiu && t - Q2.subiu > 4000){ if(ema > 24){ Q2.teto = Q2.res; Q2.subiu = 0; if(i > 0) muda(ST[i - 1], "vista 3D: resolução volta a baixar"); } else if(t - Q2.subiu > 25000) Q2.subiu = 0; }
+      if(Q2.srT){} else if(Q2.subiu && t - Q2.subiu > 4000){ if(ema > (window.__T3 ? 28 : 24)){ Q2.teto = Q2.res; Q2.tetoT = t; Q2.subiu = 0; if(i > 0) muda(ST[i - 1], "vista 3D: resolução volta a baixar"); } else if(t - Q2.subiu > 25000) Q2.subiu = 0; }
+      else if(!Q2.subiu && ema < 23 && i >= 0 && i < ST.length - 1 && ST[i + 1] < (Q2.teto || 9)){ if(!Q2.upR) Q2.upR = t; else if(t - Q2.upR > 7000){ Q2.upR = 0; Q2.subiu = t; muda(ST[i + 1], "vista 3D: resolução sobe"); } }   /* v855: a resolução é a primeira coisa a voltar, ao fim de 7 s com folga (antes ficava a 70 % a viagem toda) */
       else if(!Q2.subiu && ema < 20){ if(!Q2.upT) Q2.upT = t; else if(t - Q2.upT > 25000){ if(!Q2.parked){ Q2.parked = true; propKey = ""; Q2.upT = 0; } else if(RLF() && !Q2.sr && !Q2.srNo && shOK()){ Q2.sr = true; Q2.srT = t; Q2.upT = 0; log("vista 3D: sombras com relevo ligadas", {ms:Math.round(ema)}); } else if(i >= 0 && i < ST.length - 1 && ST[i + 1] < (Q2.teto || 9)){ Q2.subiu = t; muda(ST[i + 1], "vista 3D: resolução sobe"); } } }
-      else if(ema >= 20) Q2.upT = 0; }
+      else if(ema >= 20) Q2.upT = 0; if(ema >= 23) Q2.upR = 0; }
    /* v832: o relevo é escolha tua — só sai no fim, se continuar mesmo lento */
-    if(t - lastLog > (BL.first ? 60000 : 25000) && BL.q > 60 && !window.__fsdPhoto){ BL.first = 1; lastLog = t; if(!frame.gpu){ try{ frame.gpu = String(window.__carTier().gpu || "?").slice(0, 90); }catch(e){ frame.gpu = "?"; } } const cv = map.getCanvas(); if(ready) aaMede(Math.round(BL.s / BL.q)); log("vista 3D: fluidez", {ms:Math.round(BL.s / BL.q), arestas:AA, resolucao:Q2.res, relevoTexturas:!NMoff, js_ms:+(BL.js / Math.max(1, BL.jn)).toFixed(1), mover_ms:+((BL.mv || 0) / BL.q).toFixed(1), imagens:BL.q, tela:cv.width + "x" + cv.height, sombras:RLF() ? Q2.sr : Q2.shadows, placa:frame.gpu, marcadores:marks.size, pior_ms:Math.round(BL.max), bloqueios:BL.n, relevo:RLF(), mosaicos:RLF() ? BL.mt || 0 : 0, vista:cfg.fsdView | 0, filas:(window.__TR && window.__TR.jams || []).length, motor:"maplibre"}); BL.mv = BL.mt = BL.max = BL.n = BL.q = BL.s = BL.js = BL.jn = 0; }
+    if(t - lastLog > (BL.first ? 60000 : 25000) && BL.q > 60 && !window.__fsdPhoto){ BL.first = 1; lastLog = t; if(!frame.gpu){ try{ frame.gpu = String(window.__carTier().gpu || "?").slice(0, 90); }catch(e){ frame.gpu = "?"; } } const cv = map.getCanvas(); if(ready) aaMede(Math.round(ema)); log("vista 3D: fluidez", {ms:Math.round(BL.s / BL.q), arestas:AA, resolucao:Q2.res, relevoTexturas:!NMoff, js_ms:+(BL.js / Math.max(1, BL.jn)).toFixed(1), mover_ms:+((BL.mv || 0) / BL.q).toFixed(1), imagens:BL.q, tela:cv.width + "x" + cv.height, sombras:RLF() ? Q2.sr : Q2.shadows, placa:frame.gpu, marcadores:marks.size, pior_ms:Math.round(BL.max), bloqueios:BL.n, relevo:RLF(), mosaicos:RLF() ? BL.mt || 0 : 0, vista:cfg.fsdView | 0, filas:(window.__TR && window.__TR.jams || []).length, motor:"maplibre"}); BL.mv = BL.mt = BL.max = BL.n = BL.q = BL.s = BL.js = BL.jn = 0; }
     const H = document.body.classList.contains("nvFull") ? box.clientHeight : box.clientHeight - 66;
     if(Math.abs(el.clientHeight - H) > 2){ el.style.height = H + "px"; map.resize(); }
     if(t - (frame.tu || 0) > 300){ frame.tu = t; try{ tunVe(); }catch(e){} }
