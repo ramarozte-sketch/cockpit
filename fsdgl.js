@@ -51,7 +51,12 @@
   /* v844: com o sol baixo (nascer e pôr do sol) o céu aquece */
   const ouro = th => { try{ return th === "night" || !/clear|part/.test(wxKind()) ? 0 : Math.round(Math.max(0, Math.min(1, (13 - SUN.alt) / 11)) * 8) / 8; }catch(e){ return 0; } };
   const skyFor = th => { let S = (SKY[th] || SKY.day)[wxKind()] || SKY.day.clear; const o = ouro(th); if(o) S = [mixH(S[0], "#5b7fb4", o * .8), mixH(S[1], "#ffc48f", o * .85), mixH(S[2], "#f0c8a2", o * .8), S[3]]; return {"sky-color":S[0], "horizon-color":S[1], "fog-color":S[2], "fog-ground-blend":S[3], "horizon-fog-blend":.6, "sky-horizon-blend":.65, "atmosphere-blend":0}; };
-  const styleFor = th => ({
+  /* v859: estilo simples — cores lisas, ruas claras e largas, edifícios baixos e discretos, percurso violeta */
+  const SIMP = {bg:["#e8edf2", "#1a2230"], land:["#e3e8ee", "#1c2533"], green:["#c3e6b8", "#1e3a2c"], water:["#9fd4f6", "#16405f"], road:["#ffffff", "#4a586f"], kerb:["#bccadb", "#2b3648"], walk:["#d8e0e9", "#2a3445"], dash:["#cbd5e2", "#66748c"], bld:["#d9dfe8", "#2c384a"], roof:["#e9edf3", "#34425a"], rota:["#5a55f2", "#7c78ff"]};
+  const simp = (st, th) => { const c = k => SIMP[k][th === "night" ? 1 : 0], M = {bg:"bg", landuse:"land", green:"green", park:"green", lugrass:"green", jardG:"land", jardP:"land", water:"water", walk:"walk", islG:"green", swk:"walk", swkK:"kerb", kerb:"kerb", roadB:"road", road:"road", roadW:"road", rotA:"road", rotE:"dash", rotL:"dash", center:"dash", centerFast:"dash", edgeL:"dash", yieldL:"dash", lanes:"dash", islK:"kerb", bld:"bld", bldT:"bld", roof:"roof"};
+    st.layers.forEach(L => { const p = L.paint, t = L.type; if(/^route/.test(L.id)){ const q = p["line-color"]; p["line-color"] = q.slice(0, -1).concat([c("rota")]); if(L.id === "route") p["line-width"] = W(3); return; } const k = M[L.id]; if(!k) return; delete p[t + "-pattern"]; p[t + "-color"] = c(k); if(/^bld|^roof/.test(L.id)){ const h = ["*", .55, BH]; p["fill-extrusion-height"] = L.id === "roof" ? ["+", h, .3] : h; if(L.id === "roof") p["fill-extrusion-base"] = ["-", h, .02]; } }); return st; };
+  const styleFor = th => cfg.fsdSimples ? simp(style0(th), th) : style0(th);
+  const style0 = th => ({
     version:8, name:"cockpit-fsd",
     sources:{
       omt:{type:"vector", url:"https://tiles.openfreemap.org/planet"},
@@ -428,6 +433,9 @@
   const setTheme = () => { const n = themeName(); if(n === th || !ready) return; th = n;
     try{ const s = styleFor(th); s.layers.forEach(L => { Object.entries(L.paint || {}).forEach(([k, v]) => { if(/color/.test(k)) map.setPaintProperty(L.id, k, v); }); });
       map.setSky(s.sky); map.setLight(s.light); putImgs(th, 1); wetOn = null; ASP.img = null; carKey = ""; propKey = ""; }catch(e){} skyFx.key = ""; };
+  window.__fsdSimples = () => { document.body.classList.toggle("fsdSimp", !!cfg.fsdSimples); if(!ready) return; const v = cfg.fsdSimples; cfg.fsdSimples = !v; const A = styleFor(th).layers; cfg.fsdSimples = v; const B = styleFor(th).layers;
+    B.forEach((L, i) => { const a = A[i].paint || {}, b = L.paint || {}; new Set([...Object.keys(a), ...Object.keys(b)]).forEach(k => { if(JSON.stringify(a[k]) !== JSON.stringify(b[k])) try{ map.setPaintProperty(L.id, k, b[k]); }catch(e){ log("vista 3D: estilo", {camada:L.id, k, e:String(e).slice(0, 60)}); } }); }); propKey = ""; frame.k = ""; bZoff = 0; ["bld", "bldT", "roof"].forEach(l => { try{ map.setLayoutProperty(l, "visibility", "visible"); }catch(e){} }); log("vista 3D: estilo simples", {ligado:!!v}); };
+  document.body.classList.toggle("fsdSimp", !!cfg.fsdSimples);
   /* tempo: de 15 em 15 min, ou quando o carro anda mais de 15 km */
   const wxPoll = async () => { if(WX.busy || !carLL) return; const far = WX.lat == null || Math.hypot((carLL.lat - WX.lat) * 111, (carLL.lng - WX.lon) * 87) > 15; if(!far && Date.now() - WX.t < 15 * 60000) return;
     WX.busy = true; try{ const r = await fetch("https://api.open-meteo.com/v1/forecast?latitude=" + carLL.lat.toFixed(3) + "&longitude=" + carLL.lng.toFixed(3) + "&current=weather_code,cloud_cover&timezone=auto");
@@ -929,7 +937,7 @@
         if(dentro(cx, cy)) return; for(let i = 0; i < m; i++) if(dentro(R[i][0] + (cx - R[i][0]) * .15, R[i][1] + (cy - R[i][1]) * .15)) return;
         const id = f.id == null ? Math.abs(Math.round(cx * 1e6) * 31 + Math.round(cy * 1e6)) : f.id * 10 + pi, a = M.get(id); if(a && a.pts.length >= R.length) return; const h = +(f.properties || {}).render_height || 0; M.set(id, {pts:R.map(p => [p[1], p[0]]), id, lv:h > 7.5 ? Math.round(h / 3.1) : 0, kind:"yes", roof:"", col:"", rcol:""}); }); }
     M.forEach(v => O.push(v)); return O; };
-  const buildHouses = async (D0, G, near, night, tok, livre) => { const c0 = {lat:carLL.lat, lng:carLL.lng}, extra = doMapa(D0, c0), D = extra.length ? Object.assign({}, D0, {bld:(D0.bld || []).concat(extra)}) : D0; H3.extra = extra.length; H3.anc = null; try{ await FA.corre(D.bld || [], c0); }catch(e){ log("vista 3D: telhados pela fotografia falharam", {e:String(e).slice(0, 90)}); } if(tok !== props.tok) return 0; const HS = G.userData.hs = []; H3.th = th; H3.ids = new Set(); H3.polys = []; const bG = bGridOf(D), CS = bG.CS;
+  const buildHouses = async (D0, G, near, night, tok, livre) => { if(cfg.fsdSimples){ H3.polys = []; H3.ids = new Set(); H3.grid = new Map(); H3.cgrid = null; H3.rz = 0; H3.n = 0; H3.v = (H3.v || 0) + 1; setGx("jardG", []); setGx("jardP", []); return 0; } const c0 = {lat:carLL.lat, lng:carLL.lng}, extra = doMapa(D0, c0), D = extra.length ? Object.assign({}, D0, {bld:(D0.bld || []).concat(extra)}) : D0; H3.extra = extra.length; H3.anc = null; try{ await FA.corre(D.bld || [], c0); }catch(e){ log("vista 3D: telhados pela fotografia falharam", {e:String(e).slice(0, 90)}); } if(tok !== props.tok) return 0; const HS = G.userData.hs = []; H3.th = th; H3.ids = new Set(); H3.polys = []; const bG = bGridOf(D), CS = bG.CS;
     const onRoad = R => { let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9; R.forEach(p => { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]); }); let nin = 0;
       for(let a = Math.floor(y0 / CS); a <= Math.floor(y1 / CS); a++) for(let b = Math.floor(x0 / CS); b <= Math.floor(x1 / CS); b++){ const L = bG.get(a + "," + b); if(L) for(const q of L) if(q[0] > x0 && q[0] < x1 && q[1] > y0 && q[1] < y1 && inRing(q[0], q[1], R) && ++nin >= 3) return true; } return false; };
     const BKT = {}, bk = k => BKT[k] || (BKT[k] = Bk()); let n = 0;
@@ -1187,7 +1195,7 @@
       m.count = k; m.visible = k > 0; if(U.h !== h || U.k !== k){ U.h = h; U.k = k; m.instanceMatrix.needsUpdate = true; if(C) m.instanceColor.needsUpdate = true; } }); };
   /* v838: sombras também com relevo. O chão que as recebe é uma malha com os mesmos pontos das alturas do terreno (um a cada ~7 m), refeita quando o
      mapa de sombras é refeito (de 25 em 25 m). Com relevo só entram quando há folga e saem sozinhas se pesarem (ver frame) */
-  const shOK = () => th !== "night" && SUN.alt > 3 && cfg.fsdShadows !== false;
+  const shOK = () => !cfg.fsdSimples && th !== "night" && SUN.alt > 3 && cfg.fsdShadows !== false;
   const GRN = 44; const chaoSombra = () => { if(!props.gndR){ const g = new T.PlaneGeometry(1, 1, GRN, GRN); g.deleteAttribute("uv"); const N = g.attributes.normal; for(let i = 0; i < N.count; i++) N.setXYZ(i, 0, 1, 0);
         props.gndR = new T.Mesh(g, new T.ShadowMaterial({opacity:.3, depthWrite:false, side:T.DoubleSide, polygonOffset:true, polygonOffsetFactor:-4, polygonOffsetUnits:-4})); props.gndR.material.onBeforeCompile = sh => { sh.vertexShader = sh.vertexShader.replace(/}\s*$/, "  gl_Position.z = gl_Position.w + (gl_Position.z - gl_Position.w) * gl_Position.w / max(1.0, gl_Position.w - 1.0);\n}"); };   /* v841: 1 m mais perto da câmara só para a profundidade: o terreno e esta malha não têm os mesmos triângulos e a sombra aparecia cortada */ props.gndR.receiveShadow = true; props.gndR.renderOrder = -1; props.gndR.frustumCulled = false; props.root.add(props.gndR); }
     const [fx, fy] = tXY(carLL.lat, carLL.lng), n = 2 ** DZ * 256, x0 = Math.round(fx * 256) - GRN / 2, y0 = Math.round(fy * 256) - GRN / 2, P = props.gndR.geometry.attributes.position; let k = 0;
@@ -1411,7 +1419,7 @@
   const refaz = m => { props.adia = Math.max(performance.now(), (props.fimB || 0) + 15000); props.mot = (props.mot ? props.mot + ", " : "") + m; };
   const buildProps = async () => { const D = window.__fsdData; if(!props.scene || !D || !carLL || D.hold > Date.now()) return; if(props.adia && performance.now() >= props.adia && !aMontar()){ props.adia = 0; propKey = ""; }   /* v830: espera pela junção das ruas da frente, para não construir duas vezes */
     const PO0 = PO; if(!PO || Math.hypot((carLL.lng - PO.lon) * 87000, (carLL.lat - PO.lat) * 110540) > 1500) PO = {lat:carLL.lat, lon:carLL.lng};
-    tunMarca(D); const key = D.t + ":" + PO.lat + th; if(key === propKey) return; if(window.__fsdPhoto) return;   /* v851: por baixo da vista foto-realista não se constrói nada; faz-se ao voltar */ propKey = key; arrKey = ""; props.adia = 0; if(props.mot){ log("vista 3D: bairro refeito", {porque:props.mot}); props.mot = ""; }
+    tunMarca(D); const key = D.t + ":" + PO.lat + th + (cfg.fsdSimples ? "s" : ""); if(key === propKey) return; if(window.__fsdPhoto) return;   /* v851: por baixo da vista foto-realista não se constrói nada; faz-se ao voltar */ propKey = key; arrKey = ""; props.adia = 0; if(props.mot){ log("vista 3D: bairro refeito", {porque:props.mot}); props.mot = ""; }
     const tok = props.tok = (props.tok || 0) + 1; pT = props.busy = performance.now();
     const tira = () => { if(!props.g) return; props.root.remove(props.g); props.g.traverse(o => { if(o.geometry) o.geometry.dispose(); if(o.isInstancedMesh && o.dispose) o.dispose(); }); props.g = null; };
     if(PO0 && PO0 !== PO && TUN.g){ const d = mx(PO0.lat, PO0.lon); TUN.seg.forEach(g => { g.ax += d.x; g.az += d.z; }); TUN.g.position.x += d.x; TUN.g.position.z += d.z; if(TUN.in) setRoute(true); }   /* v839: num túnel comprido o interior acompanha a mudança de origem */
@@ -1522,7 +1530,7 @@
     /* v780: telhados de telha (de quatro águas) nas moradias até 2 pisos — o mapa vetorial só faz coberturas planas */
     let nRoof = 0; try{ nRoof = await buildHouses(D, G, near, night, tok, (x, z, m) => { const o = brg(unmx(x, z)); return m == null ? o.d : o.d > o.w * RK / 2 + m; }); if(tok !== props.tok) return; checkSoon(); }catch(e){ H3.rz = 0; H3.v = (H3.v || 0) + 1; log("vista 3D: edifícios 3D falharam", {e:String(e).slice(0, 90)}); }
     if(await pausa(tok)) return;
-    let RX = {}; try{ RX = buildReal(D, G, roadsG, near, brg, night, inst, M4, Q, V, S, TR); }catch(e){ H3.rz = 0; H3.v = (H3.v || 0) + 1; log("vista 3D: edifícios 3D falharam", {e:String(e).slice(0, 90)}); }
+    let RX = {}; try{ RX = buildReal(D, G, roadsG, near, brg, night, inst, M4, Q, V, S, cfg.fsdSimples ? [] : TR); }catch(e){ H3.rz = 0; H3.v = (H3.v || 0) + 1; log("vista 3D: edifícios 3D falharam", {e:String(e).slice(0, 90)}); }
     try{ if(!cfg.fsdOldRoofs) throw 0; const bGrid0 = bGridOf(D), pos = [];
       /* v783: o telhado só vai para cima de um edifício que o mapa vetorial desenha, e à altura das paredes dele (nem a flutuar nem enterrado) */
       const TB = new Map(), TC = .0003; let nTB = 0;
@@ -1677,7 +1685,7 @@
   const bVis = new Map(); let bT = {n:0, t:0, la:0, lo:0};
   const semNum = f => { const g = f.geometry; (g.type === "Polygon" ? [g.coordinates] : g.type === "MultiPolygon" ? g.coordinates : []).forEach(P => { const R = P[0]; if(!R || R.length < 4) return; const k = "s" + R[0][0].toFixed(5) + R[0][1].toFixed(5) + R.length; if(bDone.has(k)) return; bDone.add(k); let cx = 0, cy = 0; const m = R.length - 1; for(let i = 0; i < m; i++){ cx += R[i][0]; cy += R[i][1]; } cx /= m; cy /= m;
     if(inH3(cx, cy)) return; for(let i = 0; i < m; i++) if(inH3(R[i][0] + (cx - R[i][0]) * .15, R[i][1] + (cy - R[i][1]) * .15)) return; const kx = KX(R[0][1]); let A = 0; for(let i = 0; i < m; i++) A += (R[i][0] - cx) * kx * (R[i + 1][1] - cy) * KY - (R[i + 1][0] - cx) * kx * (R[i][1] - cy) * KY; if(Math.abs(A / 2) > 30) bVis.set(k, {id:0, p:R[0], n:m}); }); };
-  const faltam = () => { if(!carLL || !H3.v || !bVis.size) return; const kx = KX(carLL.lat), dm = p => Math.hypot((p[1] - carLL.lat) * KY, (p[0] - carLL.lng) * kx), now = Date.now(); if(Math.hypot((bT.la - carLL.lat) * KY, (bT.lo - carLL.lng) * kx) > 120) bT = {n:0, t:0, la:carLL.lat, lo:carLL.lng};
+  const faltam = () => { if(cfg.fsdSimples || !carLL || !H3.v || !bVis.size) return; const kx = KX(carLL.lat), dm = p => Math.hypot((p[1] - carLL.lat) * KY, (p[0] - carLL.lng) * kx), now = Date.now(); if(Math.hypot((bT.la - carLL.lat) * KY, (bT.lo - carLL.lng) * kx) > 120) bT = {n:0, t:0, la:carLL.lat, lo:carLL.lng};
     const L = [...bVis.values()].map(v => ({...v, d:Math.round(dm(v.p))})).filter(v => v.d < 220).sort((a, b) => a.d - b.d); if(!L.length || now - bT.t < 3000) return; if(bT.n >= 3){ if(bT.n === 3){ bT.n = 4; log("vista 3D: prédios simples ao pé do carro", {n:L.length, perto_m:L[0].d, exemplo:L[0].id, cantos:L[0].n, casas3d:H3.n}); } return; } bT.n++; bT.t = now; propKey = ""; };
   /* v847: o corte por zona aplica-se logo que as casas trocam, sem esperar por mais nada (antes dependia dos dados das ruas); depois a própria app confirma no ecrã se ainda há edifícios simples dentro da zona e, se houver, desliga essa camada */
   const aplicaB = () => { const ID = ["to-number", ["id"], 0], hid = ["literal", [...bIds, -1]], tl = ["literal", [...tIds, -1]], flt = H3.rz ? ["all", ["!", ["in", ID, hid]], [">", ["distance", {type:"Point", coordinates:H3.rc}], H3.rz]] : ["!", ["in", ID, hid]];
@@ -1687,7 +1695,7 @@
     if(!n) return; if(k){ confere(k - 1); return; } bZoff = 1; ["bld", "bldT", "roof"].forEach(l => { try{ map.setLayoutProperty(l, "visibility", "none"); }catch(e){} }); log("vista 3D: edifícios simples por cima das casas — camada desligada", {n, casas3d:H3.n, raio:Math.round(H3.rz)}); }catch(e){} }, 2500); };
   const checkBld = () => { if(ready && bZ !== H3.v && H3.v){ bZ = H3.v; aplicaB(); confere(2); } const D = window.__fsdData; if(!ready || !D || !D.roads || !D.roads.length) return;
     if(bKey !== D.t){ bKey = D.t; bGrid = bGridOf(D); bDone = new Set(); bVis.clear(); }
-    let ch = 0; if(bH3v !== H3.v){ bH3v = H3.v; bDone = new Set(); bVis.clear(); const an = [...bCov]; bIds.clear(); bCov.clear(); an.forEach(i => bIds.add(i)); bRo.forEach(i => bIds.add(i)); ch = 1; }   /* v841: os que as casas ainda à vista tapam continuam escondidos até à troca seguinte — destapá-los antes punha dois edifícios no mesmo sítio, a piscar */   /* v801: novos edifícios 3D — volta a ver quais esconder */
+    let ch = 0; if(bH3v !== H3.v){ bH3v = H3.v; bDone = new Set(); bVis.clear(); const an = cfg.fsdSimples ? [] : [...bCov]; bIds.clear(); bCov.clear(); an.forEach(i => bIds.add(i)); bRo.forEach(i => bIds.add(i)); ch = 1; }   /* v841: os que as casas ainda à vista tapam continuam escondidos até à troca seguinte — destapá-los antes punha dois edifícios no mesmo sítio, a piscar */   /* v801: novos edifícios 3D — volta a ver quais esconder */
     let F = []; try{ F = map.querySourceFeatures("omt", {sourceLayer:"building"}); }catch(e){ return; }
     const CS = bGrid.CS;
     for(const f of F){ if(f.id == null){ if(!bSemId) ch = 1; if(!bSemId++) log("vista 3D: edifícios do mapa sem número", {}); try{ semNum(f); }catch(e){} continue; } const g = f.geometry; const polys = g.type === "Polygon" ? [g.coordinates] : g.type === "MultiPolygon" ? g.coordinates : []; const q0 = polys[0] && polys[0][0] && polys[0][0][0], kD = f.id + (q0 ? ":" + q0[0].toFixed(5) + q0[1].toFixed(5) + polys[0][0].length : ""); if(bDone.has(kD)) continue; bDone.add(kD);   /* v846: um edifício na junta de dois mosaicos vem em dois bocados — vê os dois */
@@ -1753,9 +1761,10 @@
   const VIEWS = [{n:"atrás do carro", p:0, z:0, top:.42}, {n:"perto", p:9, z:.7, top:.5}, {n:"alto", p:-20, z:-1, top:.34}, {n:"por cima", p:-50, z:-1.5, top:.1}];
   const ui = document.createElement("div"); ui.id = "fsdZoomUi";
   { const ic = k => window.__ico ? window.__ico(k) : "";
-    ui.innerHTML = [['data-rl="1"', "Relevo do terreno", "relevo"], ['data-ph="1"', "Vista foto-realista (Cesium ion)", "globo"], ['data-z="1"', "Aproximar", "mais"], ['data-z="-1"', "Afastar", "menos"], ['data-z="0"', "Distância normal", "repor"], ['data-th="1"', "Dia ou noite", "dianoite"], ['data-v="1"', "Ângulo da câmara", "camara"]].map(([d, t, k]) => `<button type="button" ${d} aria-label="${t}" title="${t}">${ic(k)}</button>`).join(""); }
+    ui.innerHTML = [['data-pi="1"', "Ver o percurso inteiro", "percurso"], ['data-rl="1"', "Relevo do terreno", "relevo"], ['data-ph="1"', "Vista foto-realista (Cesium ion)", "globo"], ['data-z="1"', "Aproximar", "mais"], ['data-z="-1"', "Afastar", "menos"], ['data-z="0"', "Distância normal", "repor"], ['data-th="1"', "Dia ou noite", "dianoite"], ['data-v="1"', "Ângulo da câmara", "camara"]].map(([d, t, k]) => `<button type="button" ${d} aria-label="${t}" title="${t}">${ic(k)}</button>`).join(""); }
   box.appendChild(ui); reliefBt();
   ui.addEventListener("click", e => { const b = e.target.closest("button"); if(!b || !map) return;
+    if(b.dataset.pi){ try{ window.__ckInteiro && window.__ckInteiro(); }catch(x){} return; }
     if(b.dataset.rl){ cfg.fsdRelief = !RLF(); saveCfg(); reliefApply(); log("vista 3D: relevo", {ligado:RLF(), por:"botão"}); try{ toast("Vista 3D: relevo " + (RLF() ? "ligado" : "desligado")); }catch(x){} return; }
     if(b.dataset.ph){ try{ window.__photo3d && window.__photo3d.toggle(); }catch(x){} return; }
     if(b.dataset.v){ cfg.fsdView = ((cfg.fsdView | 0) + 1) % VIEWS.length; saveCfg(); orb.yaw = 0; orb.pitch = 0; frame.k = ""; try{ toast("Vista 3D: " + VIEWS[cfg.fsdView].n); }catch(x){} return; }
@@ -1777,7 +1786,7 @@
   document.addEventListener("visibilitychange", () => { last = 0; });   /* v853: o tempo com a página escondida não é lentidão */
   const frame = t => { if(window.__fsdGLFail){ try{ map && map.remove(); }catch(e){} map = null; return; } requestAnimationFrame(frame);
     /* v845: antes de iniciar a navegação vê-se o percurso todo no mapa normal; a vista 3D fica preparada por trás e aparece ao iniciar */
-    const on = active(), pre = on && !nv.active; if(pre !== frame.pre){ frame.pre = pre; el.style.visibility = pre ? "hidden" : ""; if(!pre && on){ last = 0; frame.k = ""; ligT = Math.max(ligT, t); } }
+    const on = active(), pre = on && (!nv.active || !!window.__ckPerc); if(pre !== frame.pre){ frame.pre = pre; el.style.visibility = pre ? "hidden" : ""; if(!pre && on){ last = 0; frame.k = ""; ligT = Math.max(ligT, t); } }
     if(on !== wasOn){ wasOn = on; el.style.display = on ? "block" : "none"; if(on && map) map.resize(); if(!on) setTimeout(() => { try{ if(nvMap && nv.follow && nv.pos) nvMap.setView([nv.pos.lat, nv.pos.lon], nvMap.getZoom(), {animate:false}); }catch(e){} }, 60); }
     document.body.classList.toggle("fsd3d", on && !pre); window.__fsd3dOK = on; window.__fsd3dPre = pre; if(!on || !map || pre) return;
     /* v840: com o mapa fora do ecrã (velocímetros, música, definições…) não se desenha nada. Antes continuava a trabalhar às escondidas, num quadro de 400×300 */
@@ -1827,7 +1836,10 @@
     if(window.__fsdPhoto){ frame.mv = 0; return; }   /* v823: com a vista foto-realista por cima, o MapLibre fica parado (não gasta processador) */   /* v793: o rumo vem da própria estrada à frente; viragens grandes rodam depressa mas sem salto */   /* v785: viragens grandes vão direto (a câmara não varre por dentro dos prédios) */
     /* v789: visão 360° — o deslize com um dedo roda a câmara à volta do carro (e para cima/baixo); volta sozinha 6 s depois */
     if(!orb.down && performance.now() - orb.t > 6000 && (Math.abs(orb.yaw) > .3 || Math.abs(orb.pitch) > .3)){ orb.yaw *= .9; orb.pitch *= .9; if(Math.abs(orb.yaw) < .3) orb.yaw = 0; if(Math.abs(orb.pitch) < .3) orb.pitch = 0; }
-    const VW = VIEWS[cfg.fsdView | 0] || VIEWS[0], z = (cfg.fsdGlZoom || 20.7) + VW.z, key = ll.lat.toFixed(7) + ll.lng.toFixed(7) + carHd.toFixed(1) + z + H + orb.yaw.toFixed(1) + orb.pitch.toFixed(1) + (cfg.fsdView | 0);
+    /* v859: zoom automático — afasta até um nível a 110 km/h e volta a aproximar antes da manobra */
+    if(t - (frame.azT || 0) > 400){ frame.azT = t; let a = 0; try{ const G = RD.gps, v = G && Date.now() - (G.t || 0) < 5000 ? +G.kmh || 0 : 0; if(cfg.fsdAutoZoom !== false && nv.active){ a = -Math.max(0, Math.min(1, (v - 45) / 65)); if(a){ const st = nv.r.steps.find(q => q.at > (nv.s || 0) + 8), d = st ? st.at - (nv.s || 0) : 1e9, p = Math.max(200, v * 3.2); if(d < p) a *= .35; } } }catch(e){} frame.azA = a; }
+    if(Math.abs((frame.azA || 0) - (frame.az || 0)) > .004) frame.az = (frame.az || 0) + (frame.azA - (frame.az || 0)) * Math.min(1, dt / 2600);
+    const VW = VIEWS[cfg.fsdView | 0] || VIEWS[0], z = (cfg.fsdGlZoom || 20.7) + VW.z + Math.round((frame.az || 0) * 200) / 200, key = ll.lat.toFixed(7) + ll.lng.toFixed(7) + carHd.toFixed(1) + z + H + orb.yaw.toFixed(1) + orb.pitch.toFixed(1) + (cfg.fsdView | 0);
     if(key === frame.k){ frame.mv = 0; return; } frame.k = key; frame.mv = 1;
     const jA = performance.now(); map.jumpTo({center:[ll.lng, ll.lat], bearing:(carHd + orb.yaw + 360) % 360, zoom:z, pitch:Math.max(0, Math.min(72, 55 + VW.p + orb.pitch)), padding:{top:Math.round(H * VW.top), bottom:0, left:0, right:0}}); if(t - (frame.sk || 0) > 250){ frame.sk = t; skyTick(); } try{ mkTick(); }catch(e){} BL.mv = (BL.mv || 0) + Math.min(500, performance.now() - jA);
   };

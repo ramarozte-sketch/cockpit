@@ -3699,7 +3699,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v858";
+const APP_VERSION = "v859";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -26867,6 +26867,7 @@ body.layout-tesla .rail .nav[aria-current="page"] svg{color:var(--accent)}
       }).filter(r => r.pts.length > 1);
     }
     /* o Cockpit passa a usar o TomTom para calcular (o resto da navegação fica igual) */
+    TT.pick = i => pick(i);
     const _nr = nvRoute;
     nvRoute = async function(from, to){
       if(!key() || (window.__WZ && window.__WZ.via)) return _nr.apply(this, arguments);
@@ -27375,6 +27376,7 @@ body.nvFull .nvmapbtns{z-index:1000}
     somoff:'<path d="M4 9.500v5h3.500L12 18.500v-13L7.500 9.500z" fill="currentColor"/><path d="M16 9.500l5 5M21 9.500l-5 5"/>',
     volume:'<path d="M5 4v7M5 15v5M12 4v3M12 11v9M19 4v9M19 17v3"/><circle cx="5" cy="13" r="2"/><circle cx="12" cy="9" r="2"/><circle cx="19" cy="15" r="2"/>',
     transito:'<rect x="7.500" y="2.500" width="9" height="19" rx="4"/><circle cx="12" cy="7" r="1.500" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.500" fill="currentColor" stroke="none"/><circle cx="12" cy="17" r="1.500" fill="currentColor" stroke="none"/>',
+    percurso:'<circle cx="5.500" cy="18.500" r="2.500"/><circle cx="18.500" cy="5.500" r="2.500"/><path d="M8 18.500h7a3.500 3.500 0 0 0 0-7H9a3.500 3.500 0 0 1 0-6h7"/>',
     mapa:'<path d="M3 6.500l6-2.500 6 2.500 6-2.500v13.500l-6 2.500-6-2.500-6 2.500zM9 4v13.500M15 6.500V20"/>',
     perigo:'<path d="M12 4L2.800 19.500h18.400z"/><path d="M12 10v4.500M12 17v.1"/>',
     bussola:'<circle cx="12" cy="12" r="9"/><path d="M15.800 8.200l-2.300 5.300-5.300 2.300 2.300-5.300z" fill="currentColor"/>',
@@ -27494,6 +27496,7 @@ body.nvFull .nvmapbtns{z-index:1000}
       try{ nvMap && nvMap.invalidateSize({pan:false}); if(nvMap && nv.pos && (rotOn || nv.follow)) nvMap.setView([nv.pos.lat, nv.pos.lon], nvMap.getZoom(), {animate:false}); }catch(e){} };
     const setRot = on => { if(on === rotOn) return; rotOn = on; box.classList.toggle("nvRot", on); layout();
       try{ if(nv.pos && nvMap) nvMap.setView([nv.pos.lat, nv.pos.lon], on ? 18 : nvMap.getZoom(), {animate:false}); }catch(e){} };
+    window.__nvNorte = () => { setRot(false); shownH = 0; mapEl.style.removeProperty("transform"); };
     const ic = () => { const el = document.getElementById("nvTeslaIc"); if(!el) setIcon(); return document.getElementById("nvTeslaIc"); };
     const apply = () => { /* ângulo contínuo (sem saltar de 359° para 0°) */
       let d = ((curH - shownH) % 360 + 540) % 360 - 180; shownH += d;
@@ -29431,5 +29434,130 @@ body.nvFull #npChega{bottom:62px}
 }
 @media (max-height:340px){ body.nvFull #fsdZoomUi button[data-ph]{display:none !important} }
 </style>
+<style>
+/* v859: funções ao estilo do Waze */
+#ckRua{display:none;position:absolute;left:48%;bottom:96px;z-index:900;max-width:calc(52% - 84px);padding:7px 16px;border-radius:999px;background:rgba(12,17,26,.88);border:1px solid #ffffff1c;color:#fff;font:600 15px/1.2 system-ui;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none}
+body.fsd3d #ckRua.on{display:block}body.nvFull #ckRua{left:50%;transform:translateX(-50%);max-width:46%;bottom:96px;font-size:17px}
+#ckFila,#ckCard{display:none;align-items:center;gap:12px;color:#fff;background:rgba(12,17,26,.95);border:1px solid #ffffff1f;border-radius:18px;box-shadow:0 10px 26px #0008}
+#ckFila{position:absolute;left:16px;bottom:172px;z-index:905;width:min(320px,64%);padding:10px 14px;flex-direction:column;align-items:stretch;gap:7px}#ckFila.on{display:flex}body.nvFull #ckFila{bottom:128px}body.ckPerc #ckFila,body.ckPerc #ckRua{display:none !important}#ckFila .l span{white-space:nowrap}
+#ckFila .l{display:flex;justify-content:space-between;gap:10px;font:600 15px/1.25 system-ui}#ckFila .b{height:8px;border-radius:4px;background:#ffffff26;overflow:hidden}#ckFila .b i{display:block;height:100%;border-radius:4px;background:var(--fc,#ff9a2e)}#ckFila small{color:#b9c5d6;font-size:13px}
+#ckCard{position:fixed;left:50%;transform:translateX(-50%);bottom:24px;z-index:3000;padding:16px;width:min(560px,92vw);flex-wrap:wrap}#ckCard.on{display:flex}#ckCard .t{flex:1 1 240px;min-width:0}#ckCard .t b{display:block;font:700 18px/1.3 system-ui}#ckCard .t span{font-size:15px;color:#c6d1e0}#ckCard .row{flex-wrap:nowrap;gap:8px}
+.ckBolha{background:none !important;border:0 !important}.ckBolha b{display:block;width:max-content;transform:translate(-50%,-130%);padding:6px 11px;border-radius:14px;background:#fff;color:#0c1320;font:700 15px/1.15 system-ui;box-shadow:0 4px 14px #0007;border:3px solid var(--bc,#9aa7bd)}.ckBolha b small{display:block;font-weight:600;font-size:12px;color:#4a586b}
+#ckVolta{display:none;position:absolute;left:50%;transform:translateX(-50%);bottom:84px;z-index:1200}body.ckPerc #ckVolta{display:block}body.nvFull #ckVolta{bottom:96px}
+.ckBars{display:flex;align-items:flex-end;gap:6px;height:112px}.ckBars button{flex:1;min-width:0;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:4px;height:100%;background:none;border:0;color:var(--fg);font:600 12px/1.1 system-ui;padding:0;cursor:pointer}.ckBars i{display:block;width:100%;border-radius:7px 7px 3px 3px;background:#5f7088}.ckBars .m i{background:#2fcf7f}.ckBars .s{color:var(--accent)}
+.ckQr{background:#fff;padding:12px;border-radius:14px;width:max-content;margin:4px auto}
+/* estilo simples: alertas em balões grandes, de cor lisa */
+body.fsdSimp .fsdMk2 .card{background:var(--c);border:3px solid #fff;border-radius:20px;padding:3px 9px 3px 3px;box-shadow:0 5px 14px #0005}body.fsdSimp .fsdMk2 .ic{background:none;box-shadow:none;width:42px;height:42px}body.fsdSimp .fsdMk2 .ic svg{width:29px;height:29px}body.fsdSimp .fsdMk2 .dst{color:#fff;font-size:14px;text-shadow:0 1px 2px #0006}body.fsdSimp .fsdMk2 .stem{width:0;height:0;border:8px solid transparent;border-top:10px solid #fff;border-bottom:0;background:none}
+</style>
+<script>/* v859: ao estilo do Waze — nome da rua por baixo do carro, tempo que falta para sair da fila, percurso inteiro com os tempos dos outros caminhos,
+   melhor hora para sair, partilhar a chegada, aviso de cansaço e percursos guardados para usar sem internet */
+(function(){
+  try{
+    const mb = document.querySelector(".navmapbox"), R = $("nvRoute"); if(!mb || !R) return;
+    const log = (m, o) => { try{ LZ.log(m, o || {}); }catch(e){} }, mk = (t, id, h) => { const e = document.createElement(t); if(id) e.id = id; if(h != null) e.innerHTML = h; return e; };
+    const hm = t => new Date(t).toLocaleTimeString("pt-PT", {hour:"2-digit", minute:"2-digit"}), key = () => (cfg.ttKey || "").trim(), min = s => Math.max(1, Math.round(s / 60));
+    const LSj = (k, d) => { try{ return JSON.parse(localStorage.getItem(k)) || d; }catch(e){ return d; } }, LSs = (k, v) => { try{ localStorage.setItem(k, JSON.stringify(v)); }catch(e){} };
+    const vel = () => { try{ const g = RD.gps; if(g && Date.now() - g.t < 8000 && isFinite(g.kmh)) return +g.kmh; }catch(e){} return null; };
+
+    /* ---------- nome da rua ---------- */
+    const rua = mk("div", "ckRua"); mb.append(rua); let ruaT = "", ruaN = 0;
+    const naRua = () => { const D = window.__fsdData, c = window.__fsdCar; if(!D || !D.roads || !c) return ""; const kx = 111320 * Math.cos(c.lat * Math.PI / 180), rh = c.hdg * Math.PI / 180, ux = Math.sin(rh), uy = Math.cos(rh); let bd = 16, bn = "";
+      for(const r of D.roads){ if(!r.nm) continue; const P = r.pts; for(let i = 1; i < P.length; i++){ const ax = (P[i - 1][1] - c.lon) * kx, ay = (P[i - 1][0] - c.lat) * 110540; if(Math.abs(ax) > 400 || Math.abs(ay) > 400) continue; const dx = (P[i][1] - P[i - 1][1]) * kx, dy = (P[i][0] - P[i - 1][0]) * 110540, L = Math.hypot(dx, dy); if(!L || Math.abs(dx * ux + dy * uy) / L < .8) continue;
+          const t = Math.max(0, Math.min(1, -(ax * dx + ay * dy) / L / L)), d = Math.hypot(ax + dx * t, ay + dy * t); if(d < bd){ bd = d; bn = r.nm; } } } return bn; };
+    setInterval(() => { try{ if(!document.body.classList.contains("fsd3d") || !nv.active || window.__fsdPhoto){ rua.classList.remove("on"); return; } const n = naRua(); if(n) ruaN = 0; else if(++ruaN < 4) return; if(n !== ruaT){ ruaT = n; rua.textContent = n; } rua.classList.toggle("on", !!n); }catch(e){} }, 1500);
+
+    /* ---------- fila: quanto falta para sair ---------- */
+    const fila = mk("div", "ckFila", '<div class="l"><span></span><span></span></div><div class="b"><i></i></div><small></small>'); mb.append(fila);
+    const FL = {r:null, a:0, z:0, t0:0, v:0};
+    const troco = () => { const TR = window.__TR; if(!TR || !nv.r || !window.__ttCobre) return null; const s = nv.s || 0; if(FL.r !== nv.r || FL.j !== TR.jams){ FL.r = nv.r; FL.j = TR.jams; FL.L = TR.jams.filter(j => j.level >= 3 && j.level <= 4 && j.pts && j.pts.length > 1).map(j => { const k = window.__ttCobre(nv.r.pts, nv.r.cum, j.pts, 25); return k && k[1] - k[0] > 150 ? {a:k[0], z:k[1], d:j.delay || 0, p:j.level === 4} : null; }).filter(Boolean).sort((x, y) => x.a - y.a); }
+      const A = FL.L.find(x => s >= x.a - 20 && s < x.z - 30); if(!A) return null; let z = A.z, d = A.d, p = A.p, a = A.a; FL.L.forEach(x => { if(x !== A && x.a <= z + 200 && x.z > z){ d += x.d; z = x.z; p = p || x.p; } }); return {a, z, d, p}; };
+    setInterval(() => { try{ if(!nv.active || currentView !== "nav"){ fila.classList.remove("on"); return; } const F = troco(); if(!F){ fila.classList.remove("on"); FL.v = 0; return; } const v = vel(); if(v != null) FL.v = FL.v ? FL.v * .97 + v * .03 : v;
+        const falta = F.z - nv.s, livre = falta / 1000 / 45 * 3600, tt = livre + F.d * falta / (F.z - F.a || 1), meu = FL.v > 4 ? falta / 1000 / FL.v * 3600 : tt * 1.4, t = Math.max(20, (tt + Math.min(meu, tt * 3 + 120)) / 2);   /* metade do atraso que a TomTom diz, metade da velocidade a que vais */
+        fila.children[0].children[0].textContent = F.p ? "Trânsito parado" : "Trânsito lento"; fila.children[0].children[1].textContent = "≈ " + min(t) + " min"; fila.style.setProperty("--fc", F.p ? "#ff3347" : "#ff9a2e"); fila.children[1].firstChild.style.width = Math.max(3, Math.min(100, (nv.s - F.a) / (F.z - F.a) * 100)).toFixed(0) + "%"; fila.children[2].textContent = "Faltam " + fmtDist(falta) + " para sair da fila"; if(!fila.classList.contains("on")) log("navegação: na fila", {m:Math.round(falta), min:min(t)}); fila.classList.add("on"); }catch(e){} }, 2000);
+
+    /* ---------- percurso inteiro, com o tempo dos outros caminhos ---------- */
+    const volta = mk("button", "ckVolta", "Voltar à condução"); volta.type = "button"; volta.className = "btn primary"; mb.append(volta); let PB = null, pT = 0;
+    const inteiro = async on => { const L = window.L; if(on && (!nv.r || !L)) return; clearTimeout(pT); window.__ckPerc = on; document.body.classList.toggle("ckPerc", on); if(PB){ nvMap.removeLayer(PB); PB = null; }
+      if(!on){ nv.follow = true; try{ $("nvRecenter").onclick(); }catch(e){} return; }
+      nv.follow = false; window.__nvNorte && window.__nvNorte(); await new Promise(r => setTimeout(r, 120)); nvMap.invalidateSize(); PB = L.layerGroup().addTo(nvMap); const TT = window.__TT, RS = TT && TT.routes.length > 1 ? TT.routes : [], cur = RS[TT ? TT.sel : 0], pos = nv.pos || {lat:nv.r.pts[0][0], lon:nv.r.pts[0][1]}, B = L.latLngBounds([[pos.lat, pos.lon]]); nv.r.pts.forEach((p, i) => { if(nv.r.cum[i] >= (nv.s || 0)) B.extend(p); });
+      const bolha = (p, t, s, c, f) => { const m = L.marker(p, {icon:L.divIcon({className:"ckBolha", iconSize:[0, 0], html:`<b style="--bc:${c}">${t}<small>${s}</small></b>`}), zIndexOffset:900}).addTo(PB); if(f) m.on("click", f); };
+      const rem = nv.r.dur * Math.max(0, nv.r.total - nv.s) / (nv.r.total || 1); bolha(nv.r.pts[Math.floor(nv.r.pts.length * .6)], min(rem) + " min", "o teu caminho", "#2f8cff");
+      RS.forEach((r, i) => { if(r === cur) return; r.pts.forEach(p => B.extend(p)); let mp = r.pts[r.pts.length >> 1], md = -1; for(let k = Math.floor(r.pts.length * (i % 2 ? .5 : .12)); k < r.pts.length * (i % 2 ? .9 : .5); k += Math.max(1, r.pts.length >> 5)){ const q = r.pts[k]; let d = 1e9; for(let j = 0; j < cur.pts.length; j += 4) d = Math.min(d, Math.hypot(cur.pts[j][0] - q[0], cur.pts[j][1] - q[1])); if(d > md){ md = d; mp = q; } }
+        const df = Math.round((r.t - cur.t) / 60); bolha(mp, min(r.t) + " min", df > 0 ? "+" + df + " min" : df < 0 ? df + " min" : "igual", ["#33ccff", "#9aa7bd", "#c8a6ff"][i % 3], async () => { inteiro(false); try{ TT.pick ? await TT.pick(i) : 0; }catch(e){} }); });
+      nvMap.fitBounds(B, {padding:[70, 70], animate:false}); pT = setTimeout(() => { if(nv.active) inteiro(false); }, 25000); log("mapa: percurso inteiro", {caminhos:RS.length}); };
+    volta.onclick = () => inteiro(false); window.__ckInteiro = () => inteiro(!window.__ckPerc);
+    const _stop = nvStop; nvStop = function(){ if(window.__ckPerc) inteiro(false); return _stop.apply(this, arguments); }; $("nvEnd").onclick = () => nvStop();
+
+    /* ---------- secções no painel do destino ---------- */
+    const sec = (id, t) => { const d = mk("details", id, `<summary><span>${t}</span><em></em></summary><div class="c"></div>`); d.className = "npD"; return d; };
+    const dS = sec("ckSair", "Melhor hora para sair"), dP = sec("ckPart", "Partilhar a chegada"), dO = sec("ckOff", "Usar sem internet"), ref = $("npWx") || $("npSt"); ref ? ref.before(dS, dP, dO) : R.append(dS, dP, dO);
+    const cS = dS.lastChild, cP = dP.lastChild, cO = dO.lastChild, est = (d, t) => { d.querySelector("em").textContent = t; };
+
+    /* melhor hora: a TomTom calcula o mesmo percurso com o trânsito previsto de meia em meia hora */
+    const rfc = t => new Date(t).toISOString().slice(0, 19) + "Z";
+    const calc = async extra => { const o = await nvOrigin(), d = nv.dest, V = (nv.stops || []).map(s => s.lat + "," + s.lon); const u = `https://api.tomtom.com/routing/1/calculateRoute/${[o.lat + "," + o.lon, ...V, d.lat + "," + d.lon].join(":")}/json?` + new URLSearchParams(Object.assign({key:key(), traffic:"true", travelMode:"car", routeType:"fastest", routeRepresentation:"summaryOnly", computeTravelTimeFor:"all"}, extra)); const r = await fetch(u); if(!r.ok) throw new Error("HTTP " + r.status); return (await r.json()).routes[0].summary; };
+    let sairK = "", lemb = LSj("ck_sair", null);
+    const horas = async () => { if(!nv.dest) return; if(!key()){ cS.innerHTML = '<p class="small muted" style="margin:0">Precisa da chave da TomTom (Definições).</p>'; return; } const k = nv.dest.lat + "," + nv.dest.lon + Math.floor(Date.now() / 600000); if(k === sairK) return; sairK = k; cS.innerHTML = '<p class="small muted" style="margin:0">A calcular…</p>';
+      try{ const T0 = Date.now(), L = []; for(let i = 0; i < 7; i++){ const t = T0 + i * 1800000 + 60000, s = await calc({departAt:rfc(t)}); if(sairK !== k) return; L.push({t:i ? t : T0, d:s.travelTimeInSeconds}); }
+        const mx = Math.max(...L.map(x => x.d)), mn = Math.min(...L.map(x => x.d)), bi = L.findIndex(x => x.d <= mn + 60), g = L[0].d - L[bi].d;
+        cS.innerHTML = `<p style="margin:0 0 8px"><b>${bi && g >= 120 ? "Sai às " + hm(L[bi].t) + " e poupas " + min(g) + " min" : "Agora é boa altura para sair"}</b></p><div class="ckBars">` + L.map((x, i) => `<button type="button" data-i="${i}" class="${i === bi ? "m" : ""}"><span>${min(x.d)}</span><i style="height:${Math.round(18 + 56 * (x.d - mn * .8) / (mx - mn * .8 || 1))}px"></i><span>${i ? hm(x.t) : "agora"}</span></button>`).join("") + '</div><p class="small muted" style="margin:6px 0">Minutos de viagem, com o trânsito previsto pela TomTom. Toca numa hora para seres avisado.</p><div class="row" style="flex-wrap:nowrap;gap:8px"><label class="small" style="flex:1">Quero chegar às <input type="time" style="max-width:130px"></label><button type="button" class="btn">Calcular</button></div><p class="ckR small" style="margin:6px 0 0"></p>';
+        est(dS, bi && g >= 120 ? "às " + hm(L[bi].t) : "agora"); const rr = cS.querySelector(".ckR");
+        cS.querySelectorAll("[data-i]").forEach(b => b.onclick = () => { const x = L[+b.dataset.i]; if(!+b.dataset.i) return; avisa(x.t); cS.querySelectorAll("[data-i]").forEach(q => q.classList.toggle("s", q === b)); });
+        cS.querySelector(".btn").onclick = async () => { const v = cS.querySelector("input").value; if(!v) return; const d = new Date(), [h, m] = v.split(":"); d.setHours(+h, +m, 0, 0); if(d < Date.now() + 60000) d.setDate(d.getDate() + 1); rr.textContent = "A calcular…"; try{ const s = await calc({arriveAt:rfc(+d)}), t = +new Date(s.departureTime); if(t < Date.now()){ rr.textContent = "Já não dá: precisavas de ter saído às " + hm(t) + "."; return; } avisa(t); rr.textContent = `Sai às ${hm(t)} para chegares às ${v} (${min(s.travelTimeInSeconds)} min de viagem).`; }catch(e){ rr.textContent = "Não consegui calcular agora."; } };
+      }catch(e){ sairK = ""; cS.innerHTML = '<p class="small muted" style="margin:0">Não consegui obter as previsões agora.</p>'; log("melhor hora: falhou", {e:String(e).slice(0, 60)}); } };
+    const avisa = t => { lemb = {t, d:nv.dest}; LSs("ck_sair", lemb); toast("Aviso-te às " + hm(t) + ", com o Cockpit aberto."); };
+    dS.addEventListener("toggle", () => { if(dS.open) horas(); });
+    setInterval(() => { if(!lemb || Date.now() < lemb.t) return; const L = lemb; lemb = null; try{ localStorage.removeItem("ck_sair"); }catch(e){} if(Date.now() - L.t > 1800000 || nv.active) return; cartao("Está na hora de sair", "Destino: " + (L.d.name || ""), [["Ver percurso", () => { show("nav"); nvPlan(L.d, false); }]]); try{ speak("Está na hora de sair para " + (L.d.name || "o teu destino")); }catch(e){} }, 15000);
+
+    /* partilhar */
+    const texto = () => { const r = nv.r, rem = r.dur * Math.max(0, r.total - nv.s) / (r.total || 1); return `Vou a caminho de ${nv.dest.name}. Chego por volta das ${hm(Date.now() + rem * 1000)} (faltam ${min(rem)} min, ${fmtDist(Math.max(0, r.total - nv.s))}).`; };
+    const partilha = async () => { if(!nv.r || !nv.dest) return; const t = texto(); cP.innerHTML = `<p style="margin:0 0 8px">${esc(t)}</p>`; if(navigator.share && !window.__T3){ const b = mk("button", "", "Partilhar"); b.className = "btn primary"; b.onclick = () => navigator.share({text:texto()}).catch(() => {}); cP.append(b); return; }
+      const q = mk("div"); q.className = "ckQr"; cP.append(q, Object.assign(mk("p", "", "Aponta a câmara do telemóvel: abre o WhatsApp com esta mensagem e escolhes a quem enviar."), {className:"small muted"})); if(await loadQr()) try{ new QRCode(q, {text:"https://wa.me/?text=" + encodeURIComponent(t), width:210, height:210, correctLevel:QRCode.CorrectLevel.L}); }catch(e){ q.textContent = ""; } if(!q.firstChild){ q.nextSibling.textContent = "Não consegui criar o código agora. Tenta outra vez daqui a pouco."; q.remove(); } };
+    dP.addEventListener("toggle", () => { if(dP.open) partilha(); });
+
+    /* ---------- cartão ---------- */
+    const card = mk("div", "ckCard"); document.body.append(card);
+    function cartao(t, s, B){ card.innerHTML = '<div class="t"><b></b><span></span></div><div class="row"></div>'; card.querySelector("b").textContent = t; card.querySelector("span").textContent = s; B.concat([["Agora não", () => {}]]).forEach(([n, f], i) => { const b = mk("button", "", n); b.type = "button"; b.className = "btn" + (i ? "" : " primary"); b.onclick = () => { card.classList.remove("on"); f(); }; card.lastChild.append(b); }); card.classList.add("on"); }
+
+    /* ---------- cansaço: 2 h a conduzir sem parar 10 minutos (1 h 30 de noite) ---------- */
+    const CS = LSj("ck_cans", {seg:0, par:0, t:0, av:0});
+    if(Date.now() - CS.t > 600000) Object.assign(CS, {seg:0, par:0, av:0});
+    const descanso = async () => { toast("A procurar onde parar…"); try{ const s0 = nv.s || 0, P = nv.r ? nv.r.pts.filter((p, i) => nv.r.cum[i] > s0 + 1500 && nv.r.cum[i] < s0 + 60000) : [], n = Math.max(1, Math.ceil(P.length / 40)), p = rdPos() || nv.pos, ln = (P.length > 2 ? P.filter((_, i) => i % n === 0) : [[p.lat, p.lon]]).map(q => q[0].toFixed(4) + "," + q[1].toFixed(4)).join(","), rd = P.length > 2 ? 900 : 8000;
+        const j = await rdOverpass(`[out:json][timeout:20];(nwr["highway"~"^(services|rest_area)$"](around:${rd},${ln});nwr["amenity"~"^(fuel|cafe)$"]["name"](around:${Math.min(rd, 400)},${ln}););out center tags 60;`), IX = nv.r ? routeIdx(nv.r.pts, nv.r.cum) : null;
+        const L = (j && j.elements || []).map(e => { const la = e.lat ?? (e.center || {}).lat, lo = e.lon ?? (e.center || {}).lon, t = e.tags || {}, q = IX && la ? IX.q(la, lo, 1000) : null; return {name:t.name || (t.highway === "services" ? "Área de serviço" : "Área de descanso"), lat:la, lon:lo, d:q ? q.s - s0 : hav([p.lat, p.lon], [la, lo]), v:t.highway ? 0 : 6000}; }).filter(x => isFinite(x.lat) && x.d > 800).sort((a, b) => a.d + a.v - b.d - b.v); if(!L.length){ toast("Não encontrei uma paragem no caminho.", true); return; }
+        const x = L[0], q = {name:x.name, sub:"Paragem para descansar", full:x.lat.toFixed(6) + ", " + x.lon.toFixed(6), lat:x.lat, lon:x.lon}; if(nv.r && window.__nvPar) await window.__nvPar(q); else { show("nav"); nvPlan(q); } }catch(e){ toast("Não consegui procurar uma paragem agora.", true); } };
+    setInterval(() => { try{ const now = Date.now(), dt = CS.t ? Math.min(60, (now - CS.t) / 1000) : 0; CS.t = now; let v = vel(); if(v == null) try{ v = car && car.drive_state && car.drive_state.shift_state && car.drive_state.shift_state !== "P" ? num(car.drive_state.speed, 0) * 1.609 : 0; }catch(e){ v = 0; }
+        if(v > 5){ CS.seg += dt; CS.par = 0; } else { CS.par += dt; if(CS.par > 600) CS.seg = CS.av = 0; else if(CS.par < 300) CS.seg += dt; } LSs("ck_cans", CS); if(cfg.cansaco === false) return;
+        const h = new Date().getHours(), lim = h >= 23 || h < 6 ? 5400 : 7200; if(CS.seg < lim || CS.seg - CS.av < 1800 && CS.av) return; CS.av = CS.seg; const hh = Math.floor(CS.seg / 3600), mm = Math.round(CS.seg % 3600 / 60); cartao("Está na altura de descansar", `Já conduzes há ${hh} h${mm ? " " + mm + " min" : ""}. Uma pausa de 15 minutos ajuda.`, [["Procurar paragem", descanso]]); try{ speak("Já conduzes há " + hh + (hh > 1 ? " horas" : " hora") + (mm > 4 ? " e " + mm + " minutos" : "") + ". Faz uma pausa assim que puderes."); }catch(e){} log("cansaço: aviso", {min:Math.round(CS.seg / 60)}); }catch(e){} }, 20000);
+
+    /* ---------- sem internet: guarda o percurso, o mapa e o relevo à volta dele ---------- */
+    const CN = "cockpit-mapa", OT = "https://tiles.openfreemap.org/", IDX = () => LSj("ck_off", []), mz = (la, lo, z) => { const n = 2 ** z, a = la * Math.PI / 180; return [Math.floor((lo + 180) / 360 * n), Math.floor((1 - Math.log(Math.tan(a) + 1 / Math.cos(a)) / Math.PI) / 2 * n)]; };
+    const mosaicos = pts => { const S = new Set(); pts.forEach(p => { [10, 12, 13].forEach(z => { const [x, y] = mz(p[0], p[1], z); S.add(z + "/" + x + "/" + y); }); const [x, y] = mz(p[0], p[1], 14); for(let a = -1; a <= 1; a++) for(let b = -1; b <= 1; b++) S.add("14/" + (x + a) + "/" + (y + b)); }); return [...S]; };
+    let guarda = false; const podeSW = () => !!(window.caches && navigator.serviceWorker && navigator.serviceWorker.controller);
+    const guardar = async auto => { const r = nv.r, d = nv.dest; if(guarda || !r || !d) return; if(!podeSW()){ if(!auto) toast("Este browser não deixa guardar o mapa (abre o Cockpit pelo endereço https).", true); return; } if(r.total > 150000){ if(!auto) toast("Percurso demasiado comprido para guardar (máximo 150 km).", true); return; }
+      guarda = true; const novo = IDX().some(q => q.id === d.lat.toFixed(3) + "," + d.lon.toFixed(3)); const M = mosaicos(r.pts), c = await caches.open(CN); let ok = 0, ma = 0, mb2 = 0; const diz = t => { if(!auto) cO.querySelector("p").textContent = t; };
+      try{ const tj = await fetch(OT + "planet"); const J = await tj.clone().json(); await c.put(OT + "planet", tj); const U = J.tiles[0], F = [];
+        M.forEach(k => { const [z, x, y] = k.split("/"); F.push([U.replace("{z}", z).replace("{x}", x).replace("{y}", y), "https://mapa.guardado/" + k]); if(z === "14") F.push([`https://s3.amazonaws.com/elevation-tiles-prod/terrarium/${k}.png`, null]); });
+        const um = async () => { while(F.length){ const [u, g] = F.pop(), k = g || u; try{ if(!novo && await c.match(k)){ ok++; continue; } const q = await fetch(u); if(q.ok){ const b = await q.blob(); mb2 += b.size; await c.put(k, new Response(b, {headers:{"Content-Type":q.headers.get("Content-Type") || "application/octet-stream"}})); ok++; } else if(q.status === 404 || q.status === 204) ok++; else ma++; }catch(e){ ma++; } if((ok + ma) % 20 === 0) diz(`A guardar… ${ok} de ${ok + ma + F.length}`); } }; await Promise.all([um(), um(), um(), um()]);
+        const T = window.__TT && __TT.routes[__TT.sel], P = T && T.pts.length === r.pts.length ? T : null, id = d.lat.toFixed(3) + "," + d.lon.toFixed(3), rot = {id, nome:d.name, t:Date.now(), km:Math.round(r.total / 1000), pts:r.pts.map(p => [+p[0].toFixed(6), +p[1].toFixed(6)]), steps:(P ? P.steps : r.steps).map(s => ({maneuver:s.maneuver, distance:s.distance, name:s.name, _mv:s._mv, _tt:s._tt, _arrow:s._arrow})), dur:r.dur};
+        await c.put("https://mapa.guardado/rota/" + id + "/" + r.pts[0].map(v => v.toFixed(3)).join(), new Response(JSON.stringify(rot))); LSs("ck_off", IDX().filter(x => x.k !== id + "/" + r.pts[0].map(v => v.toFixed(3)).join()).concat([{id, k:id + "/" + r.pts[0].map(v => v.toFixed(3)).join(), nome:d.name, km:rot.km, t:Date.now()}]).slice(-20));
+        log("sem internet: percurso guardado", {km:rot.km, blocos:ok, falhas:ma, mb:+(mb2 / 1048576).toFixed(1), auto:!!auto}); if(!auto) toast(ma > ok * .1 ? "Guardado, mas faltaram alguns bocados do mapa." : "Percurso guardado para usar sem internet."); }catch(e){ log("sem internet: não guardou", {e:String(e).slice(0, 80)}); if(!auto) toast("Não consegui guardar o mapa agora.", true); }
+      guarda = false; lista(); };
+    const lista = () => { const L = IDX(), id = nv.dest ? nv.dest.lat.toFixed(3) + "," + nv.dest.lon.toFixed(3) : "", ja = L.find(x => x.id === id); cO.innerHTML = `<p class="small muted" style="margin:0 0 8px">${ja ? "Este percurso está guardado desde " + new Date(ja.t).toLocaleDateString("pt-PT") + "." : "Guarda o percurso e o mapa 3D à volta dele. Os destinos a que vais 3 vezes guardam-se sozinhos."}</p><button type="button" class="btn">${ja ? "Atualizar" : "Guardar este percurso"}</button>` + (L.length ? '<p class="small muted" style="margin:8px 0 0">Guardados: ' + L.map(x => esc(x.nome) + " (" + x.km + " km)").join(", ") + '</p><button type="button" class="btn" style="margin-top:8px">Apagar guardados</button>' : "");  { const B = cO.querySelectorAll("button"); if(B[1]) B[1].onclick = async () => { try{ await caches.delete(CN); }catch(e){} LSs("ck_off", []); toast("Mapas guardados apagados."); lista(); }; } cO.querySelector("button").onclick = () => guardar(false); est(dO, ja ? "guardado" : ""); };
+    dO.addEventListener("toggle", () => { if(dO.open) lista(); });
+    /* sem rede: usa o percurso guardado mais perto de onde estás */
+    const guardada = async (from, to) => { const id = to.lat.toFixed(3) + "," + to.lon.toFixed(3), c = await caches.open(CN); let bm = null; for(const x of IDX().filter(q => q.id === id)){ const q = await c.match("https://mapa.guardado/rota/" + x.k); if(!q) continue; const r = await q.json(); let bi = 0, bd = 1e9; r.pts.forEach((p, i) => { const d = hav(p, [from.lat, from.lon]); if(d < bd){ bd = d; bi = i; } }); if(bd < 400 && (!bm || bd < bm.bd)) bm = {r, bi, bd}; }
+      if(!bm) return null; const {r, bi} = bm, cum = [0]; for(let i = 1; i < r.pts.length; i++) cum.push(cum[i - 1] + hav(r.pts[i - 1], r.pts[i])); const T = cum[cum.length - 1] || 1, IX = routeIdx(r.pts, cum), st = r.steps.filter(s => { const l = s.maneuver.location, q = IX.q(l[1], l[0], 80); return !q || q.s > cum[bi] + 5; }), pts = [[from.lat, from.lon], ...r.pts.slice(bi)];
+      return {geometry:{coordinates:pts.map(p => [p[1], p[0]])}, legs:[{steps:[{maneuver:{type:"depart", location:[from.lon, from.lat]}, distance:0, name:"", _tt:"Segue em frente", _arrow:"↑"}, ...st]}], duration:r.dur * (T - cum[bi]) / T, _off:1}; };
+    const _nr = nvRoute; nvRoute = async function(from, to){ let e0; if(navigator.onLine !== false) try{ return await _nr.apply(this, arguments); }catch(e){ e0 = e; } try{ const g = window.caches && await guardada(from, to); if(g){ toast("Sem internet: a usar o percurso guardado."); log("sem internet: percurso guardado em uso"); return g; } }catch(e){} if(e0) throw e0; return _nr.apply(this, arguments); };
+    /* destinos habituais */
+    const _ini = nvStart; nvStart = function(){ const x = _ini.apply(this, arguments); try{ if(nv.dest){ const id = nv.dest.lat.toFixed(3) + "," + nv.dest.lon.toFixed(3), H = LSj("ck_idas", {}), h = H[id] = H[id] || {n:0, t:0}; if(Date.now() - h.t > 7200000){ h.n++; h.t = Date.now(); LSs("ck_idas", H); } const g = IDX().find(q => q.id === id); if(h.n >= 3 && (!g || Date.now() - g.t > 20 * 864e5)) setTimeout(() => guardar(true), 60000); } }catch(e){} return x; }; $("nvStart").onclick = () => nvStart();
+    const _pl = nvPlan; nvPlan = async function(d, re){ const ok = await _pl.apply(this, arguments); try{ if(ok && !re){ dS.open = dP.open = false; est(dS, ""); lista(); } }catch(e){} return ok; };
+
+    /* Definições: zoom automático, estilo simples e cansaço */
+    try{ const yt = $("setTtKey"), c0 = yt && yt.closest(".panel"); if(c0){ const p = mk("div"); p.className = "panel"; p.innerHTML = '<h2>Condução no mapa 3D</h2>' + [["fsdSimples", "Estilo simples", "Cores lisas, ruas claras e alertas em balões. Também pesa menos.", false], ["fsdAutoZoom", "Zoom automático", "Afasta a câmara com a velocidade e aproxima antes de virar.", true], ["cansaco", "Aviso de cansaço", "Avisa ao fim de 2 horas a conduzir sem parar (1 h 30 de noite).", true]].map(([k, t, s, d]) => `<label style="display:flex;gap:12px;align-items:flex-start;padding:8px 0"><input type="checkbox" data-k="${k}" ${(cfg[k] == null ? d : cfg[k]) ? "checked" : ""} style="width:22px;height:22px;flex:none"><span><b>${t}</b><br><span class="small muted">${s}</span></span></label>`).join(""); p.onchange = e => { const k = e.target.dataset.k; if(!k) return; cfg[k] = e.target.checked; saveCfg(); if(k === "fsdSimples" && window.__fsdSimples) window.__fsdSimples(); }; c0.after(p); } }catch(e){}
+  }catch(e){ console.log("v859", e); try{ LZ.log("v859: erro", {e:String(e).slice(0, 120)}); }catch(x){} }
+})();
+</script>
 </body>
 </html>
