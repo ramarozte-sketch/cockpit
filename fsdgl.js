@@ -247,10 +247,10 @@
   let ligT = 0;   /* quando o relevo mudou: dá 6 s para carregar antes de avaliar a fluidez */
   const BL = {max:0, n:0, q:0, s:0, js:0, jn:0};   /* v830: pior bloqueio e número de bloqueios (> 250 ms) entre registos — a média escondia-os */
   /* v841: arestas suaves também no Tesla, se a viagem anterior teve folga (3 minutos seguidos abaixo de 19 ms). Se pesarem (mais de 24 ms num minuto), ficam desligadas na viagem seguinte */
-  const aaV = () => { try{ return localStorage.getItem("ck_fsdAA"); }catch(e){ return null; } }, aaP = v => { try{ localStorage.setItem("ck_fsdAA", v); }catch(e){} }, AA = cfg.fsdLite ? false : window.__TESLA ? aaV() === "1" : true; let aaN = 0;
+  const aaV = () => { try{ return localStorage.getItem("ck_fsdAA"); }catch(e){ return null; } }, aaP = v => { try{ localStorage.setItem("ck_fsdAA", v); }catch(e){} }, AA = cfg.fsdLite ? false : window.__T3 ? aaV() === "1" : true; let aaN = 0;
   /* v846: telemóveis e tablets têm ecrãs de 2,5 a 3 píxeis por ponto — a 1 ficava tudo serrilhado; no Tesla e no computador continua 1 */
-  const PB = !window.__TESLA && !cfg.fsdLite && (window.devicePixelRatio || 1) >= 2 && window.matchMedia && matchMedia("(pointer:coarse)").matches ? Math.min(1.75, window.devicePixelRatio) : 1;
-  const aaMede = ms => { if(!window.__TESLA || cfg.fsdLite) return; if(AA){ if(ms > 24 && aaV() === "1"){ aaP("0"); log("vista 3D: arestas suaves pesam, ficam desligadas na próxima viagem", {ms}); } } else if(aaV() == null){ aaN = ms < 19 ? aaN + 1 : 0; if(aaN >= 3){ aaP("1"); log("vista 3D: arestas suaves ligadas a partir da próxima viagem", {ms}); } } };
+  const PB = !window.__T3 && !cfg.fsdLite && (window.devicePixelRatio || 1) >= 1.8 && window.matchMedia && matchMedia("(pointer:coarse)").matches ? Math.max(1, Math.min(1.75, window.__dprR ? window.__dprR() : window.devicePixelRatio)) : 1;
+  const aaMede = ms => { if(!window.__T3 || cfg.fsdLite) return; if(AA){ if(ms > 24 && aaV() === "1"){ aaP("0"); log("vista 3D: arestas suaves pesam, ficam desligadas na próxima viagem", {ms}); } } else if(aaV() == null){ aaN = ms < 19 ? aaN + 1 : 0; if(aaN >= 3){ aaP("1"); log("vista 3D: arestas suaves ligadas a partir da próxima viagem", {ms}); } } };
   let map = null, th = themeName(), ready = false, t0 = performance.now();
   try{
     map = new ML.Map({container:el, style:styleFor(th), center:[-9.14, 38.72], zoom:cfg.fsdGlZoom || 20.7, pitch:64, maxPitch:72, maxZoom:22, bearing:0,
