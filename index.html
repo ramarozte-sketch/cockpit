@@ -3692,7 +3692,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v844";
+const APP_VERSION = "v845";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -10878,11 +10878,14 @@ async function nvOrigin(){
   }
   return null;
 }
+/* v845: paragens por fazer, só quando o cálculo é para o destino atual */
+const nvVia = to => to && to === nv.dest && Array.isArray(nv.stops) ? nv.stops : [];
 async function nvRoute(from, to){
-  const u = `https://router.project-osrm.org/route/v1/driving/${from.lon},${from.lat};${to.lon},${to.lat}?overview=full&geometries=geojson&steps=true`;
+  const via = nvVia(to), u = `https://router.project-osrm.org/route/v1/driving/${[from, ...via, to].map(p => p.lon + "," + p.lat).join(";")}?overview=full&geometries=geojson&steps=true`;
   const j = await fetchJsonCors(u);
   if(!j || j.code !== "Ok" || !j.routes?.[0]) throw new Error("Não consegui calcular o percurso.");
-  return j.routes[0];
+  const R = j.routes[0]; if(via.length) R.legs = [{steps:R.legs.flatMap((l, k) => l.steps.filter(st => !(k && st.maneuver.type === "depart")).map(st => k < via.length && st.maneuver.type === "arrive" ? {...st, maneuver:{...st.maneuver, type:"waypoint", modifier:""}, _tt:"Paragem: " + via[k].name, _arrow:"📍"} : st))}];
+  return R;
 }
 async function nvPlan(dest, reroute){
   if(typeof dest === "string"){
@@ -26819,16 +26822,16 @@ body.layout-tesla .rail .nav[aria-current="page"] svg{color:var(--accent)}
     };
     const ARROW = {TURN_LEFT:"↰", TURN_RIGHT:"↱", BEAR_LEFT:"↖", BEAR_RIGHT:"↗", KEEP_LEFT:"↖", KEEP_RIGHT:"↗", SHARP_LEFT:"↲", SHARP_RIGHT:"↳", MAKE_UTURN:"↶", TRY_MAKE_UTURN:"↶", STRAIGHT:"↑", ARRIVE:"🏁", ARRIVE_LEFT:"🏁", ARRIVE_RIGHT:"🏁", WAYPOINT_REACHED:"📍", MOTORWAY_EXIT_LEFT:"↖", MOTORWAY_EXIT_RIGHT:"↗", TAKE_EXIT:"↗", ENTER_MOTORWAY:"↗", ENTER_FREEWAY:"↗", ENTER_HIGHWAY:"↗", TAKE_FERRY:"⛴"};
     async function query(from, to){
-      const u = `https://api.tomtom.com/routing/1/calculateRoute/${from.lat.toFixed(6)},${from.lon.toFixed(6)}:${to.lat.toFixed(6)},${to.lon.toFixed(6)}/json?` + new URLSearchParams({key:key(), traffic:"true", travelMode:"car", routeType:"fastest", maxAlternatives:"2", instructionsType:"text", language:"pt-PT", routeRepresentation:"polyline", computeTravelTimeFor:"all", sectionType:"traffic"}) + (TT.noExtra ? "" : "&sectionType=speedLimit&sectionType=lanes" + (nv.active && from === nv.pos && nvHeading() != null ? "&vehicleHeading=" + nvHeading() : ""));   /* v836: com o rumo, o percurso novo segue em frente em vez de mandar voltar para trás */
+      const via = nvVia(to); let nW = 0; const u = `https://api.tomtom.com/routing/1/calculateRoute/${[from, ...via, to].map(p => (+p.lat).toFixed(6) + "," + (+p.lon).toFixed(6)).join(":")}/json?` + new URLSearchParams({key:key(), traffic:"true", travelMode:"car", routeType:"fastest", maxAlternatives:via.length ? "0" : "2", instructionsType:"text", language:"pt-PT", routeRepresentation:"polyline", computeTravelTimeFor:"all", sectionType:"traffic"}) + (TT.noExtra ? "" : "&sectionType=speedLimit&sectionType=lanes" + (nv.active && from === nv.pos && nvHeading() != null ? "&vehicleHeading=" + nvHeading() : ""));   /* v836: com o rumo, o percurso novo segue em frente em vez de mandar voltar para trás */
       let j; try{ j = await ttFetch(u); }catch(e){ if(e.code || TT.noExtra) throw e; TT.noExtra = true; try{ LZ.log("tomtom: sem faixas/limites", {}); }catch(x){} return query(from, to); }
       try{ LZ.log("tomtom: rotas", {n:(j.routes || []).length}); }catch(e){}
-      return (j.routes || []).map((r, i) => {
+      return (j.routes || []).map((r, i) => { nW = 0;
         const pts = (r.legs || []).flatMap(l => l.points || []).map(p => [p.latitude, p.longitude]);
         const ins = (r.guidance && r.guidance.instructions) || [];
         const steps = ins.map((x, k) => { const nx = ins[k + 1]; const mv = String(x.maneuver || "");
-          const type = /^ARRIVE/.test(mv) ? "arrive" : mv === "DEPART" ? "depart" : /ROUNDABOUT/.test(mv) ? "roundabout" : "turn";
+          const wp = mv === "WAYPOINT_REACHED" && via[nW] ? via[nW++] : null; const type = wp ? "waypoint" : /^ARRIVE/.test(mv) ? "arrive" : mv === "DEPART" ? "depart" : /ROUNDABOUT/.test(mv) ? "roundabout" : "turn";
           return {maneuver:{type, location:[x.point.longitude, x.point.latitude], exit:x.roundaboutExitNumber}, distance:nx ? Math.max(0, nx.routeOffsetInMeters - x.routeOffsetInMeters) : 0, name:x.street || "",
-            _mv:mv, _tt:String(x.message || "").replace(/<[^>]+>/g, "").trim(), _arrow:/ROUNDABOUT/.test(mv) ? "⟳" : (ARROW[mv] || "↑")}; });
+            _mv:mv, _tt:wp ? "Paragem: " + wp.name : String(x.message || "").replace(/<[^>]+>/g, "").trim(), _arrow:/ROUNDABOUT/.test(mv) ? "⟳" : (ARROW[mv] || "↑")}; });
         const s = r.summary || {};
         const secs = (r.sections || []).filter(x => x.sectionType === "TRAFFIC").map(x => ({a:x.startPointIndex, b:x.endPointIndex, mag:x.magnitudeOfDelay || 0, delay:x.delayInSeconds || 0, cat:x.simpleCategory || ""}));
         const all = r.sections || [];
@@ -27388,12 +27391,12 @@ body.nvFull .nvmapbtns{z-index:1000}
       if(g === "⟳" || g === "↻" || g === "↺"){ const q = st && nvRot(st) || {ang:0, ex:st && st.maneuver && st.maneuver.exit || 0}, R = 9, cx = 24, cy = 24, pt = (b, d) => [cx + d * Math.sin(b * Math.PI / 180), cy - d * Math.cos(b * Math.PI / 180)], A = pt(180, R), B = pt(q.ang, R), E = pt(q.ang, R + 5), H = pt(q.ang, R + 8.5), f = p => p[0].toFixed(1) + " " + p[1].toFixed(1);
         return sv('<circle cx="24" cy="24" r="9" fill="none" stroke="currentColor" stroke-width="4.600" opacity=".34"/>' + [-90, 0, 90].filter(b => Math.abs(angN(b - q.ang)) > 38).map(b => LF("M" + f(pt(b, R + 3)) + "L" + f(pt(b, R + 9)), 1)).join("") +
           '<path d="M24 45V33A9 9 0 ' + (180 - q.ang > 180 ? 1 : 0) + " 0 " + f(B) + "L" + f(E) + '" fill="none" stroke="currentColor" stroke-width="5.400" stroke-linecap="round" stroke-linejoin="round"/>' + HD(H[0], H[1], q.ang, .78) + (q.ex ? '<text x="24" y="28.200" text-anchor="middle" font-size="11.500" font-weight="800" font-family="system-ui,sans-serif" fill="currentColor">' + q.ex + "</text>" : "")); }
-      if(g === "🏁") return sv('<path d="M24 45C24 45 39 30 39 18.500A15 15 0 0 0 9 18.500C9 30 24 45 24 45Z" fill="currentColor"/><circle cx="24" cy="18.500" r="6" fill="#0b57d0"/>');
+      if(g === "🏁" || g === "📍") return sv('<path d="M24 45C24 45 39 30 39 18.500A15 15 0 0 0 9 18.500C9 30 24 45 24 45Z" fill="currentColor"/><circle cx="24" cy="18.500" r="6" fill="#0b57d0"/>');
       if(g === "↶") return sv(LF("M33 43V20A9 9 0 0 0 15 20V29") + HD(15, 32, 180));
       if(MIR[g]) return sv('<g transform="translate(48 0) scale(-1 1)">' + DIR[MIR[g]] + "</g>"); return DIR[g] ? sv(DIR[g]) : null; };
     const passo = () => { try{ return nv.r && nv.r.steps.find(st => st.at > nv.s + 8 && st.maneuver.type !== "depart"); }catch(e){ return null; } };
     const el = document.getElementById("nvArrow");
-    const fix = () => { const t = (el.textContent || "").trim(); if(el.querySelector("svg") && !(t in DIR) && !MIR[t] && !/[⟳↻↺🏁↶]/u.test(t)) return; const h = svg(t, passo()); if(h){ el._g = t; el.innerHTML = h; } };
+    const fix = () => { const t = (el.textContent || "").trim(); if(el.querySelector("svg") && !(t in DIR) && !MIR[t] && !/[⟳↻↺🏁📍↶]/u.test(t)) return; const h = svg(t, passo()); if(h){ el._g = t; el.innerHTML = h; } };
     new MutationObserver(() => { if(!el.querySelector("svg")) fix(); }).observe(el, {childList:true, characterData:true, subtree:true});
     fix();
   }catch(e){}
@@ -27867,7 +27870,7 @@ body.fsdOn .navmapbox .leaflet-control-zoom{display:none}
   let img = null, imgKey = "";
   const carImg = () => { const k = (cfg.carShape || "tesla") + (cfg.carColor || ""); if(k === imgKey && img) return img; imgKey = k;
     const svg = window.__carSvg ? window.__carSvg() : ""; img = new Image(); img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg.replace("<svg ", '<svg xmlns="http://www.w3.org/2000/svg" ')); return img; };
-  const on = () => (cfg.nvMapSrc || "osm") === "fsd" && typeof nv !== "undefined" && !!nv.r;
+  const on = () => (cfg.nvMapSrc || "osm") === "fsd" && typeof nv !== "undefined" && !!nv.r && nv.active;
   const R = 6371000, rad = Math.PI / 180;
   let headS = 0;
   const draw = () => {
@@ -29138,5 +29141,196 @@ body.nvFull .nvmapbtns .btn.nfOn,body.nvFull .nvmapbtns .btn.on:not(#nvTraffic){
 #fsdZoomUi button{display:flex;align-items:center;justify-content:center}
 #fsdZoomUi button svg{width:26px;height:26px;display:block}
 </style>
+<style>
+/* v845: ecrã do destino — resumo em cima, um botão principal e o resto em secções que se abrem */
+.navside.plano #nvForm,.navside.plano #nvSugg,.navside.plano #npIdle{display:none}
+.navside.junta #nvRoute{display:none}
+.navside:not(.plano) #nvInfo:empty,.navside.plano #nvInfo:empty{display:none}
+#nvRoute{display:flex;flex-direction:column;gap:12px}
+#nvRoute[hidden]{display:none}
+#nvRoute>.stats{display:none}
+.npH{display:flex;align-items:flex-start;gap:10px}
+.npH>div{flex:1;min-width:0}
+.npH h2{margin:0 !important;font:700 22px/1.2 system-ui;letter-spacing:0;text-transform:none;color:var(--fg);overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.npH span{display:block;color:var(--muted);font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}
+.npX{flex:none;width:44px;height:44px;border-radius:50%;border:1px solid var(--line);background:var(--panel-2);color:var(--fg);display:grid;place-items:center;cursor:pointer}
+.npX svg,.npI svg{width:20px;height:20px;display:block}
+.npS{display:grid;grid-template-columns:auto 1fr;gap:2px 16px;align-items:center;padding:14px 16px;border-radius:16px;background:var(--panel-2);border:1px solid var(--line)}
+.npS>b{grid-row:1/3;font:700 32px/1.05 var(--f-digital,system-ui);color:#7fe0a2;white-space:nowrap}
+.npS span{font-size:15px;color:var(--fg)}
+.npS span+span{color:var(--muted);font-size:14px}
+.npS .bad{color:#ff7a86}.npS .warn{color:#ffb35c}
+.npG{display:flex;gap:10px}
+.npG .btn{min-height:56px;margin:0}
+.npG #nvStart,.npG #nvEnd{flex:1;font-size:18px;font-weight:700}
+.npG #nvSend{flex:none}
+#nvRoute .nvWzOpen{display:none}
+#nvWz{margin:0}
+#nvWz .nvWzH{font-size:13px;color:var(--muted)}
+.npL{display:flex;flex-direction:column;gap:8px}
+.npP{display:flex;align-items:center;gap:10px;padding:8px 8px 8px 14px;border-radius:14px;background:var(--panel-2);border:1px solid var(--line)}
+.npP .n{flex:none;width:26px;height:26px;border-radius:50%;display:grid;place-items:center;background:var(--accent);color:var(--accent-ink);font:700 14px system-ui}
+.npP .n.c{background:#2fb36b;color:#fff}
+.npP .t{flex:1;min-width:0}.npP .t b,.npP .t small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.npP .t small{color:var(--muted);font-size:13px}
+.npI{flex:none;width:44px;height:44px;border-radius:12px;border:0;background:transparent;color:var(--fg);display:grid;place-items:center;cursor:pointer}
+.npI:active{background:#ffffff1a}
+.npA{min-height:48px;border-radius:14px;border:1px dashed color-mix(in srgb,var(--accent) 55%,transparent);background:transparent;color:var(--accent);font:600 15px system-ui;cursor:pointer}
+.npD{border-radius:14px;border:1px solid var(--line);background:var(--panel-2);overflow:hidden}
+.npD[hidden]{display:none}
+.npD>summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:10px;min-height:52px;padding:0 14px;font:600 16px system-ui}
+.npD>summary::-webkit-details-marker{display:none}
+.npD>summary em{margin-left:auto;font-style:normal;font-weight:500;font-size:14px;color:var(--muted);text-align:right;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.npD>summary em.bad{color:#ff7a86}.npD>summary em.warn{color:#ffb35c}.npD>summary em.ok{color:#7fe0a2}
+.npD>summary::after{content:"";flex:none;width:8px;height:8px;border-right:2px solid var(--muted);border-bottom:2px solid var(--muted);transform:rotate(45deg) translate(-2px,-2px);transition:transform .15s}
+.npD[open]>summary::after{transform:rotate(-135deg) translate(-3px,-3px)}
+.npD>div.c{padding:4px 14px 14px;display:flex;flex-direction:column;gap:10px}
+.npD .nvbox{margin:0}.npD .nvbox>h2,.npD #nvAlerts>h2{display:none}
+.npM{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.npM .btn{margin:0;min-height:52px;white-space:normal;line-height:1.2;text-align:left}
+#npIdle{margin-top:10px;display:flex;gap:8px;flex-wrap:wrap}
+.npLeg{position:absolute;left:16px;top:16px;z-index:640;display:flex;align-items:center;gap:12px;padding:8px 8px 8px 16px;border-radius:16px;background:rgba(13,18,28,.92);border:1px solid #ffffff1f;color:#fff;font:500 14px/1.35 system-ui;max-width:calc(100% - 32px);box-sizing:border-box}
+.npLeg b{color:#7fe0a2}
+#npChega{position:absolute;left:50%;bottom:104px;transform:translateX(-50%);z-index:940;width:min(520px,calc(100% - 200px));display:flex;flex-direction:column;gap:8px;padding:12px;border-radius:18px;background:rgba(13,18,28,.95);border:1px solid #ffffff1f;box-shadow:0 10px 28px #0007;color:#fff}
+#npChega .npP{background:#ffffff0f}
+#npChega .h{display:flex;align-items:center;font:600 16px system-ui}#npChega .h span{flex:1}
+/* mapa pequeno: só os botões que cabem */
+@media (max-height:620px){ body:not(.nvFull) #fsdZoomUi button[data-z="0"],body:not(.nvFull) #fsdZoomUi button[data-ph],body:not(.nvFull) #fsdZoomUi button[data-th]{display:none !important} body:not(.nvFull) #fsdZoomUi button{width:40px;height:40px} }
+@media (max-height:430px){ body:not(.nvFull) #fsdZoomUi{display:none !important} }
+body:not(.nvFull) #npChega{display:none}   /* fora do ecrã total, os parques já estão no painel ao lado */
+body:has(#v-nav:not([hidden]) .navside.plano) :is(#kikoBox,#avBox,#avSay){display:none !important}   /* o Kiko tapava os botões do destino */
+.npD #nvWz{order:9}
+@media (max-height:620px){ #nvRoute{gap:8px} .npH h2{font-size:18px;-webkit-line-clamp:1} .npX{width:40px;height:40px} .npS{padding:8px 12px;gap:0 12px} .npS>b{font-size:24px} .npS span{font-size:13px} .npS span+span{font-size:12.5px} .npG .btn{min-height:48px;padding:0 12px} .navside.panel{padding:12px} }
+@media (max-width:1100px){ .navwrap{grid-template-columns:minmax(0,1fr) 380px} }
+@media (max-width:900px) and (orientation:landscape){ .navwrap{grid-template-columns:minmax(0,1fr) minmax(300px,44%);grid-template-rows:none} .view.navview{height:calc(100vh - 120px)} }
+</style>
+<script>/* v845: destino organizado, várias paragens (1), viagens longas com carregamentos (3), estacionamento (6) e alcance da bateria (8) */
+(function(){
+  try{
+    const R = $("nvRoute"), side = document.querySelector("#v-nav .navside"), mbox = document.querySelector(".navmapbox"); if(!R || !side || !mbox) return;
+    const I = {x:'<path d="M6 6l12 12M18 6L6 18"/>', up:'<path d="M12 19V5M6 11l6-6 6 6"/>', car:'<path d="M4.500 13.500l1.600-4.800A2.500 2.500 0 0 1 8.500 7h7a2.500 2.500 0 0 1 2.400 1.700l1.600 4.800v4.500h-15zM5 13h14"/>'};
+    const ic = k => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' + I[k] + "</svg>";
+    const mk = (t, c, h) => { const e = document.createElement(t); if(c) e.className = c; if(h != null) e.innerHTML = h; return e; };
+    const log = (m, o) => { try{ LZ.log(m, o); }catch(e){} };
+    nv.stops = nv.stops || [];
+
+    /* ---------- organização ---------- */
+    const rows = [...R.querySelectorAll(":scope > .row")];
+    const H = mk("div", "npH", "<div></div>"); H.firstChild.append($("nvTitle"), mk("span")); const X = mk("button", "npX", ic("x")); X.type = "button"; X.title = "Escolher outro destino"; X.setAttribute("aria-label", X.title); H.append(X);
+    const S = mk("div", "npS", '<b></b><span></span><span></span>');
+    const GO = mk("div", "npG"); GO.append($("nvStart"), $("nvEnd"), $("nvSend")); R.prepend(H, S, GO); $("nvStart").textContent = "Iniciar"; $("nvEnd").textContent = "Terminar"; $("nvSend").innerHTML = "Enviar ao Tesla"; $("nvSend").title = "Põe este destino na navegação do próprio carro";
+    const PL = mk("div", "npL"), add = mk("button", "npA", "+ Adicionar paragem"); add.type = "button";
+    const sec = (id, t, ...n) => { const d = mk("details", "npD", `<summary><span>${t}</span><em></em></summary><div class="c"></div>`); d.id = id; d.lastChild.append(...n.filter(Boolean)); d.st = (x, c) => { const e = d.querySelector("em"); if(e.textContent !== x) e.textContent = x; e.className = c || ""; }; return d; };
+    const plan = mk("div", "npL"), pbt = mk("button", "btn", "Planear carregamentos"); pbt.type = "button"; plan.append(pbt); const pout = mk("div", "npL"); plan.append(pout);
+    const dBat = sec("npBat", "Bateria e cargas", $("nvTrip"), plan), pk = mk("div", "npL"), dPk = sec("npPark", "Estacionar perto", pk), dWx = sec("npWx", "Tempo no percurso", $("nvWx"));
+    const al = $("nvAlerts") || mk("div"); al.id = "nvAlerts"; const dAl = sec("npAl", "Alertas", al), dSt = sec("npSt", "Indicações", $("nvSteps"));
+    const lb = (i, t) => { if($(i)) $(i).textContent = t; }; lb("nvChargers", "Lista de carregadores"); lb("nvWazeLive", "Waze no Cockpit"); lb("nvWaze", "Abrir a app Waze"); lb("nvGmaps", "Abrir no Google Maps");
+    const mm = mk("div", "npM"), rg = mk("button", "btn", "Alcance da bateria no mapa"); rg.type = "button"; mm.append(...["nvChargers", "nvWazeLive", "nvWaze", "nvGmaps"].map($).filter(Boolean), rg); const dMo = sec("npMo", "Mais opções", mm);
+    const wz = $("nvWz"); R.append(...[wz, PL, add, dBat, dPk, dAl, dWx, dSt, dMo].filter(Boolean)); rows.forEach(r => { if(!r.children.length) r.remove(); });
+    const idle = mk("div"); idle.id = "npIdle"; const rg2 = mk("button", "btn", "Alcance da bateria no mapa"); rg2.type = "button"; idle.append(rg2); $("nvSugg").after(idle);
+    const canc = mk("button", "btn", "Cancelar"); canc.type = "button"; canc.hidden = true; $("nvForm").after(canc); canc.style.marginTop = "10px";
+
+    const modo = () => { if(wz){ const cf = !!wz.querySelector(".ttSet"), casa = cf ? dMo.lastChild : R; if(wz.parentNode !== casa){ if(cf) casa.append(wz); else PL.before(wz); } } const has = !!nv.r && !R.hidden; side.classList.toggle("plano", has && !nv.junta); side.classList.toggle("junta", !!nv.junta); canc.hidden = !nv.junta; $("nvDest").placeholder = nv.junta ? "Que paragem queres juntar?" : "Para onde vamos?"; };
+    const junta = on => { nv.junta = !!on; $("nvDest").value = ""; modo(); if(on){ $("nvSugg").innerHTML = navRecent.slice(0, 5).map((d, i) => `<button type="button" class="nvsug" data-jr="${i}"><b>${esc(d)}</b><span>Recente</span></button>`).join(""); $("nvSugg").querySelectorAll("[data-jr]").forEach(b => b.onclick = () => nvPlan(navRecent[+b.dataset.jr])); setTimeout(() => $("nvDest").focus(), 60); } else nvRenderSugg([]); };
+    add.onclick = () => { if(nv.stops.length >= 8){ toast("Já tens 8 paragens."); return; } junta(true); }; canc.onclick = () => { junta(false); $("nvInfo").textContent = ""; };
+    const limpar = () => { if(nv.active) nvStop(); nv.r = null; nv.dest = null; nv.stops = []; nv.morada = null; nv.junta = false; plano = null; planoK = ""; pout.innerHTML = ""; try{ if(nvLine) nvMap.removeLayer(nvLine); if(nvDestMk) nvMap.removeLayer(nvDestMk); nvLine = nvDestMk = null; if(window.__TT){ __TT.routes = []; __TT.layer && __TT.layer.clearLayers(); } camada && camada.clearLayers(); }catch(e){} R.hidden = true; if(wz) wz.hidden = true; $("nvDest").value = ""; $("nvInfo").textContent = ""; modo(); nvRenderSugg([]); chega(); };
+    X.onclick = limpar;
+
+    /* ---------- paragens ---------- */
+    let camada = null;
+    const pinos = () => { try{ if(!nvMap || !window.L) return; if(!camada) camada = window.L.layerGroup().addTo(nvMap); camada.clearLayers(); nv.stops.forEach((s, i) => window.L.marker([s.lat, s.lon], {icon:window.L.divIcon({className:"", html:`<div class="npP" style="padding:0;border:0;background:none"><span class="n${s.carga ? " c" : ""}" style="box-shadow:0 0 0 3px #fff,0 3px 10px #0008">${i + 1}</span></div>`, iconSize:[26, 26], iconAnchor:[13, 13]}), zIndexOffset:600}).bindTooltip(esc(s.name)).addTo(camada)); }catch(e){} };
+    const pintaPar = () => { PL.innerHTML = nv.stops.map((s, i) => `<div class="npP"><span class="n${s.carga ? " c" : ""}">${i + 1}</span><div class="t"><b>${esc(s.name)}</b><small>${s.carga ? `Carregar até ${s.carga.to}% · cerca de ${s.carga.min} min` : esc(s.sub || s.full || "")}</small></div>${i ? `<button type="button" class="npI" data-u="${i}" aria-label="Passar para antes" title="Passar para antes">${ic("up")}</button>` : ""}<button type="button" class="npI" data-r="${i}" aria-label="Retirar paragem" title="Retirar paragem">${ic("x")}</button></div>`).join("");
+      PL.hidden = !nv.stops.length;
+      PL.querySelectorAll("[data-u]").forEach(b => b.onclick = () => { const i = +b.dataset.u; [nv.stops[i - 1], nv.stops[i]] = [nv.stops[i], nv.stops[i - 1]]; refaz(); }); PL.querySelectorAll("[data-r]").forEach(b => b.onclick = () => { nv.stops.splice(+b.dataset.r, 1); refaz(); }); pinos(); };
+    const refaz = async () => { pintaPar(); if(!nv.dest) return false; if(window.__TT) __TT.cache = false; const ok = await nvPlan(nv.dest, true); if(ok) $("nvInfo").textContent = ""; if(ok && !nv.active) renderRouteWeather().catch(() => {}); return ok; };
+    const juntaPar = async p => { nv.stops.push({name:p.name, sub:p.sub, full:p.full, lat:+p.lat, lon:+p.lon}); nv.junta = false; $("nvDest").value = ""; $("nvSugg").innerHTML = ""; modo(); log("mapa: paragem", {n:nv.stops.length});
+      if(!await refaz()){ nv.stops.pop(); refaz(); toast("Não consegui passar por essa paragem.", true); } else toast("Paragem adicionada: " + p.name); };
+    window.__nvPar = juntaPar;
+
+    const _np = nvPlan;
+    nvPlan = async function(dest, reroute){
+      if(nv.junta && !reroute){ let p = dest; if(typeof p === "string"){ $("nvInfo").textContent = "A procurar…"; p = (await nvFind(p, true))[0]; $("nvInfo").textContent = ""; } if(!p){ toast("Não encontrei esse sítio.", true); return false; } await juntaPar(p); return true; }
+      if(!reroute && dest !== nv.dest){ nv.stops = []; nv.morada = null; plano = null; planoK = ""; pout.innerHTML = ""; dBat.open = dPk.open = false; }
+      const ok = await _np.apply(this, arguments);
+      if(ok){ const W = nv.r.steps.filter(s => s.maneuver.type === "waypoint"); nv.stops.forEach((s, i) => { s.at = W[i] ? W[i].at : null; }); const d = nv.dest || {}; H.querySelector("span").textContent = nv.morada ? "Perto de " + nv.morada.name : (d.sub || d.full || ""); dSt.st(String(nv.r.steps.length)); pintaPar(); nvProgress(); chega(); if(!reroute){ side.scrollTop = 0; estaciona(); } }
+      modo(); return ok; };
+
+    const cargas = () => nv.stops.reduce((t, s) => t + (s.carga ? s.carga.min * 60 : 0), 0);
+    const _pg = nvProgress;
+    nvProgress = function(){
+      if(nv.active && nv.r) while(nv.stops.length && nv.stops[0].at != null && nv.s >= nv.stops[0].at - 35){ const s = nv.stops.shift(); toast("Paragem: " + s.name); try{ speak(s.carga ? "Chegaste ao carregador. Carrega até " + s.carga.to + " por cento." : "Chegaste à paragem: " + s.name); }catch(e){} log("mapa: paragem feita", {faltam:nv.stops.length}); pintaPar(); }
+      _pg.apply(this, arguments); const r = nv.r; if(!r) return;
+      const rem = Math.max(0, r.total - nv.s), t = r.dur * rem / (r.total || 1) + cargas(); if(cargas()){ $("nvTime").textContent = fmtDur(t); $("nvEta").textContent = hm(Date.now() + t * 1000); }
+      S.children[0].textContent = fmtDur(t); S.children[1].textContent = "Chegas às " + hm(Date.now() + t * 1000) + " · " + fmtDist(rem);
+      const b = simula(), l = S.children[2]; l.className = b ? b.cl : ""; l.textContent = [cargas() ? Math.round(cargas() / 60) + " min a carregar" : "", b ? (b.fim < 0 ? "A bateria não chega" : Math.round(b.fim) + "% de bateria à chegada") : ""].filter(Boolean).join(" · "); chega(); };
+
+    /* ---------- bateria e viagens longas ---------- */
+    const soc = () => { try{ return num(car && car.charge_state && car.charge_state.battery_level, NaN); }catch(e){ return NaN; } }, res = () => num(cfg.reserve, 10);
+    const simula = () => { const b0 = soc(), r = nv.r; if(!isFinite(b0) || !r) return null; const m = tripModel(), k = m.eff / 10 / m.cap; let b = b0, s = nv.s, mi = b0;
+      nv.stops.forEach(p => { if(p.at == null || p.at < s) return; b -= (p.at - s) / 1000 * k; s = p.at; mi = Math.min(mi, b); if(p.carga) b = Math.max(b, p.carga.to); }); b -= Math.max(0, r.total - s) / 1000 * k; mi = Math.min(mi, b); const fim = mi < 0 ? -1 : b; return {fim, mi, b0, m, k, cl:mi < res() ? "bad" : b < 20 ? "warn" : ""}; };
+    renderTrip = async function(){ const box = $("nvTrip"); if(!nv.r || !isFinite(soc())){ box.hidden = true; plan.hidden = true; dBat.st("sem dados do carro"); return; }
+      await ensureEff(); const v = simula(); if(!v) return; box.hidden = false; plan.hidden = false; const {m, k} = v, vol = v.fim - nv.r.total / 1000 * k;
+      $("nvSocNow").textContent = Math.round(v.b0) + "%"; $("nvSocArr").textContent = v.fim < 0 ? "Não chega" : Math.round(v.fim) + "%"; $("nvSocArr").className = v.cl; $("nvSocRound").textContent = vol < 0 ? "Não dá" : Math.round(vol) + "%"; $("nvSocRound").className = vol < res() ? "warn" : "";
+      $("nvTripNote").textContent = `Com ${m.eff} Wh/km${m.effTrip ? " (nesta viagem estás a gastar " + m.effTrip + ")" : m.effAuto ? " (o teu consumo dos últimos 30 dias)" : ""} e ${m.cap} kWh úteis. Frio, chuva, autoestrada e subidas gastam mais.`; $("nvStop").hidden = true;
+      dBat.st(v.fim < 0 ? "não chega" : Math.round(v.fim) + "% à chegada", v.cl || "ok"); pbt.hidden = v.mi >= res() && !plano; if(v.mi < res() && !nv.active && !nv.stops.some(s => s.carga)) planeia(false); };
+    /* minutos a carregar: potência do posto, limitada pela curva típica do carro (estimativa) */
+    const curva = p => { const C = [[0, 150], [15, 170], [30, 145], [45, 110], [60, 80], [75, 55], [85, 38], [95, 18], [100, 6]]; for(let i = 1; i < C.length; i++) if(p <= C[i][0]) return C[i - 1][1] + (C[i][1] - C[i - 1][1]) * (p - C[i - 1][0]) / (C[i][0] - C[i - 1][0]); return 6; };
+    const minutos = (a, b, kw, cap) => { let t = 5; for(let p = Math.floor(a); p < b; p++) t += cap / 100 / Math.min(kw * .92, curva(p)) * 60; return Math.round(t); };
+    const naRota = p => { const P = nv.r.pts, C = nv.r.cum, kx = Math.cos(toRad(p.lat)) * 111320, ky = 110540; let bd = 1e12, bs = 0; for(let i = 1; i < P.length; i++){ const ax = (P[i - 1][1] - p.lon) * kx, ay = (P[i - 1][0] - p.lat) * ky, dx = (P[i][1] - P[i - 1][1]) * kx, dy = (P[i][0] - P[i - 1][0]) * ky, l = dx * dx + dy * dy, t = l ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / l)) : 0, d = Math.hypot(ax + dx * t, ay + dy * t); if(d < bd){ bd = d; bs = C[i - 1] + (C[i] - C[i - 1]) * t; } } return {s:bs, d:bd}; };
+    let plano = null, planoK = "", planoB = false;
+    async function planeia(forca){ const r = nv.r; if(!r || planoB) return; const kk = nv.dest.lat + "," + nv.dest.lon + "|" + nv.stops.filter(s => !s.carga).map(s => s.lat).join(); if(!forca && kk === planoK) return; planoK = kk; planoB = true; plano = null; dBat.open = true; pbt.disabled = true; pout.innerHTML = '<p class="small muted" style="margin:0">A procurar carregadores rápidos no caminho…</p>';
+      let erro = "", out = [];
+      try{ const m = tripModel(), k = m.eff / 10 / m.cap, rs = res(); let b = soc(), s = nv.s;
+        for(let n = 0; n < 8; n++){ const falta = (r.total - s) / 1000; if(b - falta * k >= rs) break; if(n === 7){ erro = "Esta viagem precisa de mais de 7 cargas."; break; }
+          const alc = (b - rs - 2) / k; if(alc < 8){ erro = "A bateria está muito baixa para chegar a um carregador rápido. Carrega antes de sair."; break; }
+          let mel = null; for(const f of [.88, .66, .42]){ const sA = Math.min(r.total, s + alc * 1000 * f); let i = r.cum.findIndex(c => c >= sA); if(i < 0) i = r.pts.length - 1; const L = await findChargers({lat:r.pts[i][0], lon:r.pts[i][1]}, 18); if(nv.r !== r){ planoB = false; pbt.disabled = false; planoK = ""; return; }
+            L.forEach(c => { if(!(c.kw >= 50) || c.status) return; const q = naRota(c); if(q.d > 6000 || q.s < s + 4000 || (q.s - s) / 1000 + q.d / 1000 * 1.3 > alc) return; const v = (q.s - s) / 1000 / alc + Math.min(c.kw, 250) / 250 * .7 - q.d / 1000 * .1 + (/supercharger|tesla/i.test(c.name + c.op) ? .25 : 0); if(!mel || v > mel.v) mel = {v, c, q}; }); if(mel) break; }
+          if(!mel){ erro = `Não encontrei um carregador rápido perto do km ${Math.round((s / 1000) + alc * .8)}.`; break; }
+          const des = mel.q.d / 1000 * 1.3, che = b - ((mel.q.s - s) / 1000 + des) * k, prec = ((r.total - mel.q.s) / 1000 + des) * k + rs + 4, ate = Math.ceil(Math.max(che + 5, prec <= 90 ? Math.max(prec, Math.min(che + 10, 90)) : 80));
+          out.push({c:mel.c, s:mel.q.s, che, to:Math.min(90, ate), min:minutos(che, Math.min(90, ate), mel.c.kw, m.cap)}); b = Math.min(90, ate) - des * k; s = mel.q.s; }
+      }catch(e){ erro = "Não consegui procurar carregadores agora."; }
+      planoB = false; pbt.disabled = false; pbt.textContent = "Planear outra vez"; plano = {out, erro}; log("mapa: plano de cargas", {n:out.length, erro}); mostra(); }
+    const mostra = () => { if(!plano) return; const {out, erro} = plano; if(!out.length && !erro){ pout.innerHTML = '<p class="small muted" style="margin:0">Não precisas de carregar nesta viagem.</p>'; return; }
+      const tc = out.reduce((t, x) => t + x.min, 0); pout.innerHTML = out.map((x, i) => `<div class="npP"><span class="n c">${i + 1}</span><div class="t"><b>${esc(x.c.name)}</b><small>km ${Math.round(x.s / 1000)} · ${Math.round(x.c.kw)} kW · chegas com ${Math.round(x.che)}%</small><small>até ${x.to}% · cerca de ${x.min} min</small></div></div>`).join("") + (erro ? `<p class="small" style="margin:0;color:#ff7a86">${esc(erro)}</p>` : `<p class="small muted" style="margin:0">Ao todo: ${fmtDur(nv.r.dur + tc * 60)}, com ${tc} min a carregar. Os tempos de carga são estimados.</p><button type="button" class="btn primary">Usar este plano</button>`);
+      const b = pout.querySelector("button"); if(b) b.onclick = async () => { b.disabled = true; const P = nv.stops.filter(s => !s.carga).map(s => ({p:s, s:s.at == null ? 1e12 : s.at})), N = out.map(x => ({p:{name:x.c.name, sub:x.c.sub, full:x.c.full, lat:x.c.lat, lon:x.c.lon, carga:{to:x.to, min:x.min}}, s:x.s})); const ant = nv.stops; nv.stops = [...P, ...N].sort((a, c) => a.s - c.s).map(x => x.p); if(await refaz()){ pout.innerHTML = ""; plano = null; dBat.open = false; toast("Carregamentos juntos ao percurso."); } else { nv.stops = ant; b.disabled = false; pintaPar(); } }; };
+    pbt.onclick = () => planeia(true);
+
+    /* ---------- estacionamento ---------- */
+    let parques = [], pkK = "", nega = "";
+    async function estaciona(){ const d = nv.dest; if(!d) return; const alvo = nv.morada || d, k = alvo.lat + "," + alvo.lon; if(k === pkK){ pintaPk(); return; } pkK = k; parques = []; pk.innerHTML = '<p class="small muted" style="margin:0">A procurar parques…</p>'; dPk.st("…");
+      const q = `[out:json][timeout:20];nwr["amenity"="parking"](around:700,${alvo.lat},${alvo.lon});out center tags 80;`; let j = null; try{ j = await fetchJsonCors("https://overpass-api.de/api/interpreter?data=" + encodeURIComponent(q)); }catch(e){} if(pkK !== k) return;
+      if(!j){ pkK = ""; dPk.st("sem resposta"); pk.innerHTML = '<p class="small muted" style="margin:0">Não consegui obter os parques agora.</p>'; return; }
+      const T = {underground:"subterrâneo", "multi-storey":"edifício", surface:"ao ar livre", street_side:"na rua", lane:"na rua", rooftop:"no terraço"};
+      parques = (j.elements || []).map(e => { const t = e.tags || {}, lat = e.lat ?? (e.center && e.center.lat), lon = e.lon ?? (e.center && e.center.lon); return {t, lat, lon, m:hav([alvo.lat, alvo.lon], [lat, lon])}; }).filter(p => isFinite(p.lat) && !/^(private|no|permit|residents|employees|delivery)$/.test(p.t.access || ""))
+        .map(p => ({...p, name:p.t.name || (p.t.operator ? "Parque " + p.t.operator : "Estacionamento"), info:[T[p.t.parking] || "", p.t.fee === "yes" ? "pago" : p.t.fee === "no" ? "grátis" : "", /customers/.test(p.t.access || "") ? "só clientes" : "", p.t.capacity && +p.t.capacity ? p.t.capacity + " lugares" : ""].filter(Boolean).join(" · "), v:p.m - (p.t.name ? 80 : 0) - Math.min(100, (+p.t.capacity || 0) / 3) + (/customers/.test(p.t.access || "") ? 200 : 0)})).sort((a, b) => a.v - b.v).slice(0, 5); pintaPk(); }
+    const linhaPk = (p, i) => `<div class="npP"><span class="n">P</span><div class="t"><b>${esc(p.name)}</b><small>a ${fmtDist(p.m * 1.25)} a pé${p.info ? " · " + esc(p.info) : ""}</small></div><button type="button" class="btn" data-pk="${i}">Ir</button></div>`;
+    const liga = el => el.querySelectorAll("[data-pk]").forEach(b => b.onclick = async () => { const p = parques[+b.dataset.pk], m = nv.morada || nv.dest; nv.morada = m; nega = pkK; if(window.__TT) __TT.cache = false; const ok = await nvPlan({name:p.name, sub:"", full:p.lat.toFixed(6) + ", " + p.lon.toFixed(6), lat:p.lat, lon:p.lon}, true); if(ok) $("nvInfo").textContent = ""; pintaPk(); chega(); toast(ok ? "Agora vais para: " + p.name : "Não consegui ir para esse parque.", !ok); });
+    const pintaPk = () => { dPk.st(parques.length ? String(parques.length) : "nenhum"); pk.innerHTML = (nv.morada ? '<button type="button" class="npA" data-volta="1">Voltar à morada original</button>' : "") + (parques.map(linhaPk).join("") || '<p class="small muted" style="margin:0">Não há parques públicos marcados a menos de 700 m.</p>') + (parques.length ? '<p class="small muted" style="margin:0">Dados do OpenStreetMap: não mostram lugares livres.</p>' : ""); liga(pk);
+      const v = pk.querySelector("[data-volta]"); if(v) v.onclick = async () => { const m = nv.morada; nv.morada = null; if(window.__TT) __TT.cache = false; if(await nvPlan(m, true)) $("nvInfo").textContent = ""; pintaPk(); }; };
+    let cx = null; const chega = () => { const perto = nv.active && nv.r && nv.dest && !nv.stops.length && nv.r.total - nv.s < 1200 && nv.r.total - nv.s > 40 && parques.length && !nv.morada && nega !== pkK; if(!perto){ if(cx){ cx.remove(); cx = null; } return; } if(cx) return;
+      cx = mk("div", "", '<div class="h"><span>Estacionar perto do destino</span><button type="button" class="npI" aria-label="Fechar">' + ic("x") + "</button></div>" + parques.slice(0, 2).map(linhaPk).join("")); cx.id = "npChega"; mbox.append(cx); cx.querySelector(".npI").onclick = () => { nega = pkK; chega(); }; liga(cx); };
+
+    /* ---------- alcance ---------- */
+    let alc = null, leg = null; const fecha = () => { if(alc){ nvMap.removeLayer(alc); alc = null; } if(leg){ leg.remove(); leg = null; } };
+    async function alcance(){ if(alc || leg){ fecha(); return; } if(nv.active){ toast("Vê o alcance antes de iniciar ou depois de terminar a navegação."); return; } const b = soc(); if(!isFinite(b)){ toast("Ainda não sei a bateria do carro (Tessie).", true); return; }
+      const LF = await nvEnsureMap(), o = await nvOrigin(); if(!LF || !o){ toast("Não sei onde está o carro.", true); return; } await ensureEff(); const m = tripModel(), km = Math.max(0, b - res()) / (m.eff / 10 / m.cap); if(km < 1){ toast("A bateria já está na reserva.", true); return; }
+      leg = mk("div", "npLeg", "A calcular o alcance…"); mbox.append(leg); const key = (cfg.ttKey || "").trim();
+      const zona = async d => { if(key) try{ const c = new AbortController(), tm = setTimeout(() => c.abort(), 15000), q = await fetch(`https://api.tomtom.com/routing/1/calculateReachableRange/${o.lat.toFixed(6)},${o.lon.toFixed(6)}/json?key=${encodeURIComponent(key)}&distanceBudgetInMeters=${Math.round(d * 1000)}&travelMode=car&traffic=true`, {signal:c.signal}); clearTimeout(tm); if(q.ok){ const j = await q.json(), B = j.reachableRange && j.reachableRange.boundary; if(B && B.length > 5) return {p:B.map(x => [x.latitude, x.longitude]), real:1}; } }catch(e){}
+        const p = []; for(let i = 0; i < 72; i++){ const a = i / 36 * Math.PI, q = d / 1.3; p.push([o.lat + Math.cos(a) * q / 110.54, o.lon + Math.sin(a) * q / (111.32 * Math.cos(toRad(o.lat)))]); } return {p, real:0}; };
+      const [A, B] = await Promise.all([zona(km), zona(km / 2)]); if(!leg) return; alc = LF.layerGroup([LF.polygon(A.p, {color:"#3cd98a", weight:3, fillOpacity:.12}), LF.polygon(B.p, {color:"#4fc3ff", weight:3, dashArray:"8 8", fillOpacity:.1})]).addTo(nvMap); nv.follow = false; nvMap.fitBounds(A.p, {padding:[30, 30]});
+      leg.innerHTML = `<div><b>Só ida: ${Math.round(km)} km</b> · ida e volta: ${Math.round(km / 2)} km<br><small>Com ${Math.round(b)}% agora e ${res()}% de reserva${A.real ? "" : ". Zona aproximada"}</small></div><button type="button" class="npI" aria-label="Fechar">${ic("x")}</button>`; leg.querySelector("button").onclick = fecha; log("mapa: alcance", {km:Math.round(km), real:A.real}); }
+    rg.onclick = rg2.onclick = () => alcance().catch(e => { fecha(); toast("Não consegui calcular o alcance.", true); });
+    const _st = nvStart; nvStart = function(){ fecha(); return _st.apply(this, arguments); }; $("nvStart").onclick = () => nvStart();
+
+    /* carregadores: juntar como paragem em vez de trocar o destino */
+    const _rc = renderChargers; renderChargers = async function(){ await _rc.apply(this, arguments); if(!nv.dest || !nv.r) return; $("chgList").querySelectorAll("[data-cg]").forEach(b => { const n = mk("button", "btn", "Paragem"); n.type = "button"; n.onclick = () => { const c = renderChargers.list || _rc.list; show("nav"); juntaPar(c[+b.dataset.cg]); }; b.before(n); }); }; Object.assign(renderChargers, _rc);
+    document.querySelectorAll("#chgWhere .tab").forEach(t => t.onclick = () => { chgWhere = t.dataset.w; renderChargers(); }); $("chgMin").onchange = () => renderChargers(); $("chgRefresh").onclick = () => renderChargers();
+
+    /* estados das secções */
+    setInterval(() => { try{ if(currentView !== "nav" || !nv.r) return; const n = al.querySelectorAll(".na").length; dAl.st(n ? String(n) : "nenhum", al.querySelector(".na.bad") ? "warn" : ""); dWx.hidden = $("nvWx").hidden; const w = $("nvWxList").lastElementChild; if(w) dWx.st(w.querySelector("b").textContent); if(nv.active) return; nvProgress(); }catch(e){} }, 2000);
+    modo();
+  }catch(e){ console.log("v845 destino", e); try{ LZ.log("v845 destino: erro", {e:String(e).slice(0, 120)}); }catch(x){} }
+})();
+</script>
 </body>
 </html>
