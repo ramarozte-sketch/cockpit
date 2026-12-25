@@ -68,7 +68,7 @@
       {id:"lugrass", type:"fill", source:"omt", "source-layer":"landuse", filter:["in", ["get", "class"], ["literal", ["grass", "cemetery", "pitch", "playground", "garden"]]], paint:{"fill-pattern":"grass"}},
       /* v844: jardins (relva), pátios e entradas (calçada) à volta das casas */
       {id:"jardG", type:"fill", source:"gx", minzoom:15, filter:["==", ["get", "g"], "jardG"], paint:{"fill-pattern":"grass"}},
-      {id:"jardP", type:"fill", source:"gx", minzoom:15, filter:["==", ["get", "g"], "jardP"], paint:{"fill-pattern":"calc"}},
+      {id:"jardP", type:"fill", source:"gx", minzoom:15, filter:["==", ["get", "g"], "jardP"], paint:{"fill-pattern":"calcP"}},
       {id:"water", type:"fill", source:"omt", "source-layer":"water", paint:{"fill-pattern":"agua"}},
       {id:"walk", type:"line", source:"omt", "source-layer":"transportation", filter:["all", ["==", ["get", "class"], "path"], ["!=", ["get", "brunnel"], "tunnel"]], layout:{"line-cap":"round", "line-join":"round"}, paint:{"line-pattern":"calc", "line-width":W(2.2)}},
       {id:"islG", type:"fill", source:"gx", filter:["==", ["get", "g"], "isl"], paint:{"fill-pattern":"grass"}},
@@ -121,22 +121,27 @@
   const rnd = (a => () => (a = (a * 16807) % 2147483647) / 2147483647)(7);
   /* v841: texturas realistas (pasta tex/, geradas para o Cockpit): alcatrão com trilhos dos pneus e remendos, calçada de cubos, relva, campo, mato,
      saibro, telha lusa, reboco, betão, folhagem e casca. São pequenas (300 KB ao todo) e ficam na cache; se alguma não chegar, usa-se a desenhada */
-  const BT = {}, BTok = Promise.race([new Promise(r => setTimeout(r, 6000)), Promise.all(["alcatrao", "calcada", "relva", "campo", "mato", "chao", "telha", "reboco", "betao", "folha", "casca", "pedra", "sebe"].map(k => new Promise(ok => { const i = new Image(); i.onload = () => { BT[k] = i; ok(); }; i.onerror = () => { log("vista 3D: textura em falta", {k}); ok(); }; i.src = "tex/" + k + ".webp?v=841"; })))]);
+  const BT = {}, BTok = Promise.race([new Promise(r => setTimeout(r, 6000)), Promise.all(["alcatrao", "calcada", "relva", "campo", "mato", "chao", "telha", "reboco", "betao", "folha", "casca", "pedra", "sebe", "cobertura", "ardosia", "madeira"].map(k => new Promise(ok => { const i = new Image(); i.onload = () => { BT[k] = i; ok(); }; i.onerror = () => { log("vista 3D: textura em falta", {k}); ok(); }; i.src = "tex/" + k + ".webp?v=854"; })))]);
+  /* v854: mapas de relevo (normais) das paredes, telhados e árvores: a luz do sol passa a apanhar as juntas da pedra, a curva das telhas e o grão do reboco. Chegam depois das cores, sem atrasar o mapa */
+  const NMK = {tile:"telha", telg:"ardosia", conc:"betao", mbet:"betao", cob:"cobertura", mreb:"reboco", mfx:"reboco", mrip:"madeira", mped:"pedra", pedra:"pedra", sebe:"sebe", folha:"folha", casca:"casca"}, NMF = {tile:1.1, telg:.8, conc:.6, mbet:.7, cob:.6, mreb:.45, mfx:.45, mrip:1, mped:1, pedra:1, sebe:1, folha:.9, casca:1}, NMT = {}, NMW = {}; let NMoff = false, NMM = []; const relevoFora = () => { NMoff = true; NMM.forEach(m => { m.normalMap = null; m.needsUpdate = true; }); NMM = []; };
+  const relevoDe = (m, k) => { const f = NMK[k]; if(!f || cfg.fsdLite) return m; const poe = t => { if(NMoff) return; NMM.push(m); m.normalMap = t; m.normalScale.set(-NMF[k], -NMF[k]); m.needsUpdate = true; }; if(NMT[f]){ poe(NMT[f]); return m; } if(NMW[f]){ NMW[f].push(poe); return m; } NMW[f] = [poe];
+    const i = new Image(); i.onload = () => { const t = new T.Texture(i); t.wrapS = t.wrapT = T.RepeatWrapping; t.anisotropy = 4; t.needsUpdate = true; NMT[f] = t; NMW[f].forEach(q => { try{ q(t); }catch(e){} }); try{ map.triggerRepaint(); }catch(e){} }; i.src = "tex/" + f + "_n.webp?v=854"; return m; };
   const NOITE = "rgb(58,66,84)";
   const btc = (k, w, h, n, rec) => { const c = document.createElement("canvas"); c.width = w; c.height = h; const g = c.getContext("2d", {willReadFrequently:true}); if(BT[k]) g.drawImage(BT[k], 0, 0, w, h); else if(rec){ const q = document.createElement("canvas"); q.width = rec.width; q.height = rec.height; q.getContext("2d").putImageData(rec, 0, 0); g.drawImage(q, 0, 0, w, h); return c; } else { g.fillStyle = "#c8c6c0"; g.fillRect(0, 0, w, h); }
     if(n){ g.globalCompositeOperation = "multiply"; g.fillStyle = NOITE; g.fillRect(0, 0, w, h); } return c; };
   const btd = (k, w, h, n, rec) => btc(k, w, h, n, rec).getContext("2d").getImageData(0, 0, w, h);
-  const CHAO = ["agua", "asph", "calc", "grass", "campo", "mato", "chao"];   /* as que o mapa usa; as fachadas só servem às casas em 3D */
+  const CHAO = ["agua", "asph", "calc", "calcP", "grass", "campo", "mato", "chao"];   /* as que o mapa usa; as fachadas só servem às casas em 3D */
+  const QT = cfg.fsdLite ? 1 : 2;
   const IMG = (t, so) => { const n = t === "night"; const agua = waterImg(t, 0);
     return {
-      campo:btd("campo", 256, 256, n), mato:btd("mato", 256, 256, n), chao:btd("chao", 256, 256, n),
+      campo:btd("campo", 256, 256, n), mato:btd("mato", 256, 256, n), chao:btd("chao", 256 * QT, 256 * QT, n),
       agua,
       asph:btd("alcatrao", 512, 256, n, BT.alcatrao ? null : cnv(64, 64, (g, w, h) => { g.fillStyle = n ? "#3b424c" : "#b8bec6"; g.fillRect(0, 0, w, h);
         /* v802: remendos e fissuras no alcatrão */ for(let i = 0; i < 2; i++){ g.fillStyle = n ? "rgba(0,0,0,.12)" : "rgba(60,66,74,.14)"; const x = rnd() * w, y = rnd() * h; g.fillRect(x, y, 8 + rnd() * 14, 6 + rnd() * 10); }
         g.strokeStyle = n ? "rgba(0,0,0,.25)" : "rgba(40,44,50,.28)"; g.lineWidth = .6; g.beginPath(); let cx = rnd() * w, cy = rnd() * h; g.moveTo(cx, cy); for(let i = 0; i < 6; i++){ cx += (rnd() - .5) * 10; cy += rnd() * 6; g.lineTo(cx, cy); } g.stroke();
         for(let i = 0; i < 900; i++){ const v = rnd(); g.fillStyle = v > .5 ? (n ? "rgba(255,255,255,.07)" : "rgba(255,255,255,.22)") : "rgba(0,0,0,.08)"; g.fillRect(rnd() * w, rnd() * h, 1 + rnd() * 1.5, 1 + rnd() * 1.5); } })),
       calc:btd("calcada", 128, 128, n, BT.calcada ? null : cnv(32, 32, (g, w, h) => { g.fillStyle = n ? "#262b32" : "#d9d5cc"; g.fillRect(0, 0, w, h); for(let y = 0; y < h; y += 6) for(let x = (y / 6 % 2) * 3; x < w; x += 6){ const c = (n ? 70 : 228) + rnd() * 18; g.fillStyle = `rgb(${c},${c - 2},${c - 6})`; g.fillRect(x + .6, y + .6, 4.8, 4.8); } })),
-      grass:btd("relva", 256, 256, n, BT.relva ? null : cnv(64, 64, (g, w, h) => { g.fillStyle = n ? "#0e1912" : "#b9d6a4"; g.fillRect(0, 0, w, h);
+      calcP:btd("calcada", 64 * QT, 64 * QT, n), grass:btd("relva", 256 * QT, 256 * QT, n, BT.relva ? null : cnv(64, 64, (g, w, h) => { g.fillStyle = n ? "#0e1912" : "#b9d6a4"; g.fillRect(0, 0, w, h);
         for(let i = 0; i < 700; i++){ g.fillStyle = rnd() > .5 ? (n ? "rgba(70,110,75,.12)" : "rgba(70,130,60,.18)") : (n ? "rgba(0,0,0,.2)" : "rgba(255,255,230,.2)"); g.fillRect(rnd() * w, rnd() * h, 1, 2 + rnd() * 2); } })),
       /* v812: fachadas novas. 64 unidades = 2 pisos (7 m × 6,4 m); o y do desenho cresce para baixo (rés-do-chão em baixo).
          cas0–cas3: construção tradicional portuguesa (para os edifícios com telhado) — cal branca, barra e cunhais pintados
@@ -236,7 +241,7 @@
                 g.fillStyle = n ? "rgba(120,140,160,.16)" : "rgba(170,200,215,.5)"; g.fillRect(2, y0 + 19, 36, 8); g.fillStyle = n ? "#30353c" : "#fbfbfa"; g.fillRect(0, y0 + 27, 40, 2.4); g.fillStyle = "rgba(0,0,0,.22)"; g.fillRect(0, y0 + 29.4, 40, .7); } } }); });
         return O; })()),
     }; };
-  const PR = k => 1;
+  const PR = k => /^(grass|chao|calcP)$/.test(k) && !cfg.fsdLite ? 2 : 1;   /* v854: o dobro do detalhe na relva e no chão. O mapa guarda uma cópia destas imagens por cada bloco: com 1024 px ficava 3 vezes mais pesado para o processador */
   const putImgs = (t, upd) => { const I = IMG(t, 1); CHAO.map(k => [k, I[k]]).forEach(([k, v]) => { try{ if(map.hasImage(k)) map.updateImage(k, v); else map.addImage(k, v, {pixelRatio:PR(k)}); }catch(e){} }); };
 
   /* ---------- mapa ---------- */
@@ -771,6 +776,8 @@
   /* v847: materiais das moradias modernas — reboco liso, ripado de madeira, painel antracite, vãos envidraçados de caixilho preto, porta, portão de garagem, telha plana cinzenta e painéis solares */
   const texMod = (k, n) => { const c = document.createElement("canvas"), W2 = c.width = k === "mvid" || k === "mvidL" || k === "mgar" ? 512 : 256, H2 = c.height = 256, g = c.getContext("2d"), R = (x, y, w, h, f) => { g.fillStyle = f; g.fillRect(x, y, w, h); };
     const grao = (q, a) => { for(let i = 0; i < q; i++) R(Math.random() * W2, Math.random() * H2, 2, 2, Math.random() > .5 ? `rgba(255,255,255,${a})` : `rgba(0,0,0,${a})`); };
+    const foto = {mreb:"reboco", mfx:"reboco", mrip:"madeira", mped:"pedra", mbet:"betao", telg:"ardosia"}[k]; if(foto && BT[foto]){ c.width = c.height = 512; g.drawImage(BT[foto], 0, 0, 512, 512); if(k === "mbet") [[.14, .14], [.36, .14], [.14, .36], [.36, .36]].forEach(([x, y]) => [0, .5].forEach(a => [0, .5].forEach(b => { g.fillStyle = "rgba(40,40,40,.5)"; g.beginPath(); g.arc((x + a) * 512, (y + b) * 512, 4, 0, 7); g.fill(); })));
+      if(n){ g.globalCompositeOperation = "multiply"; g.fillStyle = /^m(reb|fx)$/.test(k) ? "#5a5e66" : NOITE; g.fillRect(0, 0, 512, 512); } return c; }
     if(k === "mreb" || k === "mfx"){ R(0, 0, W2, H2, n ? "#565a61" : "#ffffff"); grao(1500, .018); }
     else if(k === "mrip"){ R(0, 0, W2, H2, n ? "#1c130c" : "#6d4a2e"); for(let x = 0; x < W2; x += 16){ const l = Math.random() * 10; R(x + 2, 0, 12, H2, n ? `hsl(26,38%,${11 + l / 3}%)` : `hsl(27,42%,${38 + l}%)`); R(x + 2, 0, 2, H2, "rgba(255,220,180,.16)"); for(let i = 0; i < 5; i++) R(x + 4 + Math.random() * 8, Math.random() * H2, 1, 30 + Math.random() * 60, "rgba(40,20,8,.18)"); } }
     else if(k === "mesc"){ R(0, 0, W2, H2, n ? "#121417" : "#43474c"); grao(900, .03); for(let y = 0; y < H2; y += 64) R(0, y, W2, 2, "rgba(0,0,0,.28)"); for(let x = 0; x < W2; x += 128) R(x, 0, 2, H2, "rgba(0,0,0,.28)"); }
@@ -813,7 +820,7 @@
       else if(t === 10){ for(let i = 0; i < 3; i++) vid(i * 2.4 + .05, y + .08, 2.3, 2.45, "#1c2126", {}); R(0, y + 2.6, W, .5, N("#2b343b")); }
       else { vid(.35, y + .6, W - .7, 1.55, "", {f:4}); R(0, y + 2.75, W, .05, "rgba(0,0,0,.18)"); } } };
   const texOf = (k, rep) => { const key = H3.th + k; if(H3.tex[key]) return H3.tex[key]; const nt = H3.th === "night";
-    let img = null; if(/^(mreb|mfx|mrip|mesc|mped|mbet|mvid|mvidL|mjan|mjanL|mjt[0-2]L?|mptr|mpor|mgar|msol|telg)$/.test(k)) img = texMod(k, nt); else if(/^p[rs]A/.test(k)) img = texPre(k, nt); else if((k === "tile" && BT.telha) || (k === "conc" && BT.betao)) img = btc(k === "tile" ? "telha" : "betao", 512, 512, nt); else if(k === "folha" || k === "casca" || ((k === "pedra" || k === "sebe") && BT[k])) img = btc(k, 256, 256, nt); else if(k === "shop" || k === "tile" || k === "conc" || k === "cap" || k === "muro" || k === "muroT" || k === "pedra" || k === "sebe" || k === "portao"){ const c = document.createElement("canvas"); c.width = c.height = 128; const g = c.getContext("2d"), n = H3.th === "night";
+    let img = null; if(/^(mreb|mfx|mrip|mesc|mped|mbet|mvid|mvidL|mjan|mjanL|mjt[0-2]L?|mptr|mpor|mgar|msol|telg)$/.test(k)) img = texMod(k, nt); else if(/^p[rs]A/.test(k)) img = texPre(k, nt); else if((k === "tile" && BT.telha) || (/^(conc|cob)$/.test(k) && BT.betao)) img = btc(k === "tile" ? "telha" : k === "cob" && BT.cobertura ? "cobertura" : "betao", k === "conc" ? 512 : 1024, k === "conc" ? 512 : 1024, nt); else if(k === "folha" || k === "casca" || ((k === "pedra" || k === "sebe") && BT[k])) img = btc(k, 512, 512, nt); else if(k === "shop" || k === "tile" || k === "conc" || k === "cap" || k === "muro" || k === "muroT" || k === "pedra" || k === "sebe" || k === "portao"){ const c = document.createElement("canvas"); c.width = c.height = 128; const g = c.getContext("2d"), n = H3.th === "night";
         if(k === "tile"){ g.fillStyle = n ? "#3a1a14" : "#b4553a"; g.fillRect(0, 0, 128, 128); for(let y = 0; y < 128; y += 16){ g.fillStyle = n ? "rgba(0,0,0,.35)" : "rgba(80,25,10,.45)"; g.fillRect(0, y + 13, 128, 3); for(let x = (y / 16 % 2) * 8; x < 128; x += 16){ g.fillStyle = `rgba(${n ? 30 : 255},${n ? 10 : 160},${n ? 5 : 120},${.08 + Math.random() * .14})`; g.fillRect(x + 1, y, 14, 13); g.fillStyle = "rgba(0,0,0,.18)"; g.fillRect(x, y, 1, 13); } } }
         else if(k === "sebe"){ g.fillStyle = n ? "#121c0e" : "#4f7038"; g.fillRect(0, 0, 128, 128); }
         else if(k === "muroT" || k === "pedra"){ g.fillStyle = n ? "#2c2a26" : k === "pedra" ? "#a39880" : "#f3efe4"; g.fillRect(0, 0, 128, 128); g.fillStyle = n ? "#3a2418" : "#b0694a"; if(k === "muroT") g.fillRect(0, 0, 128, 12); g.fillStyle = "rgba(0,0,0,.14)"; g.fillRect(0, 12, 128, 3); g.fillStyle = n ? "#2b2620" : "#c9b48a"; if(k === "muroT") g.fillRect(0, 104, 128, 24); }
@@ -828,14 +835,14 @@
           g.fillStyle = n ? "#1b1e22" : "#5f666d"; for(let x = 6; x <= 122; x += 29) g.fillRect(x - 1.5, 30, 3, 90); g.fillRect(6, 118, 116, 4); }
         img = c; }
     else { if(H3.imgTh !== H3.th){ H3.img = IMG(H3.th); H3.imgTh = H3.th; } const I = H3.img[k]; if(!I) return null; const c = document.createElement("canvas"); c.width = I.width; c.height = I.height; c.getContext("2d").putImageData(I, 0, 0); img = c; }
-    if(/^(cas|muro|shop)/.test(k)) suja(img, /^cas[0-3]/.test(k)); else if(/^pre/.test(k)) suja(img, false);
-    const t = new T.CanvasTexture(img); t.wrapS = t.wrapT = T.RepeatWrapping; t.encoding = T.sRGBEncoding; t.anisotropy = 8; if((k === "tile" && BT.telha) || (k === "conc" && BT.betao)) t.repeat.set(.5, .5); H3.tex[key] = t; return t; };
+    if(/^p[rs]A/.test(k)) suja(img, false); else if(/^(cas|muro|shop)/.test(k)) suja(img, /^cas[0-3]/.test(k)); else if(/^pre/.test(k)) suja(img, false);
+    const t = new T.CanvasTexture(img); t.wrapS = t.wrapT = T.RepeatWrapping; t.encoding = T.sRGBEncoding; t.anisotropy = 8; if((k === "tile" && BT.telha) || (/^(conc|cob)$/.test(k) && BT.betao)) t.repeat.set(.5, .5); H3.tex[key] = t; return t; };
   const MATS = {};
   const matOf = (k, opt) => { const key = H3.th + k + JSON.stringify(opt || {}); if(MATS[key]) return MATS[key]; const n = H3.th === "night", map = texOf(k);
     const m = new T.MeshLambertMaterial(Object.assign({map, color:0xffffff}, opt || {}));
     if(/^m(vid|jan|por|gar|jt|ptr)/.test(k)){ m.polygonOffset = true; m.polygonOffsetFactor = -2; m.polygonOffsetUnits = -4; } else if(/^m(rip|esc|ped|bet|fx)$/.test(k)){ m.polygonOffset = true; m.polygonOffsetFactor = -1; m.polygonOffsetUnits = -2; }
     if(n && /^(cas|pre|p[rs]A|shop|mvidL|mjanL|mjt[0-2]L)/.test(k)){ m.emissive = new T.Color(0xffffff); m.emissiveMap = map; m.emissiveIntensity = k === "shop" ? .55 : /^m/.test(k) ? .85 : /^p[rs]/.test(k) ? .7 : .3; }
-    MATS[key] = m; return m; };
+    relevoDe(m, k); MATS[key] = m; return m; };
   /* acumula triângulos por material (um desenho por material) */
   const Bk = () => ({p:[], u:[], c:[], a:[]});   /* a = casa a que pertence cada vértice (−1 = segue o chão) */
   const tri = (B, a, b, c, ua, ub, uc, nrm) => {   /* garante a face virada para nrm */
@@ -850,7 +857,8 @@
   const walls = (B, R, y0, y1, tw, th2, vOff) => { const A = ringArea(R); let acc = 0;
     for(let i = 0; i < R.length; i++){ const a = R[i], b = R[(i + 1) % R.length], dx = b[0] - a[0], dz = b[1] - a[1], L = Math.hypot(dx, dz); if(L < .05) continue;
       const nrm = A > 0 ? [dz / L, 0, -dx / L] : [-dz / L, 0, dx / L], u0 = acc / tw, u1 = (acc + L) / tw, v0 = (y0 + (vOff || 0)) / th2, v1 = (y1 + (vOff || 0)) / th2; acc += L;
-      quad(B, [a[0], y0, a[1]], [b[0], y0, b[1]], [b[0], y1, b[1]], [a[0], y1, a[1]], [u0, v0], [u1, v0], [u1, v1], [u0, v1], nrm); } };
+      quad(B, [a[0], y0, a[1]], [b[0], y0, b[1]], [b[0], y1, b[1]], [a[0], y1, a[1]], [u0, v0], [u1, v0], [u1, v1], [u0, v1], nrm);
+      if(B.c && y0 <= .05 && y1 - y0 > 2 && L > 1) for(let k = B.p.length / 3 - 6; k < B.p.length / 3; k++) if(B.p[k * 3 + 1] === y0){ B.c[k * 3] *= .8; B.c[k * 3 + 1] *= .79; B.c[k * 3 + 2] *= .77; } } };   /* v854: base das paredes mais escura (salpicos e sombra do chão) */
   const capFlat = (B, R, y, s) => { try{ const ix = T.ShapeUtils.triangulateShape(R.map(p => new T.Vector2(p[0], p[1])), []);
       ix.forEach(([i, j, k]) => tri(B, [R[i][0], y, R[i][1]], [R[j][0], y, R[j][1]], [R[k][0], y, R[k][1]], [R[i][0] / s, R[i][1] / s], [R[j][0] / s, R[j][1] / s], [R[k][0] / s, R[k][1] / s], [0, 1, 0])); }catch(e){} };
   const obox = (B, cx, cz, ux, uz, L, D, y0, y1) => {   /* caixa orientada: comprimento L ao longo de (ux,uz), profundidade D */
@@ -1065,7 +1073,7 @@
         const ft = bd.__ft || "", est = !bd.rel && (ft === "t" || (!ft && !flat && (!!rT || id % 5 > 2))), vr = est ? -1 : qual(id, (R[0][0] + R[1][0]) / 2, (R[0][1] + R[1][1]) / 2, flat), c2 = est ? (wT || [[.985, .98, .965], [.97, .955, .92], [.99, .985, .975], [.95, .9, .78], [.98, .97, .95]][(id >> 1) % 5]) : wT || (vr === 1 || vr === 6 ? PAL[id % 2 * 4] : vr === 8 ? [.93, .925, .9] : PAL2[(id * 7 + vr) % PAL2.length]); H3.tint = vr === 7 ? null : c2; walls(bk(vr === 7 ? "mbet" : "mreb"), R, 0, H, vr === 7 ? 2.8 : 4, vr === 7 ? 2.8 : 4); H3.tint = null; vaos(R, H, id, bd, flat, c2, est, vr); H3.nv = H3.nv || {}; H3.nv[est ? "tradicional" : "moderna" + (vr + 1)] = (H3.nv[est ? "tradicional" : "moderna" + (vr + 1)] || 0) + 1;
         if(!flat){ H3.tint = rT; (bd.__rs || [o]).forEach(q => hipRoof(bk(est ? "tile" : "telg"), q, H, bd.__enc ? .02 : .35)); H3.tint = null; capFlat(bk("conc"), R, H - .15, 3); if(est && id % 3 && !bd.__enc){ const q = (bd.__rs || [o])[0], a = q.u0 + (q.u1 - q.u0) * .3, b = q.v0 + (q.v1 - q.v0) * .3, x = a * q.ux + b * q.vx, z = a * q.uz + b * q.vz; H3.tint = [1, 1, 1]; obox(bk("mreb"), x, z, q.ux, q.uz, .75, .6, H, H + 2.5); obox(bk("mreb"), x, z, q.ux, q.uz, .95, .8, H + 2.5, H + 2.68); H3.tint = null; } }
         else if(est){ H3.tint = rT; capFlat(bk("tile"), R, H + .06, 2.2); H3.tint = [1, 1, 1]; walls(bk("mreb"), R, H, H + .08, 4, 4); H3.tint = null; }   /* telha, mas a planta não dá para desenhar as águas */
-        else { H3.tint = cor; walls(bk("mreb"), R, H, H + .24, 4, 4); H3.tint = null; walls(bk("cap"), R, H + .24, H + .32, 3, 3); capFlat(bk("conc"), R, H + .05, 3);
+        else { H3.tint = cor; walls(bk("mreb"), R, H, H + .24, 4, 4); H3.tint = null; walls(bk("cap"), R, H + .24, H + .32, 3, 3); capFlat(bk("cob"), R, H + .05, 3);
           if(id % 3 === 0 && A > 60 && o.u1 - o.u0 > 7 && o.v1 - o.v0 > 6 && fit > .8){ const cu = (o.u0 + o.u1) / 2, cv = (o.v0 + o.v1) / 2, q = (a, b, y) => [(cu + a) * o.ux + (cv + b) * o.vx, y, (cu + a) * o.uz + (cv + b) * o.vz]; [-1.9, 1.9].forEach(k => quad(bk("msol"), q(k - 1.7, -1.1, H + .15), q(k + 1.7, -1.1, H + .15), q(k + 1.7, 1.1, H + .75), q(k - 1.7, 1.1, H + .75), [0, 0], [1, 0], [1, 1], [0, 1], [0, 1, 0])); } }
         H3.tint = null; return; }
       /* prédio */
@@ -1084,7 +1092,7 @@
           if(fr && dc < 110 && (v === 0 || v === 4)){ const f = L / nm / TW, V = v === 4 ? [[.3, L - .3]] : Array.from({length:Math.min(nm, 5)}, (_, i) => { const a = i * L / nm; return [a + .5 * f, a + 5.2 * f]; });
             for(let y = gH + 3.1; y < H - 2; y += 3.1) V.forEach(([a, b]) => { const q = pt(w, (a + b) / 2, 0, .6); obox(bk("mreb"), q[0], q[2], w.ux, w.uz, b - a, 1.2, y - .2, y); face("glass", w, a, b, y, y + 1, 1.18, 1, 0, 1); }); } });
         if(tl){ H3.tint = rT; hipRoof(bk("tile"), o, H, bd.__enc ? .02 : .4); H3.tint = null; capFlat(bk("conc"), R, H - .15, 3); return; }
-        H3.tint = v === 10 ? [.3, .33, .36] : v === 3 ? [.63, .45, .37] : [.95, .945, .93]; walls(bk("mreb"), R, H, H + .72, 4, 4); H3.tint = null; walls(bk("cap"), R, H + .72, H + .84, 3, 3); if(ft === "t") capFlat(bk("tile"), R, H + .3, 2.2); else capFlat(bk("conc"), R, H + .1, 3);
+        H3.tint = v === 10 ? [.3, .33, .36] : v === 3 ? [.63, .45, .37] : [.95, .945, .93]; walls(bk("mreb"), R, H, H + .72, 4, 4); H3.tint = null; walls(bk("cap"), R, H + .72, H + .84, 3, 3); if(ft === "t") capFlat(bk("tile"), R, H + .3, 2.2); else capFlat(bk("cob"), R, H + .1, 3);
         if(A > 220 && ft !== "t"){ H3.tint = [.92, .92, .9]; obox(bk("mreb"), cx, cz, o.ux, o.uz, 3.4, 2.8, H, H + 2.6); H3.tint = null; if(id % 2 && Math.min(o.u1 - o.u0, o.v1 - o.v0) > 12 && A / o.area > .85) [-1, 1].forEach(q => { const e = 4.2 * q, x = cx + o.ux * e, z = cz + o.uz * e; obox(bk("mesc"), x, z, o.ux, o.uz, 1.5, 1.1, H + .1, H + 1.1); }); } } };
     const LB = (D.bld || []).filter(b => b.pts && b.pts.length).map(b => [Math.hypot((b.pts[0][0] - c0.lat) * 110540, (b.pts[0][1] - c0.lng) * 87000), b]).sort((a, b) => a[0] - b[0]).map((x, i) => { if(i === 700) RZ = Math.max(90, Math.min(400, x[0] - 25)); return x[1]; });   /* as mais perto primeiro; se houver mais de 700, a zona encolhe */ for(let i = 0; i < LB.length; i++){ casa(LB[i]); if(i % 8 === 7 && await pausa(tok)) return n; }
     H3.anc = null; H3.tint = null; if(await pausa(tok)) return n;
@@ -1113,7 +1121,7 @@
         if(!near(unmxG(cx, cz), 520)) return; if(q.t === 2){ JP.push(LLs(cres(5.5))); return; } JG.push(LLs(cres(q.t === 1 ? 6 : 9.5))); JP.push(LLs(cres(1.5)));   /* relva até à do vizinho e uma faixa de calçada junto às paredes */
         if(AR.length < 420 && livre && near(unmxG(cx, cz), 260)) R.forEach((p, i) => { const h = (Math.abs(q.id | 0) * 7 + i * 13) % 10; if(h > 4) return; const l = Math.hypot(p[0] - cx, p[1] - cz) || 1, e = 2.3 + h * .35, x = p[0] + (p[0] - cx) / l * e, z = p[1] + (p[1] - cz) / l * e; if(livre(x, z, 3.4)) AR.push({x, z, s:.45 + h * .11, h}); }); });
       ENT.forEach(R => JP.push(LLs(R))); setGx("jardG", JG); setGx("jardP", JP); H3.jard = {jardins:JG.length, entradas:ENT.length, arbustos:AR.length};
-      if(AR.length){ const m = new T.InstancedMesh(vira(new T.IcosahedronGeometry(1, 2)), new T.MeshLambertMaterial({map:texOf("folha"), color:0xffffff}), AR.length), M4 = new T.Matrix4(), Q = new T.Quaternion(), V = new T.Vector3(), S = new T.Vector3(), up = new T.Vector3(0, 1, 0), c = new T.Color(); AR.forEach((f, i) => { m.setMatrixAt(i, M4.compose(V.set(f.x, f.s * .55, f.z), Q.setFromAxisAngle(up, f.h), S.set(f.s, f.s * .85, f.s))); m.setColorAt(i, c.set([0x4f7a35, 0x3f6b30, 0x6c8a3c, 0x7d9148, 0x587f3a][f.h % 5]).multiplyScalar(night ? .9 : 1.5)); }); m.castShadow = m.receiveShadow = true; G.add(m); } }catch(e){ log("vista 3D: jardins falharam", {e:String(e).slice(0, 90)}); }
+      if(AR.length){ const m = new T.InstancedMesh(vira(new T.IcosahedronGeometry(1, 2)), relevoDe(new T.MeshLambertMaterial({map:texOf("folha"), color:0xffffff}), "folha"), AR.length), M4 = new T.Matrix4(), Q = new T.Quaternion(), V = new T.Vector3(), S = new T.Vector3(), up = new T.Vector3(0, 1, 0), c = new T.Color(); AR.forEach((f, i) => { m.setMatrixAt(i, M4.compose(V.set(f.x, f.s * .55, f.z), Q.setFromAxisAngle(up, f.h), S.set(f.s, f.s * .85, f.s))); m.setColorAt(i, c.set([0x4f7a35, 0x3f6b30, 0x6c8a3c, 0x7d9148, 0x587f3a][f.h % 5]).multiplyScalar(night ? .9 : 1.5)); }); m.castShadow = m.receiveShadow = true; G.add(m); } }catch(e){ log("vista 3D: jardins falharam", {e:String(e).slice(0, 90)}); }
     if(nRec || nBico) log("vista 3D: fachadas sobrepostas corrigidas", {separadas:nRec, daPropriaCasa:nProp, bicos:nBico}); window.__fsdFG = FG;
     if(await pausa(tok)) return n;
     const mats = {conc:matOf("conc"), cap:matOf("cap"), tile:matOf("tile", {side:T.DoubleSide}), shop:matOf("shop"), glass:new T.MeshLambertMaterial({color:night ? 0x3a4a5a : 0xa9c6d8, transparent:true, opacity:.45, side:T.DoubleSide, depthWrite:false})};
@@ -1209,8 +1217,8 @@
     /* árvores por espécie (do OSM quando existe; senão pela zona: avenidas → palmeiras/plátanos, parques → pinheiro manso/oliveira) */
     try{ const TG = treeGeo(), kinds = ["round", "pine", "palm", "olive", "cypress"], by = {}; kinds.forEach(k => by[k] = []);
       TR.forEach((p, i) => { let k = p[2] || ""; if(!TREE[k]){ const h = (Math.abs(Math.round(p[0] * 1e5) * 31 + Math.round(p[1] * 1e5) * 17)) % 20; k = p.av ? (h < 7 ? "palm" : "round") : h < 9 ? "round" : h < 13 ? "pine" : h < 17 ? "olive" : h < 19 ? "palm" : "cypress"; } by[k].push(p); });
-      const trunkM = new T.MeshLambertMaterial({map:texOf("casca"), color:0x9c8468}), col = new T.Color();
-      kinds.forEach(k => { const L = by[k]; if(!L.length) return; const tg = TREE[k], cm = new T.MeshLambertMaterial({map:texOf("folha"), color:0xffffff, emissive:night ? 0x0a120a : 0x0c1408});
+      const trunkM = relevoDe(new T.MeshLambertMaterial({map:texOf("casca"), color:0x9c8468}), "casca"), col = new T.Color();
+      kinds.forEach(k => { const L = by[k]; if(!L.length) return; const tg = TREE[k], cm = relevoDe(new T.MeshLambertMaterial({map:texOf("folha"), color:0xffffff, emissive:night ? 0x0a120a : 0x0c1408}), "folha");
         /* v844: mais escura por baixo e com um ligeiro balanço ao vento (feito na placa gráfica) */
         cm.onBeforeCompile = sh => { sh.uniforms.uT = props.wind || (props.wind = {value:0}); sh.vertexShader = "uniform float uT; varying float vAo;\n" + sh.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\n vAo = .66 + .42 * (normal.y * .5 + .5); { float f = instanceMatrix[3].x * .7 + instanceMatrix[3].z * .5, h = max(0., position.y - 1.5) * .022; transformed.x += sin(uT * 1.3 + f + position.y * .5) * h; transformed.z += cos(uT * 1.05 + f * 1.3 + position.x) * h * .8; }"); sh.fragmentShader = "varying float vAo;\n" + sh.fragmentShader.replace("#include <color_fragment>", "#include <color_fragment>\n diffuseColor.rgb *= vAo;"); }; cm.customProgramCacheKey = () => "arv";
         const place = (x, i) => { const q = mx(x[0], x[1]), sc = .78 + ((i * 37) % 10) / 22; M4.compose(V.set(q.x, 0, q.z), Q.setFromAxisAngle(new T.Vector3(0, 1, 0), (i * 2.39) % 6.28), S.set(sc, sc * (.9 + ((i * 13) % 5) / 20), sc)); };
@@ -1748,6 +1756,7 @@
       if(m0 <= 38 && Q2.res > 1){ res(1); Q2.teto = Q2.teto || 1.01; }
       else if(RLF() && Q2.sr && shOK()){ Q2.sr = false; Q2.srNo = 1; srG(0); ql({sem:"sombras (relevo)"}); }
       else if(Q2.res > 1) res(Q2.res > 1.3 ? 1.25 : 1);
+      else if(!NMoff && !cfg.fsdLite){ relevoFora(); ql({sem:"relevo das paredes e telhas"}); }
       else if(Q2.res === 1) res(.85);
       else if(Q2.shadows && !RLF()){ Q2.shadows = false; ql({sem:"sombras"}); }
       else if(Q2.parked){ Q2.parked = false; propKey = ""; ql({sem:"carros estacionados"}); }
@@ -1764,7 +1773,7 @@
       else if(!Q2.subiu && ema < 20){ if(!Q2.upT) Q2.upT = t; else if(t - Q2.upT > 25000){ if(!Q2.parked){ Q2.parked = true; propKey = ""; Q2.upT = 0; } else if(RLF() && !Q2.sr && !Q2.srNo && shOK()){ Q2.sr = true; Q2.srT = t; Q2.upT = 0; log("vista 3D: sombras com relevo ligadas", {ms:Math.round(ema)}); } else if(i >= 0 && i < ST.length - 1 && ST[i + 1] < (Q2.teto || 9)){ Q2.subiu = t; muda(ST[i + 1], "vista 3D: resolução sobe"); } } }
       else if(ema >= 20) Q2.upT = 0; }
    /* v832: o relevo é escolha tua — só sai no fim, se continuar mesmo lento */
-    if(t - lastLog > (BL.first ? 60000 : 25000) && BL.q > 60 && !window.__fsdPhoto){ BL.first = 1; lastLog = t; if(!frame.gpu){ try{ frame.gpu = String(window.__carTier().gpu || "?").slice(0, 90); }catch(e){ frame.gpu = "?"; } } const cv = map.getCanvas(); if(ready) aaMede(Math.round(BL.s / BL.q)); log("vista 3D: fluidez", {ms:Math.round(BL.s / BL.q), arestas:AA, resolucao:Q2.res, js_ms:+(BL.js / Math.max(1, BL.jn)).toFixed(1), mover_ms:+((BL.mv || 0) / BL.q).toFixed(1), imagens:BL.q, tela:cv.width + "x" + cv.height, sombras:RLF() ? Q2.sr : Q2.shadows, placa:frame.gpu, marcadores:marks.size, pior_ms:Math.round(BL.max), bloqueios:BL.n, relevo:RLF(), mosaicos:RLF() ? BL.mt || 0 : 0, vista:cfg.fsdView | 0, filas:(window.__TR && window.__TR.jams || []).length, motor:"maplibre"}); BL.mv = BL.mt = BL.max = BL.n = BL.q = BL.s = BL.js = BL.jn = 0; }
+    if(t - lastLog > (BL.first ? 60000 : 25000) && BL.q > 60 && !window.__fsdPhoto){ BL.first = 1; lastLog = t; if(!frame.gpu){ try{ frame.gpu = String(window.__carTier().gpu || "?").slice(0, 90); }catch(e){ frame.gpu = "?"; } } const cv = map.getCanvas(); if(ready) aaMede(Math.round(BL.s / BL.q)); log("vista 3D: fluidez", {ms:Math.round(BL.s / BL.q), arestas:AA, resolucao:Q2.res, relevoTexturas:!NMoff, js_ms:+(BL.js / Math.max(1, BL.jn)).toFixed(1), mover_ms:+((BL.mv || 0) / BL.q).toFixed(1), imagens:BL.q, tela:cv.width + "x" + cv.height, sombras:RLF() ? Q2.sr : Q2.shadows, placa:frame.gpu, marcadores:marks.size, pior_ms:Math.round(BL.max), bloqueios:BL.n, relevo:RLF(), mosaicos:RLF() ? BL.mt || 0 : 0, vista:cfg.fsdView | 0, filas:(window.__TR && window.__TR.jams || []).length, motor:"maplibre"}); BL.mv = BL.mt = BL.max = BL.n = BL.q = BL.s = BL.js = BL.jn = 0; }
     const H = document.body.classList.contains("nvFull") ? box.clientHeight : box.clientHeight - 66;
     if(Math.abs(el.clientHeight - H) > 2){ el.style.height = H + "px"; map.resize(); }
     if(t - (frame.tu || 0) > 300){ frame.tu = t; try{ tunVe(); }catch(e){} }
