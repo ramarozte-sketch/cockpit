@@ -3699,7 +3699,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v863";
+const APP_VERSION = "v864";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -10967,7 +10967,7 @@ function nvOnPos(lat, lon, src){
   if(!isFinite(lat) || !isFinite(lon)) return;
   if(src === "gps") nv.lastGps = Date.now();
   nv.pos = {lat, lon};
-  if(nvMap){ if(!nvMap.hasLayer(nvCarMk)) nvCarMk.addTo(nvMap); if(window.__nvAnimTo && nv.active) window.__nvAnimTo(lat, lon); else { nvCarMk.setLatLng([lat, lon]); if(nv.follow && nv.active) nvMap.setView([lat, lon], Math.max(nvMap.getZoom(), 16), {animate:true}); } }
+  if(nvMap){ if(!nvMap.hasLayer(nvCarMk)) nvCarMk.addTo(nvMap); if(window.__nvAnimTo && (nv.active || window.__ckPas)) window.__nvAnimTo(lat, lon); else { nvCarMk.setLatLng([lat, lon]); if(nv.follow && nv.active) nvMap.setView([lat, lon], Math.max(nvMap.getZoom(), 16), {animate:true}); } }
   if(!nv.r || !nv.active) return;
   const pr = nvProject(lat, lon);
   /* v836/v841: fora do percurso = longe da linha (30 m, ou mais se o GPS for impreciso) OU já noutra rua: a mais de 12 m e com outro rumo, ou em sentido contrário.
@@ -27355,8 +27355,7 @@ body.layout-tesla .view.navview{height:calc(100vh - 160px)}
 </script>
 <style>
 /* v745: Mapa em ecrã total durante a navegação (só o essencial) */
-#nvFullBtn{display:none}
-body.nvOn #nvFullBtn{display:inline-flex;align-items:center}
+#nvFullBtn,body.nvOn #nvFullBtn{display:inline-flex;align-items:center}body.nvWzFull:not(.nvOn) #nvFullBtn{display:inline-flex}body.nvPas #nvFullInfo{display:none !important}body:not(.nvOn) #nvFullBtn{order:-1}
 #nvFullInfo{display:none}
 body.nvFull header.top,body.nvFull nav.rail,body.nvFull #tsPanel,body.nvFull .navside,body.nvFull #kikoBox,body.nvFull #avBox{display:none !important}
 body.nvFull .navmapbox{position:fixed !important;inset:0 !important;z-index:8000 !important;width:100vw !important;height:100vh !important;max-height:none !important;border-radius:0 !important;margin:0 !important}
@@ -27417,17 +27416,23 @@ body.nvFull .nvmapbtns{z-index:1000}
     info.innerHTML = '<div class="fi"><span>Chegada</span><b id="nfEta">--</b></div><div class="fi"><span>Falta</span><b id="nfDist">--</b></div><div class="fi"><span>Tempo</span><b id="nfTime">--</b></div>';
     mb.appendChild(info);
     const fit = () => { try{ nvMap && nvMap.invalidateSize(); }catch(e){} setTimeout(() => { try{ nvMap && nvMap.invalidateSize(); }catch(e){} }, 300); };
-    const set = on => { document.body.classList.toggle("nvFull", on); b.textContent = on ? "✕ Sair do ecrã total" : "⛶ Ecrã total"; fit();
-      try{ if(on && typeof nv !== "undefined" && nv.pos && nvMap) nvMap.setView([nv.pos.lat, nv.pos.lon], Math.max(nvMap.getZoom(), 16)); }catch(e){}
+    /* v864: ecrã total também sem viagem. Sem percurso (ou com o anterior já terminado), o mapa segue o carro; com um percurso ainda por iniciar, vê-se o percurso inteiro */
+    let foi = false, R0 = null; const navega = () => typeof nv !== "undefined" && !!nv.active;
+    const passeio = on => { if(on === !!window.__ckPas) return; if(on){ const p = nv.pos || carPos(); if(!nv.pos && !(p.z > 7) && !(RD.gps && isFinite(RD.gps.lat))) return; if(nv.r){ R0 = nv.r; nv.r = null; } window.__ckPas = true; nv.follow = true; nvTrack(); try{ keepAwake(true); }catch(e){} const q = nv.pos || (RD.gps && isFinite(RD.gps.lat) ? RD.gps : p); nvOnPos(q.lat, q.lon, "ini"); }
+      else { window.__ckPas = false; if(!navega()){ nvUntrack(); if(R0 && !nv.r) nv.r = R0; try{ nvOnPos(nv.pos.lat, nv.pos.lon, "ini"); }catch(e){} } R0 = null; }
+      document.body.classList.toggle("nvPas", on); try{ LZ.log("mapa: a passear sem percurso", {ligado:on}); }catch(e){} };
+    const _pStop = nvStop; nvStop = function(){ const x = _pStop.apply(this, arguments); nv.fimR = nv.r; return x; }; $("nvEnd").onclick = () => nvStop();
+    const set = on => { foi = navega(); if(on && !foi && nv.r){ try{ nvMap.fitBounds(nv.r.pts, {padding:[60, 60], animate:false}); }catch(e){} } document.body.classList.toggle("nvFull", on); document.body.classList.toggle("nvOn", navega() || on); if(!on) passeio(false); else if(!foi && (!nv.r || nv.fimR === nv.r)) passeio(true); b.textContent = on ? "✕ Sair do ecrã total" : "⛶ Ecrã total"; fit();
+      try{ if(on && (navega() || window.__ckPas) && nv.pos && nvMap) nvMap.setView([nv.pos.lat, nv.pos.lon], Math.max(nvMap.getZoom(), 16)); }catch(e){}
       try{ LZ.log("mapa: ecrã total", {on}); }catch(e){} };
     b.onclick = e => { e.preventDefault(); set(!document.body.classList.contains("nvFull")); };
     document.addEventListener("keydown", e => { if(e.key === "Escape" && document.body.classList.contains("nvFull")) set(false); });
     const T = id => (document.getElementById(id) || {}).textContent || "--";
     setInterval(() => { try{
       const act = typeof nv !== "undefined" && !!nv.active, view = typeof currentView === "undefined" || currentView === "nav";
-      document.body.classList.toggle("nvOn", act);
+      const cheio = document.body.classList.contains("nvFull"); document.body.classList.toggle("nvOn", act || cheio);
       const wz = (cfg.nvMapSrc || "osm") === "waze"; document.body.classList.toggle("nvWzFull", wz);
-      if(document.body.classList.contains("nvFull") && ((!act && !wz) || !view)) set(false);
+      if(cheio){ if(act){ foi = true; if(window.__ckPas) passeio(false); } if((foi && !act && !wz) || !view) set(false); else if(!act){ if(window.__ckPas && nv.r) passeio(false); else if(!window.__ckPas && !nv.r) passeio(true); if(window.__ckPas && RD.gps && Date.now() - (nv.lastGps || 0) > 3000 && Date.now() - (RD.gps.t || 0) < 5000) nvOnPos(+RD.gps.lat, +RD.gps.lon, "radar"); } }
       if(document.body.classList.contains("nvFull")){ $("nfEta").textContent = T("nvEta"); $("nfDist").textContent = T("nvDist"); $("nfTime").textContent = T("nvTime"); }
     }catch(e){} }, 1000);
   }catch(e){ console.log("v745 ecrã total", e); }
@@ -27489,7 +27494,7 @@ body.nvFull .nvmapbtns{z-index:1000}
     const setIcon = window.__nvSetIcon = () => { try{ if(!nvCarMk || !LFX()) return;
         nvCarMk.setIcon(LFX().divIcon({className:"", html:'<div class="nvTesla" id="nvTeslaIc" style="transform:rotate(' + shownH + 'deg)">' + (window.__carSvg ? window.__carSvg() : CAR) + '</div>', iconSize:[34,54], iconAnchor:[17,27]}));
         nvCarMk.setZIndexOffset && nvCarMk.setZIndexOffset(1000); }catch(e){} };
-    const want = () => cfg.nvHeadUp !== false && typeof nv !== "undefined" && nv.active && nv.follow !== false;
+    const want = () => cfg.nvHeadUp !== false && typeof nv !== "undefined" && (nv.active || window.__ckPas) && nv.follow !== false;
     const layout = () => { const W = box.clientWidth, H = box.clientHeight - (document.body.classList.contains("nvFull") ? 0 : 66); if(!W || !H) return;
       if(rotOn){ const D = Math.ceil(Math.hypot(W, H * 1.2)) + 24;
         mapEl.style.setProperty("width", D + "px", "important"); mapEl.style.setProperty("height", D + "px", "important");
@@ -27511,6 +27516,7 @@ body.nvFull .nvmapbtns{z-index:1000}
       try{ if(nv.r && nv.r.pts && typeof nvProject === "function"){ const pr = nvProject(lat, lon);
           if(pr && pr.d < 45){ const c = nv.r.cum, P = nv.r.pts, at = s => { let i = 0; while(i < c.length - 2 && c[i + 1] < s) i++; const t = c[i + 1] > c[i] ? (s - c[i]) / (c[i + 1] - c[i]) : 0; return [P[i][0] + (P[i + 1][0] - P[i][0]) * t, P[i][1] + (P[i + 1][1] - P[i][1]) * t]; };
             const a = at(Math.max(0, pr.s - 8)), b = at(Math.min(nv.r.total, pr.s + 30)); if(a[0] !== b[0] || a[1] !== b[1]) return brg(a, b); } } }catch(e){}
+      if(window.__ckPas){ const h = nvHeading(); if(h != null) return h; }
       if(last && hav([last.lat, last.lon], [lat, lon]) > 8) return brg([last.lat, last.lon], [lat, lon]);
       return null; };
     const _on = nvOnPos;
@@ -27840,7 +27846,7 @@ body:not(.nvFull) .navmapbox{min-height:386px}
 </style>
 <script>/* v752: legenda curta debaixo de cada ícone (fora do ecrã total) */
 (function(){
-  const SHORT = {nvRecenter:"Centrar", nvSound:null, nvTraffic:"Trânsito", nvMapSrc:"Mapa", nvReport:"Relatar", nvHeadBtn:null, nvFullBtn:"Ecrã total"};
+  const SHORT = {nvRecenter:"Centrar", nvSound:null, nvTraffic:"Trânsito", nvMapSrc:"Mapa", nvReport:"Relatar", nvHeadBtn:null, nvFullBtn:"Ampliar"};
   const fix = () => { if(document.body.classList.contains("nvFull")) return;
     document.querySelectorAll(".navmapbox .nvmapbtns .btn").forEach(b => { const t = b.textContent.trim(); if(b._v752 === t) return;
       const m = /^(\S+)\s+(.+)$/u.exec(t); let ic = m ? m[1] : t, lab = m ? m[2] : "";
@@ -27914,7 +27920,7 @@ body:not(.nvFull) .navmapbox{min-height:386px}
     if(!A.raf) A.raf = requestAnimationFrame(frame);
   };
   const frame = () => {
-    A.raf = 0; if(typeof nv === "undefined" || !nv.active || !nvMap || !A.to){ A.cur = null; return; }
+    A.raf = 0; if(typeof nv === "undefined" || !(nv.active || window.__ckPas) || !nvMap || !A.to){ A.cur = null; return; }
     const now = performance.now(), k = (now - A.t0) / A.dur; let p;
     if(k <= 1){ const e = k * (2 - k); p = {lat:A.from.lat + (A.to.lat - A.from.lat) * e, lon:A.from.lon + (A.to.lon - A.from.lon) * e}; }
     else if(A.s != null && A.v > 1.5 && now - A.t0 - A.dur < 1600){ p = pointAt(A.s + A.v * (now - A.t0 - A.dur) / 1000); }   /* entre leituras, continua pelo percurso */
@@ -28026,7 +28032,7 @@ body.fsdOn .navmapbox .leaflet-control-zoom{display:none}
         if(!e.geometry || e.geometry.length < 2) return; const pts = e.geometry.map(g => [g.lat, g.lon]);
         if(t.leisure || t.landuse){ green.push(pts); return; }
         if(t.building){ let h = parseFloat(t.height); if(!(h > 0)){ const lv = parseFloat(t["building:levels"]); h = lv > 0 ? lv * 3.1 + 1 : 7 + ((e.id % 5) * 1.3); } bld.push({pts, h:Math.min(120, h), lv:parseFloat(t["building:levels"]) || 0, kind:t.building, roof:t["roof:shape"] || "", col:t["building:colour"] || "", rcol:t["roof:colour"] || "", rel:t.amenity === "place_of_worship" || /church|chapel|cathedral/.test(t.building) ? 1 : 0, id:e.id}); }
-        else if(t.highway){ const ln = parseInt(t.lanes, 10); let w = ROADW[t.highway] || 6; if(ln > 0) w = Math.max(w, ln * 3.3 + (t.oneway === "yes" ? 0 : .5)); roads.push({pts, w, main:/motorway|trunk|primary/.test(t.highway), oneway:t.oneway === "yes" || t.junction === "roundabout", lanes:ln || 0, round:t.junction === "roundabout", hw:t.highway, sw:swOf(t), ms:parseInt(t.maxspeed) || 0, nm:t.name || "", br:t.bridge && t.bridge !== "no" ? 1 : 0, tn:t.tunnel && t.tunnel !== "no" ? 1 : 0, ly:parseInt(t.layer, 10) || 0}); } });
+        else if(t.highway){ const ln = parseInt(t.lanes, 10); let w = ROADW[t.highway] || 6; if(ln > 0) w = Math.max(w, ln * 3.3 + (t.oneway === "yes" ? 0 : .5)); roads.push({pts, w, main:/motorway|trunk|primary/.test(t.highway), oneway:t.oneway === "yes" || t.junction === "roundabout", lanes:ln || 0, round:t.junction === "roundabout", hw:t.highway, sw:swOf(t), ms:parseInt(t.maxspeed) || 0, nm:t.name || "", br:t.bridge && t.bridge !== "no" ? 1 : 0, tn:t.tunnel && !/^(no|building_passage|covered)$/.test(t.tunnel) ? 1 : 0, ly:parseInt(t.layer, 10) || 0}); } });
       return {roads, bld, sig, trees, green, cross, lamps}; };
   /* v764: a box faz o trabalho pesado — vai ao OpenStreetMap, simplifica e guarda; o carro só recebe o essencial */
   /* v841: a box primeiro, seja qual for o servidor escolhido para a transmissão (com «cloudflare» o 3D nunca a usava). Se não responder, fica 10 min de lado */
@@ -28117,7 +28123,7 @@ body.fsdOn .navmapbox .leaflet-control-zoom{display:none}
     }catch(e){}finally{ MA.busy = false; D.hold = 0; } };
   window.__fsdMergeAhead = mergeAhead;
   const far = (a, b) => { const dl = (a.lat - b.lat) * 111000, dn = (a.lon - b.lon) * 111000 * Math.cos(a.lat * Math.PI / 180); return Math.hypot(dl, dn); };
-  setInterval(() => { try{ if((cfg.nvMapSrc || "osm") !== "fsd" || typeof nv === "undefined" || !nv.r || !nvCarMk) return; const p = nvCarMk.getLatLng(); if(!p) return; const gl = cfg.fsdEngine !== "three" && !window.__fsdGLFail; prefetch().then(() => mergeAhead()).catch(() => {}); if(D.pend && !D.hold && !D.busy && Date.now() - (D.tB || 0) > 25000){ D.pend = 0; D.t = D.tB = Date.now(); }   /* v827: também com o mapa vetorial (era só no motor antigo) */
+  setInterval(() => { try{ if((cfg.nvMapSrc || "osm") !== "fsd" || typeof nv === "undefined" || !(nv.r || window.__ckPas) || !nvCarMk) return; const p = nvCarMk.getLatLng(); if(!p) return; const gl = cfg.fsdEngine !== "three" && !window.__fsdGLFail; prefetch().then(() => mergeAhead()).catch(() => {}); if(D.pend && !D.hold && !D.busy && Date.now() - (D.tB || 0) > 25000){ D.pend = 0; D.t = D.tB = Date.now(); }   /* v827: também com o mapa vetorial (era só no motor antigo) */
     /* v774: com o mapa vetorial só se usam daqui os semáforos, sinais, passadeiras, árvores e rotundas — recarrega menos vezes */
     const c = {lat:p.lat, lon:p.lng}; if(!D.at || far(c, D.at) > (gl ? 450 : 280) || (D.fail && !D.roads.length && Date.now() - (D.tf || 0) > 20000)) load(c.lat, c.lon); }catch(e){} }, 3000);
 
@@ -29484,7 +29490,7 @@ body.fsdSimp .fsdMk2 .card{background:var(--c);border:3px solid #fff;border-radi
     const naRua = () => { const D = window.__fsdData, c = window.__fsdCar; if(!D || !D.roads || !c) return ""; const kx = 111320 * Math.cos(c.lat * Math.PI / 180), rh = c.hdg * Math.PI / 180, ux = Math.sin(rh), uy = Math.cos(rh); let bd = 16, bn = "";
       for(const r of D.roads){ if(!r.nm) continue; const P = r.pts; for(let i = 1; i < P.length; i++){ const ax = (P[i - 1][1] - c.lon) * kx, ay = (P[i - 1][0] - c.lat) * 110540; if(Math.abs(ax) > 400 || Math.abs(ay) > 400) continue; const dx = (P[i][1] - P[i - 1][1]) * kx, dy = (P[i][0] - P[i - 1][0]) * 110540, L = Math.hypot(dx, dy); if(!L || Math.abs(dx * ux + dy * uy) / L < .8) continue;
           const t = Math.max(0, Math.min(1, -(ax * dx + ay * dy) / L / L)), d = Math.hypot(ax + dx * t, ay + dy * t); if(d < bd){ bd = d; bn = r.nm; } } } return bn; };
-    setInterval(() => { try{ if(!document.body.classList.contains("fsd3d") || !nv.active || window.__fsdPhoto){ rua.classList.remove("on"); return; } const n = naRua(); if(n) ruaN = 0; else if(++ruaN < 4) return; if(n !== ruaT){ ruaT = n; rua.textContent = n; } rua.classList.toggle("on", !!n); }catch(e){} }, 1500);
+    setInterval(() => { try{ if(!document.body.classList.contains("fsd3d") || !(nv.active || window.__ckPas) || window.__fsdPhoto){ rua.classList.remove("on"); return; } const n = naRua(); if(n) ruaN = 0; else if(++ruaN < 4) return; if(n !== ruaT){ ruaT = n; rua.textContent = n; } rua.classList.toggle("on", !!n); }catch(e){} }, 1500);
 
     /* ---------- fila: quanto falta para sair ---------- */
     const fila = mk("div", "ckFila", '<div class="l"><span></span><span></span></div><div class="b"><i></i></div><small></small>'); mb.append(fila);

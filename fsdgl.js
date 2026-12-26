@@ -13,7 +13,7 @@
   window.__fsdGL = true;
 
   const el = document.createElement("div"); el.id = "fsdGl"; box.appendChild(el);
-  const active = () => (cfg.nvMapSrc || "osm") === "fsd" && typeof nv !== "undefined" && !!nv.r && typeof nvCarMk !== "undefined" && nvCarMk && nvCarMk.getLatLng && !window.__fsdGLFail;
+  const active = () => (cfg.nvMapSrc || "osm") === "fsd" && typeof nv !== "undefined" && (!!nv.r || !!window.__ckPas) && typeof nvCarMk !== "undefined" && nvCarMk && nvCarMk.getLatLng && !window.__fsdGLFail;
 
   /* ---------- tema ---------- */
   const sunIsUp = () => { const n = new Date(), h = n.getHours() + n.getMinutes() / 60, doy = (Date.UTC(n.getFullYear(), n.getMonth(), n.getDate()) - Date.UTC(n.getFullYear(), 0, 0)) / 864e5;
@@ -347,8 +347,8 @@
     try{ await demEnsure((carLL || {lat:PO.lat}).lat, (carLL || {lng:PO.lon}).lng, 1100); if(withBridges) await Promise.all([...bridgeSet(window.__fsdData)].map(r => { const a = r.pts[0], b = r.pts[r.pts.length - 1]; return Promise.all([a, b].map(p => { const t = tXY(p[0], p[1]); return demLoad(Math.floor(t[0]), Math.floor(t[1])); })); })); }catch(e){}
     const fora = () => G.userData.tok ? G.userData.tok !== props.tok : G.parent !== props.root; if(fora()) return;   /* entretanto foi substituído */
     const kx = MGR * Math.cos(PO.lat * Math.PI / 180), ll = (x, z) => [PO.lat - z / MGR, PO.lon + x / kx], hAt = (x, z) => { const [la, lo] = ll(x, z), h = elevAt(la, lo); return h == null ? 0 : h; };
-    const M = new T.Matrix4(), V = new T.Vector3(); let nV = 0, nI = 0, nO = 0, nT = 0, PL = null; if(withBridges) try{ PL = prepara(hAt); }catch(e){ log("vista 3D: pontes falharam", {e:String(e && e.stack || e).slice(0, 200)}); }
-    const dz = SEG.g && SEG.g.size;
+    const M = new T.Matrix4(), V = new T.Vector3(); let nV = 0, nI = 0, nO = 0, nT = 0, PL = null; if(withBridges) try{ PL = await prepara(hAt, fora); }catch(e){ log("vista 3D: pontes falharam", {e:String(e && e.stack || e).slice(0, 200)}); }
+    if(fora()) return; const dz = SEG.g && SEG.g.size;
     /* v829: cada casa fica direita, toda à mesma cota (antes cada canto seguia o chão e as casas entortavam nas encostas).
        A cota é a do canto mais alto, até 2,5 m acima do mais baixo; por baixo, um embasamento enche o desnível até ao terreno */
     const HS = G.userData.hs || [], base = new Float32Array(HS.length), foot = []; 
@@ -372,7 +372,7 @@
     if(withBridges) try{ buildBridges(G, hAt, PL); }catch(e){ log("vista 3D: pontes falharam", {e:String(e && e.stack || e).slice(0, 200)}); }
     G.userData.pronto = 1;
     try{ map.triggerRepaint(); }catch(e){}
-    if(withBridges) log("vista 3D: relevo aplicado", {vertices:nV, instancias:nI, objetos:nO, pontes:PL ? PL.B.length : 0, desniveis:PL ? PL.corre.length : 0, sobe:+(buildBridges.up || 0).toFixed(1), desce:+(buildBridges.fd || 0).toFixed(1), tirados:nT, plano_ms:PL ? PL.ms : 0, casasNaEncosta:foot.length, alturaCarro:carLL ? Math.round(elevAt(carLL.lat, carLL.lng) || 0) : null}); };
+    if(withBridges) log("vista 3D: relevo aplicado", {vertices:nV, instancias:nI, objetos:nO, pontes:PL ? PL.B.length : 0, desniveis:PL ? PL.corre.length : 0, sobe:+(buildBridges.up || 0).toFixed(1), desce:+(buildBridges.fd || 0).toFixed(1), tirados:nT, plano_ms:PL ? PL.ms : 0, plano_pior:PL ? PL.pior : 0, casasNaEncosta:foot.length, alturaCarro:carLL ? Math.round(elevAt(carLL.lat, carLL.lng) || 0) : null}); };
   /* v829: pontes. Um viaduto vem no OpenStreetMap partido em vários troços ligados; a altura decide-se para o conjunto:
      nas pontas (onde liga a uma rua normal ou acaba) é a do terreno, nas junções do meio é a média pesada dos troços vizinhos.
      Os troços desenhados em 3D deixam de ser desenhados no chão (estrada, lancis, riscas, passeios e linha do percurso). */
@@ -406,11 +406,11 @@
     return t < 0 || t > 1 || u < 0 || u > 1 ? null : {t, u, sen:Math.max(.35, Math.abs(q) / (Math.hypot(x1, z1) * Math.hypot(x2, z2) || 1))}; };
   /* v862: curva suave em vez de cantos (as pontas ficam no sítio) */
   const arred = P => { for(let k = 0; k < 3; k++){ const x = P.map(p => p.x), z = P.map(p => p.z); for(let i = 1; i < P.length - 1; i++){ P[i].x = (x[i - 1] + 2 * x[i] + x[i + 1]) / 4; P[i].z = (z[i - 1] + 2 * z[i] + z[i + 1]) / 4; } } };
-  const planear = hAt => { const D = window.__fsdData, set = bridgeSet(D), kx = MGR * Math.cos(PO.lat * Math.PI / 180), mxp = p => ({x:(p[1] - PO.lon) * kx, z:-(p[0] - PO.lat) * MGR}), cc = mxp([carLL.lat, carLL.lng]);
+  const planear = async (hAt, resp) => { const D = window.__fsdData, set = bridgeSet(D), kx = MGR * Math.cos(PO.lat * Math.PI / 180), mxp = p => ({x:(p[1] - PO.lon) * kx, z:-(p[0] - PO.lat) * MGR}), cc = mxp([carLL.lat, carLL.lng]);
     const R = []; D.roads.forEach(r => { if(!r.pts || r.pts.length < 2 || NOBR.test(r.hw || "")) return; const X = r.pts.map(mxp); let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9; X.forEach(p => { x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); z0 = Math.min(z0, p.z); z1 = Math.max(z1, p.z); });
       if(!set.has(r) && (x1 < cc.x - 1200 || x0 > cc.x + 1200 || z1 < cc.z - 1200 || z0 > cc.z + 1200)) return; const c = [0]; for(let i = 1; i < X.length; i++) c.push(c[i - 1] + Math.hypot(X[i].x - X[i - 1].x, X[i].z - X[i - 1].z)); if(c[c.length - 1] < .3) return;
       const t = tnl(r); R.push({r, X, c, L:c[c.length - 1], x0, x1, z0, z1, K:null, br:set.has(r), longo:t && r.tg !== 0, curto:t && r.tg === 0, s:[]}); });
-    const keys = q => q.K || (q.K = q.r.pts.map(nKey)), POS = [], NEG = [], CAP = [], ptAt = (q, c) => { let i = 1; while(i < q.c.length - 1 && q.c[i] < c) i++; const t = (c - q.c[i - 1]) / (q.c[i] - q.c[i - 1] || 1), a = q.X[i - 1], b = q.X[i], l = Math.hypot(b.x - a.x, b.z - a.z) || 1; return {x:a.x + (b.x - a.x) * t, z:a.z + (b.z - a.z) * t, ux:(b.x - a.x) / l, uz:(b.z - a.z) / l, i, t}; };
+    const keys = q => q.K || (q.K = q.r._nk && q.r._nk.length === q.r.pts.length ? q.r._nk : (q.r._nk = q.r.pts.map(nKey))), POS = [], NEG = [], CAP = [], ptAt = (q, c) => { let i = 1; while(i < q.c.length - 1 && q.c[i] < c) i++; const t = (c - q.c[i - 1]) / (q.c[i] - q.c[i - 1] || 1), a = q.X[i - 1], b = q.X[i], l = Math.hypot(b.x - a.x, b.z - a.z) || 1; return {x:a.x + (b.x - a.x) * t, z:a.z + (b.z - a.z) * t, ux:(b.x - a.x) / l, uz:(b.z - a.z) / l, i, t}; };
     const cortes = (q, f) => { const S = new Set(keys(q)); R.forEach(o => { if(o === q || o.longo || o.x1 < q.x0 || o.x0 > q.x1 || o.z1 < q.z0 || o.z0 > q.z1) return; let lig = null;
         for(let i = 1; i < q.X.length; i++) for(let j = 1; j < o.X.length; j++){ const a = q.X[i - 1], b = q.X[i], c = o.X[j - 1], d = o.X[j]; if(Math.max(a.x, b.x) < Math.min(c.x, d.x) || Math.min(a.x, b.x) > Math.max(c.x, d.x) || Math.max(a.z, b.z) < Math.min(c.z, d.z) || Math.min(a.z, b.z) > Math.max(c.z, d.z)) continue;
           const k = cruza(a, b, c, d); if(!k) continue; if(lig == null) lig = keys(o).some(x => S.has(x)); if(lig) return; f(o, q.c[i - 1] + (q.c[i] - q.c[i - 1]) * k.t, o.c[j - 1] + (o.c[j] - o.c[j - 1]) * k.u, a.x + (b.x - a.x) * k.t, a.z + (b.z - a.z) * k.t, k.sen); } }); };
@@ -424,15 +424,17 @@
     B.forEach(q => { const w = DWf(q.r) / 2, n = Math.max(2, Math.ceil(q.L / 8)); q.P = []; const cs = new Set(q.c.map(c => +c.toFixed(2))); for(let i = 0; i <= n; i++) cs.add(+(q.L * i / n).toFixed(2)); let u = -1; [...cs].sort((a, b) => a - b).forEach(c => { if(c - u < .8 && c < q.L - .01) return; u = c; const p = ptAt(q, c); q.P.push({...p, c}); });
       arred(q.P); q.P.forEach(p => { p.g = hAt(p.x, p.z); p.gm = Math.max(p.g, hAt(p.x - p.uz * w, p.z + p.ux * w), hAt(p.x + p.uz * w, p.z - p.ux * w)); }); q.rq = [];
       q.perfil = () => casca([[0, q.a.h + q.a.up], [q.L, q.b.h + q.b.up]].concat(q.P.filter(p => p.c > 4 && p.c < q.L - 4).map(p => [p.c, p.gm + .25]), q.rq)); q.y = q.perfil(); });
-    B.sort((a, b) => lyOf(a.r) - lyOf(b.r)).forEach(q => cortes(q, (o, c, co, x, z, sen) => { if(c < 1.5 || c > q.L - 1.5 || o.br && lyOf(o.r) >= lyOf(q.r)) return; const ho = o.br ? o.y(co) : hAt(x, z), df = ho + CLR - q.y(c); if(df < .3) return;
+    if(await resp()) return null; B.sort((a, b) => lyOf(a.r) - lyOf(b.r)).forEach(q => cortes(q, (o, c, co, x, z, sen) => { if(c < 1.5 || c > q.L - 1.5 || o.br && lyOf(o.r) >= lyOf(q.r)) return; const ho = o.br ? o.y(co) : hAt(x, z), df = ho + CLR - q.y(c); if(df < .3) return;
       if(!o.br && RANK(q.r) >= 4 && RANK(o.r) < RANK(q.r)) NEG.push({q:o, c:co, v:Math.min(6.2, df), pl:DWf(q.r) / 2 / sen + 3});
       else { const pl = DWf(o.r) / 2 / sen + 2, y = ho + CLR; q.rq.push([Math.max(.1, c - pl), y], [Math.min(q.L - .1, c + pl), y]); q.y = q.perfil(); const s = decl(q.r) * .7; POS.push({n:keys(q)[0], v:y - s * Math.max(0, c - pl) - q.a.h, r:q.r}, {n:keys(q)[q.X.length - 1], v:y - s * Math.max(0, q.L - c - pl) - q.b.h, r:q.r}); } }));
+    if(await resp()) return null;
     /* bocas de túnel sem monte por cima e passagens inferiores curtas */
     (TUN.bocas || []).forEach(m => { const g0 = hAt(m.x, m.z); let g = -1e9; for(let d = 6; d <= 40; d += 5) g = Math.max(g, hAt(m.x - m.ux * d, m.z - m.uz * d) - g0 - Math.max(0, d - 15) * .06); const q = R.find(x => x.r === m.r); let v = 6.4 - g;
       if(q) cortes(q, (o, c, co, x, z) => { const d = m.fim ? q.L - c : c; if(d < 80 && !o.br) v = Math.max(v, CLR + .4 - (hAt(x, z) - g0) - d * .05); }); m.v = Math.max(0, Math.min(6.2, v)); if(m.v < .6) m.v = 0; if(m.v) NEG.push({n:m.k, v:m.v, pl:5}); });
     R.filter(q => q.curto).forEach(q => { const ha = hAt(q.X[0].x, q.X[0].z), hb = hAt(q.X[q.X.length - 1].x, q.X[q.X.length - 1].z), base = c => ha + (hb - ha) * c / q.L; q.base = base; let n = 0;
-      cortes(q, (o, c, co, x, z, sen) => { if(o.curto || o.br) return; n++; NEG.push({q, c, v:Math.max(0, Math.min(6.4, CLR + .3 - (hAt(x, z) - base(c)))), pl:DWf(o.r) / 2 / sen + 2}); CAP.push({o, c:co, m:(DWf(q.r) / 2 + 1.2) / sen}); });
-      if(!n){ const p = ptAt(q, q.L / 2); NEG.push({q, c:q.L / 2, v:Math.max(0, Math.min(6, 5.6 - (hAt(p.x, p.z) - base(q.L / 2)))), pl:q.L / 2}); } });
+      cortes(q, (o, c, co, x, z, sen) => { if(o.curto || o.br || !(RANK(o.r) || RANK(q.r) || /_link$/.test(o.r.hw + "|" + q.r.hw))) return; n++; NEG.push({q, c, v:Math.max(0, Math.min(6.4, CLR + .3 - (hAt(x, z) - base(c)))), pl:DWf(o.r) / 2 / sen + 2}); CAP.push({o, c:co, m:(DWf(q.r) / 2 + 1.2) / sen}); });
+      if(!n){ if(RANK(q.r) >= 2 && q.L > 12){ const p = ptAt(q, q.L / 2); NEG.push({q, c:q.L / 2, v:Math.max(0, Math.min(6, 5.6 - (hAt(p.x, p.z) - base(q.L / 2)))), pl:q.L / 2}); } else q.curto = false; } });   /* v864: garagens e passagens por baixo de prédios ficam ao nível da rua */
+    if(await resp()) return null;
     /* espalha os desníveis pela rede, a descer com a inclinação própria de cada tipo de rua */
     const corre = []; if(POS.some(p => p.v > .15) || NEG.length){ const V = new Map(); R.forEach(q => { if(q.longo) return; const k = keys(q); k.forEach((x, i) => { let n = V.get(x); if(!n) V.set(x, n = {p:0, n:0, e:[]}); if(i){ const m = V.get(k[i - 1]), l = q.c[i] - q.c[i - 1]; m.e.push([n, l, q]); n.e.push([m, l, q]); } }); });
       const espalha = (F, sb) => { const Q = []; const poe = (n, v) => { if(n && v > n[F] + .02){ n[F] = v; Q.push(n); } }; (F === "p" ? POS : NEG).forEach(s => { if(s.n){ const n = V.get(s.n); if(n && s.pl) s.at = 1; poe(n, s.v); } else { s.q.s.push(s); const sl = decl(s.q.r), K = keys(s.q); s.q.c.forEach((c, i) => poe(V.get(K[i]), s.v - sl * Math.max(0, Math.abs(c - s.c) - s.pl))); } });
@@ -443,6 +445,7 @@
         for(let k = 0; k < 2; k++){ const v = S.map(s => s.lv); for(let i = 1; i < S.length - 1; i++) if(v[i] * v[i - 1] > 0 && v[i] * v[i + 1] > 0) S[i].lv = (v[i - 1] + 2 * v[i] + v[i + 1]) / 4; }
         arred(S); let run = null; const fecha = () => { if(run && run.P.length > 1) corre.push(run); run = null; }; S.forEach((s, i) => { if(q.curto || Math.abs(s.lv) > .12){ if(!run){ run = {r:q.r, w, curto:q.curto, P:i && !q.curto ? [S[i - 1]] : []}; } run.P.push(s); } else if(run){ run.P.push(s); fecha(); } }); fecha();
         corre.forEach(u => { if(u.r === q.r) u.P.forEach(s => { if(s.y != null) return; s.g = hAt(s.x, s.z); s.y = (q.curto ? q.base(s.c) : s.g) + s.lv; }); }); }); }
+    if(await resp()) return null;
     /* tampas: a rua que passa por cima de uma passagem inferior curta */
     const tampa = []; CAP.forEach(({o, c, m}) => { const P = []; for(let k = 0; k <= 4; k++){ const p = ptAt(o, Math.max(0, Math.min(o.L, c - m + 2 * m * k / 4))); p.y = hAt(p.x, p.z) + .06; P.push({...p, c:k * m / 2}); } tampa.push({r:o.r, w:DWf(o.r) / 2, P}); });
     return {B, corre, tampa, mxp, R}; };
@@ -522,7 +525,8 @@
     mk(posM, fura(new T.MeshBasicMaterial({color:night ? 0xaab2bc : 0xffffff, side:T.DoubleSide, polygonOffset:true, polygonOffsetFactor:-2, polygonOffsetUnits:-2})));
     hideFlat(B.map(q => q.r)); buildBridges.up = up; buildBridges.fd = fd; setRoute(true); };
   /* antes de pousar os objetos: planeia e guarda os pedaços (para o carro, o percurso e os objetos) */
-  const prepara = hAt => { const t0 = performance.now(), PL = planear(hAt); BRG.length = 0; SEG.g = new Map(); SEG.h = hAt; const seg = (r, P, w, k) => { const n = P.map((p, i) => { const u = P[Math.max(0, i - 1)], v = P[Math.min(P.length - 1, i + 1)], l = Math.hypot(v.x - u.x, v.z - u.z) || 1; return [-(v.z - u.z) / l, (v.x - u.x) / l]; }), S = [];
+  const prepara = async (hAt, morto) => { let gasto = 0, t0 = performance.now(), pior = 0; const fim = () => { const d = performance.now() - t0; gasto += d; pior = Math.max(pior, d); }, resp = async () => { fim(); await new Promise(r => setTimeout(r, 12)); t0 = performance.now(); return morto(); };   /* v864: aos bocados, para não parar a imagem */
+    const PL = await planear(hAt, resp); if(!PL || await resp()) return null; BRG.length = 0; SEG.g = new Map(); SEG.h = hAt; const seg = (r, P, w, k) => { const n = P.map((p, i) => { const u = P[Math.max(0, i - 1)], v = P[Math.min(P.length - 1, i + 1)], l = Math.hypot(v.x - u.x, v.z - u.z) || 1; return [-(v.z - u.z) / l, (v.x - u.x) / l]; }), S = [];
         const ye = P.map((p, i) => p.ye || [1, -1].map(s => p.lv == null ? p.y : p.y + (hAt(p.x + n[i][0] * w * s, p.z + n[i][1] * w * s) - p.g) * (1 - Math.min(1, Math.abs(p.lv) / 1.5))));
         for(let i = 1; i < P.length; i++){ const A = P[i - 1], C = P[i], l = Math.hypot(C.x - A.x, C.z - A.z); if(l < .05) continue; const kk = k || ((A.lv + C.lv) / 2 < 0 ? "t" : "r"), g = {ax:A.x, az:A.z, ya:A.y, yb:C.y, ea:ye[i - 1], eb:ye[i], w, ux:(C.x - A.x) / l, uz:(C.z - A.z) / l, l, k:kk, r, m:kk === "r" ? 1 + Math.max(A.lv, C.lv) * 1.4 : 2}; S.push(g); poeSeg(g, w + g.m); } BRG.push({seg:S}); };
     /* v863: dois tabuleiros lado a lado (faixas de cada sentido) ficam à mesma altura no meio do vão; entre eles vai um separador */
@@ -531,7 +535,7 @@
             const e = Math.min(p.c, q.L - p.c, c, o.L - c), m = Math.min(1, Math.max(0, (e - 4) / 24)); if(yo > y) par.push([p, y + (yo - y) * m]); if(k > i && g > .1) PL.sep.push({q, o, j, x, z, d, w, wo}); return; } }); }); }); par.forEach(([p, y]) => { p.yp = Math.max(p.yp || -1e9, y); });
     PL.B.forEach(q => { const w = DWf(q.r) / 2; q.P.forEach(p => { const e = Math.min(p.c, q.L - p.c), k = Math.max(0, 1 - e / 14); p.y = (p.yp != null ? p.yp : q.y(p.c)) + .07 + .05 * (1 - k); p.ye = [1, -1].map(s => { const h = hAt(p.x - p.uz * w * s, p.z + p.ux * w * s); return Math.max(p.y + (h - p.g) * k, h + .1); }); });   /* nas pontas acompanha a inclinação de lado da estrada; no meio fica de nível */ seg(q.r, q.P, DWf(q.r) / 2, "b"); }); PL.corre.forEach(q => seg(q.r, q.P, q.w, q.curto ? "t" : null));
     (TUN.bocas || []).forEach(m => { const g = {ax:m.x - m.ux * 12, az:m.z - m.uz * 12, ux:m.ux, uz:m.uz, l:34, w:m.hw + 1, ya:0, yb:0, k:"x", m:2}; poeSeg(g, g.w + 2); });
-    PL.ms = Math.round(performance.now() - t0); return PL; };
+    fim(); PL.ms = Math.round(gasto); PL.pior = Math.round(pior); return PL; };
   const segD = (x, z, a, b) => { const dx = b.x - a.x, dz = b.z - a.z, L2 = dx * dx + dz * dz, t = L2 ? Math.max(0, Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / L2)) : 0; return Math.hypot(a.x + dx * t - x, a.z + dz * t - z); };
   /* altura da estrada neste ponto, se houver aqui uma ponte, rampa ou trincheira no mesmo sentido (senão, null). Numa rampa em aterro o sentido não interessa: não há nada por baixo */
   const deckAt = (x, z, hx, hz) => { let h = null, bd = 1e9; for(const b of BRG) for(const g of b.seg){ const t = ((x - g.ax) * g.ux + (z - g.az) * g.uz) / g.l; if(t < -.02 || t > 1.02) continue; const sd = (x - g.ax) * -g.uz + (z - g.az) * g.ux, d = Math.abs(sd), ds = Math.abs(hx * g.ux + hz * g.uz); if(d > g.w + .5 || ds < .8 && g.k !== "r") continue; const e = d + (ds < .8 ? 4 : 0); if(e >= bd) continue; bd = e; const q = Math.max(0, Math.min(1, t)), y0 = g.ya + (g.yb - g.ya) * q, k = sd >= 0 ? 0 : 1, y1 = g.ea[k] + (g.eb[k] - g.ea[k]) * q; h = y0 + (y1 - y0) * Math.min(1, d / g.w); } return h; };
@@ -698,7 +702,7 @@
     for(let i = 0; i < P.length; i++){ if(C[i] <= sFrom) continue; const a = P[Math.max(0, i - 1)], c = P[Math.min(P.length - 1, i + 1)], k = Math.cos(P[i][0] * Math.PI / 180);
       let dx = (c[1] - a[1]) * k, dy = c[0] - a[0]; const n = Math.hypot(dx, dy) || 1; dx /= n; dy /= n;
       out.push([P[i][1] + dy * LANE / 111320 / k, P[i][0] - dx * LANE / 110540]); SS.push(C[i]); }
-    if(out.length < 2) return;
+    if(out.length < 2){ if(!nv.r) try{ src.setData({type:"FeatureCollection", features:[]}); deckRoute([]); fita([], TUN, TUN.root); if(props.arr) props.arr.visible = false; }catch(e){} return; } if(props.arr) props.arr.visible = true;
     /* v829: em cima de uma ponte 3D a linha é uma faixa colada ao tabuleiro; perto das pontes o percurso é partido de 5 em 5 m */
     let DK = null; if(BRG.length && PO && RLF()){ const kx = MGR * Math.cos(PO.lat * Math.PI / 180), X = q => [(q[0] - PO.lon) * kx, -(q[1] - PO.lat) * MGR]; let bx0 = 1e9, bx1 = -1e9, bz0 = 1e9, bz1 = -1e9;
       BRG.forEach(b => b.seg.forEach(g => { bx0 = Math.min(bx0, g.ax - 40); bx1 = Math.max(bx1, g.ax + 40); bz0 = Math.min(bz0, g.az - 40); bz1 = Math.max(bz1, g.az + 40); }));
@@ -718,7 +722,14 @@
     if(JR.length && !setRoute.lg){ setRoute.lg = 1; log("vista 3D: trânsito no percurso", {trocos:JR.length}); } };
   /* carro: anda pela linha colada à velocidade do GPS, corrigido devagar para a posição medida — sem saltos de 1 em 1 s e sempre virado para onde a estrada vai */
   const mov = {sd:null, sm:null, tm:0, t:0, on:false};
-  const carPose = (now, ll) => { mov.on = false; if(typeof nv === "undefined" || !nv.active || !nv.r || !DR || nv.s == null) return null;
+  /* v864: a passear sem percurso — o carro vai na faixa da rua mais perto que segue no mesmo sentido (até 14 m); fora das ruas, na posição do GPS */
+  const PAS = {x:0, y:0, hd:null, t:0};
+  const pasPose = (now, ll) => { const G = segGrid(), h0 = window.__nvHead ? window.__nvHead() : 0, hr = h0 * Math.PI / 180, kx = KX(ll.lat), dt = PAS.t ? Math.min(300, now - PAS.t) : 9999; PAS.t = now; let b = null;
+    if(G){ const L = G.get(Math.floor(ll.lat / SGC) + "," + Math.floor(ll.lng / SGC)) || []; for(const [p, q, r, ri] of L){ if(NOBR.test(r.hw || "")) continue; const ax = (p[1] - ll.lng) * kx, ay = (p[0] - ll.lat) * KY, dx = (q[1] - p[1]) * kx, dy = (q[0] - p[0]) * KY, l = Math.hypot(dx, dy); if(l < .1) continue; const co = (dx * Math.sin(hr) + dy * Math.cos(hr)) / l; if(r.oneway ? co < .8 : Math.abs(co) < .8) continue;
+        const t = Math.max(0, Math.min(1, -(ax * dx + ay * dy) / l / l)), x = ax + dx * t, y = ay + dy * t, d = Math.hypot(x, y); if(d > 14) continue; const e = d + (ri === PAS.ri ? 0 : 3) + (r.hw === "service" ? 3 : 0); if(!b || e < b.e){ const s = co < 0 ? -1 : 1; b = {e, x, y, ux:dx / l * s, uy:dy / l * s, r, ri}; } } }
+    let tx = 0, ty = 0, th = h0; if(b){ const o = laneOff(b.r); tx = b.x + b.uy * o; ty = b.y - b.ux * o; th = (Math.atan2(b.ux, b.uy) * 180 / Math.PI + 360) % 360; PAS.ri = b.ri; } else PAS.ri = -1;
+    const k = Math.min(1, dt / 500); PAS.x += (tx - PAS.x) * k; PAS.y += (ty - PAS.y) * k; mov.on = !!b; mov.sd = null; return {lat:ll.lat + PAS.y / KY, lng:ll.lng + PAS.x / kx, hd:th}; };
+  const carPose = (now, ll) => { mov.on = false; if(window.__ckPas && ll) return pasPose(now, ll); if(typeof nv === "undefined" || !nv.active || !nv.r || !DR || nv.s == null) return null;
     const G = typeof RD !== "undefined" && RD.gps || null, v = G && Date.now() - (G.t || 0) < 4000 && isFinite(G.kmh) ? Math.max(0, +G.kmh) / 3.6 : 0;
     if(nv.r !== mov.r){ mov.r = nv.r; mov.sd = null; mov.sm = null; }   /* v798: percurso novo — recomeça a partir da posição medida (o salto é absorvido no ecrã) */
     if(nv.s !== mov.sm){ mov.sm = nv.s; mov.tm = now; }
@@ -1924,7 +1935,7 @@
   document.addEventListener("visibilitychange", () => { last = 0; });   /* v853: o tempo com a página escondida não é lentidão */
   const frame = t => { if(window.__fsdGLFail){ try{ map && map.remove(); }catch(e){} map = null; return; } requestAnimationFrame(frame);
     /* v845: antes de iniciar a navegação vê-se o percurso todo no mapa normal; a vista 3D fica preparada por trás e aparece ao iniciar */
-    const on = active(), pre = on && (!nv.active || !!window.__ckPerc); if(pre !== frame.pre){ frame.pre = pre; el.style.visibility = pre ? "hidden" : ""; if(!pre && on){ last = 0; frame.k = ""; ligT = Math.max(ligT, t); } }
+    const on = active(), pre = on && (!(nv.active || window.__ckPas) || !!window.__ckPerc); if(pre !== frame.pre){ frame.pre = pre; el.style.visibility = pre ? "hidden" : ""; if(!pre && on){ last = 0; frame.k = ""; ligT = Math.max(ligT, t); } }
     if(on !== wasOn){ wasOn = on; el.style.display = on ? "block" : "none"; if(on && map) map.resize(); if(!on) setTimeout(() => { try{ if(nvMap && nv.follow && nv.pos) nvMap.setView([nv.pos.lat, nv.pos.lon], nvMap.getZoom(), {animate:false}); }catch(e){} }, 60); }
     document.body.classList.toggle("fsd3d", on && !pre); window.__fsd3dOK = on; window.__fsd3dPre = pre; if(!on || !map || pre) return;
     /* v840: com o mapa fora do ecrã (velocímetros, música, definições…) não se desenha nada. Antes continuava a trabalhar às escondidas, num quadro de 400×300 */
@@ -1975,7 +1986,7 @@
     /* v789: visão 360° — o deslize com um dedo roda a câmara à volta do carro (e para cima/baixo); volta sozinha 6 s depois */
     if(!orb.down && performance.now() - orb.t > 6000 && (Math.abs(orb.yaw) > .3 || Math.abs(orb.pitch) > .3)){ orb.yaw *= .9; orb.pitch *= .9; if(Math.abs(orb.yaw) < .3) orb.yaw = 0; if(Math.abs(orb.pitch) < .3) orb.pitch = 0; }
     /* v859: zoom automático — afasta até um nível a 110 km/h e volta a aproximar antes da manobra */
-    if(t - (frame.azT || 0) > 400){ frame.azT = t; let a = 0; try{ const G = RD.gps, v = G && Date.now() - (G.t || 0) < 5000 ? +G.kmh || 0 : 0; if(cfg.fsdAutoZoom !== false && nv.active){ a = -Math.max(0, Math.min(1, (v - 45) / 65)); if(a){ const st = nv.r.steps.find(q => q.at > (nv.s || 0) + 8), d = st ? st.at - (nv.s || 0) : 1e9, p = Math.max(200, v * 3.2); if(d < p) a *= .35; } } }catch(e){} frame.azA = a; }
+    if(t - (frame.azT || 0) > 400){ frame.azT = t; let a = 0; try{ const G = RD.gps, v = G && Date.now() - (G.t || 0) < 5000 ? +G.kmh || 0 : 0; if(cfg.fsdAutoZoom !== false && (nv.active || window.__ckPas)){ a = -Math.max(0, Math.min(1, (v - 45) / 65)); if(a && nv.r){ const st = nv.r.steps.find(q => q.at > (nv.s || 0) + 8), d = st ? st.at - (nv.s || 0) : 1e9, p = Math.max(200, v * 3.2); if(d < p) a *= .35; } } }catch(e){} frame.azA = a; }
     if(Math.abs((frame.azA || 0) - (frame.az || 0)) > .004) frame.az = (frame.az || 0) + (frame.azA - (frame.az || 0)) * Math.min(1, dt / 2600);
     const VW = VIEWS[cfg.fsdView | 0] || VIEWS[0], z = (cfg.fsdGlZoom || 20.7) + VW.z + Math.round((frame.az || 0) * 200) / 200, key = ll.lat.toFixed(7) + ll.lng.toFixed(7) + carHd.toFixed(1) + z + H + orb.yaw.toFixed(1) + orb.pitch.toFixed(1) + (cfg.fsdView | 0) + camY(dt);
     if(key === frame.k){ frame.mv = 0; return; } frame.k = key; frame.mv = 1;
