@@ -7,9 +7,9 @@
    - Nunca guarda: outros sites (mapas, APIs, rádio, TV, YouTube), pedidos com Range, vídeo/áudio, jogos e emuladores.
    - Abrir a página com ?nosw desliga e apaga tudo. */
 "use strict";
-const VER = "v872";
+const VER = "v873";
 const PAGE = "cockpit-page-" + VER, LIB = "cockpit-lib", ASSET = "cockpit-asset", MAPA = "cockpit-mapa";
-const SKIP = /\/(emu|games|musica|sons|libav|decoder|voz|proxy|relay|box|tools)\//;
+const SKIP = /\/(emu|games|musica|sons|decoder|voz|proxy|relay|box|tools)\//;
 const ASSET_EXT = /\.(png|svg|jpg|jpeg|webp|ico|woff2?|ttf|glb|webmanifest)$/i;
 const LIB_EXT = /\.(js|css|wasm)$/i;
 
@@ -24,7 +24,7 @@ self.addEventListener("activate", e => {
 });
 
 /* a cache das bibliotecas não cresce para sempre: guarda as 300 entradas mais recentes (a app tem ~115 blocos app/N.js) */
-async function trimLib(){ try{ const c = await caches.open(LIB), ks = await c.keys(); for(let i = 0; i < ks.length - 300; i++) await c.delete(ks[i]); }catch(e){} }
+async function trimLib(){ try{ const c = await caches.open(LIB), ks = (await c.keys()).filter(k => !/h264soft|dec_hevc|\/libav\//.test(k.url)); for(let i = 0; i < ks.length - 300; i++) await c.delete(ks[i]); }catch(e){} }
 
 const timeout = (p, ms) => new Promise((ok, no) => { const t = setTimeout(() => no(new Error("tempo")), ms); p.then(r => { clearTimeout(t); ok(r); }, x => { clearTimeout(t); no(x); }); });
 
@@ -59,7 +59,7 @@ self.addEventListener("fetch", e => {
   }
 
   /* bibliotecas com versão no endereço */
-  if(LIB_EXT.test(u.pathname) && u.searchParams.has("v")){
+  if(LIB_EXT.test(u.pathname) && (u.searchParams.has("v") || u.pathname.includes("/libav/"))){   /* v873: a libav traz a versão no nome do ficheiro */
     e.respondWith((async () => {
       const c = await caches.open(LIB), hit = await c.match(r);
       if(hit) return hit;

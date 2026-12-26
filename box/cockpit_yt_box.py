@@ -14,7 +14,7 @@ Usa só a biblioteca padrão do Python. Configuração em /etc/cockpit-yt.conf:
 import base64, collections, hashlib, json, math, os, random, re, socket, ssl, struct, sys, threading, time
 import urllib.error, urllib.parse, urllib.request
 
-VERSION = "1.40"
+VERSION = "1.41"
 CONF = os.environ.get("COCKPIT_YT_CONF", "/etc/cockpit-yt.conf")
 ALPH = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 MAXH = 480
@@ -1658,6 +1658,38 @@ def osm3d(h, q):
     except Exception as e:
         return out(500, {"ok": False, "motivo": type(e).__name__})
 
+# v1.41: portagens, pórticos, gasolineiras e carregadores de Portugal, em 5 faixas (uma lista por faixa, guardada 30 dias)
+LUG_F = [36.8, 37.9, 39, 40.1, 41.2, 42.3]; LUG_LK = threading.Lock(); LUG_DIR = "/tmp/cockpit-lugares"
+def lugares(h, q, head=False):
+    c = read_conf(); chave = c.get("chave", "").strip()
+    def out(code, b):
+        h.send_response(code); h.send_header("Content-Type", "text/tab-separated-values; charset=utf-8"); h.send_header("Content-Length", str(len(b)))
+        h.send_header("Access-Control-Allow-Origin", "*"); h.send_header("Cache-Control", "no-store"); h.end_headers()
+        if not head: h.wfile.write(b)
+    if not chave or q.get("k", "") != chave: return out(403, b"chave")
+    try: i = int(q.get("b", "x"))
+    except Exception: return out(400, b"faixa")
+    if not 0 <= i < 5: return out(400, b"faixa")
+    fp = os.path.join(LUG_DIR, "f%d.tsv" % i)
+    with LUG_LK:
+        old = b""
+        try:
+            with open(fp, "rb") as f: old = f.read()
+            if time.time() - os.path.getmtime(fp) < 30 * 86400: return out(200, old)
+        except Exception: pass
+        Q = ('[out:csv(::lat,::lon,"barrier","highway","amenity","brand","name","operator","capacity","socket:type2_combo:output","socket:tesla_supercharger:output","charging_station:output","socket:type2_combo";false;"\t")]'
+             '[timeout:80][bbox:%s,-9.6,%s,-6.15];(node["barrier"="toll_booth"];node["highway"="toll_gantry"];nwr["amenity"="fuel"];nwr["amenity"="charging_station"];);out center;' % (LUG_F[i], LUG_F[i + 1]))
+        for u in OVP:
+            try:
+                rq = urllib.request.Request(u, data=urllib.parse.urlencode({"data": Q}).encode(), headers={"User-Agent": "cockpit-box/" + VERSION})
+                with urllib.request.urlopen(rq, timeout=45, context=CTX) as r: d = r.read()
+                if d.count(b"\n") < 5 or d.lstrip()[:1] == b"<": continue
+                os.makedirs(LUG_DIR, exist_ok=True)
+                with open(fp + ".n", "wb") as f: f.write(d)
+                os.replace(fp + ".n", fp); return out(200, d)
+            except Exception: continue
+        return out(200, old) if old else out(502, b"sem resposta")
+
 def radio_logo(h, q, head=False):
     c = read_conf(); chave = c.get("chave", "").strip()
     def out(code, body, ctype):
@@ -1818,6 +1850,8 @@ def lan_server(c):
                                 "relay_min": int((time.time() - ESTADO["relay_ok"]) / 60), "solar": _servico_vivo("/var/run/solarcharge.pid")})
             if u.path == "/rlogo":
                 return radio_logo(self, q, head)
+            if u.path == "/lugares":
+                return lugares(self, q, head)
             if u.path == "/osm3d":
                 return osm3d(self, q)
             if u.path == "/viagem" or u.path.startswith("/v/"):
