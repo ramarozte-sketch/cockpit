@@ -3699,7 +3699,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v862";
+const APP_VERSION = "v863";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -3806,8 +3806,8 @@ const LZ = {
       if(!/telhados|muros|casas|objetos|jardins|estacionad|juntadas/.test(m)){ const V = LZ.via, k = m.replace(/[\d.,]+/g, "#"), t = d.getTime(); if(/falh|erro|paragem|túnel|recalc|não /.test(m) || t - (V.u[k] || 0) > 120000){ V.u[k] = t; V.L.push(window.__lzInfo[window.__lzInfo.length - 1]); if(V.L.length > 260) V.L.splice(20, V.L.length - 260); } } }catch(e){}
   },
   /* v850: os acontecimentos dos mapas 3D das últimas 3 vezes que a app esteve aberta também vão no registo (antes perdiam-se ao recarregar a página) */
-  via:{u:{}, L:[]}, svT:0, ini:Date.now(), ant:(() => { try{ return JSON.parse(localStorage.getItem("ck_evs") || "[]"); }catch(e){ return []; } })(),
-  guardaEv(){ try{ const L = (window.__lzInfo || []).filter(e => /^(vista|navega|percurso)/.test(e.e || "") && !/telhados|muros|casas|jardins/.test(e.e)); if(L.length < 2) return; localStorage.setItem("ck_evs", JSON.stringify([{quando:new Date(LZ.ini).toISOString(), versao:APP_VERSION, ev:L.slice(-45)}].concat(LZ.ant.slice(0, 2)))); }catch(e){} },
+  via:{u:{}, L:[]}, viaT:0, viaAnt:(() => { try{ return JSON.parse(localStorage.getItem("ck_via") || "null"); }catch(e){ return null; } })(), svT:0, ini:Date.now(), ant:(() => { try{ return JSON.parse(localStorage.getItem("ck_evs") || "[]"); }catch(e){ return []; } })(),
+  guardaEv(){ try{ if(LZ.via.L.length > 8 && Date.now() - LZ.viaT > 20000){ LZ.viaT = Date.now(); localStorage.setItem("ck_via", JSON.stringify({quando:new Date(LZ.ini).toISOString(), versao:APP_VERSION, ev:LZ.via.L.slice(-220)})); } }catch(e){} try{ const L = (window.__lzInfo || []).filter(e => /^(vista|navega|percurso)/.test(e.e || "") && !/telhados|muros|casas|jardins/.test(e.e)); if(L.length < 2) return; localStorage.setItem("ck_evs", JSON.stringify([{quando:new Date(LZ.ini).toISOString(), versao:APP_VERSION, ev:L.slice(-45)}].concat(LZ.ant.slice(0, 2)))); }catch(e){} },
   /* quanto ocupa: entradas em memória por tipo, espaço do site no browser e memória do JavaScript */
   stats(){
     const n = {canais:0, filmes:0, series:0};
@@ -19050,7 +19050,7 @@ body.ahStuck #v-tvinicio .ahFsHint{display:none}
   const report = async () => {
     /* v315: o tipo vem da estimativa do browser (não é o meio: Wi-Fi ou dados); o débito medido pelos pedidos de vídeo é o que conta */
     let nc = {}; try{ const n = navigator.connection; if(n) nc = {meio:(n.type ? "o browser indica: " + n.type + " (nem sempre correto)" : "o browser não indica"), classeVelocidade:n.effectiveType, nota:"classeVelocidade é a estimativa de velocidade do browser (4g = rápida); o tipo de rede do browser pode não corresponder ao Wi-Fi real", mbps:n.downlink, rtt:n.rtt, medido_mbps: +((+LS.get("bwEst", 0) || 0) / 1e6).toFixed(2)}; }catch(e){}
-    const env = {hevcCaps:window.__hevcCaps || "por medir", lista:window.__listErr || null, listas:(() => { try{ return {agora:LZ.stats(), eventos:window.__lzInfo || [], viagem:LZ.via.L, sessoesAnteriores:LZ.ant}; }catch(e){ return null; } })(), versao:APP_VERSION, quando:now(), browser:navigator.userAgent, tesla:!!window.__TESLA, toque:navigator.maxTouchPoints || 0, pagina:location.protocol + "//" + location.host,
+    const env = {hevcCaps:window.__hevcCaps || "por medir", lista:window.__listErr || null, listas:(() => { try{ return {agora:LZ.stats(), eventos:window.__lzInfo || [], viagem:LZ.via.L, viagemAnterior:LZ.viaAnt, sessoesAnteriores:LZ.ant}; }catch(e){ return null; } })(), versao:APP_VERSION, quando:now(), browser:navigator.userAgent, tesla:!!window.__TESLA, toque:navigator.maxTouchPoints || 0, pagina:location.protocol + "//" + location.host,
       ecra:innerWidth + "x" + innerHeight + " @" + (window.devicePixelRatio || 1), comandos:(() => { try{ return {api:!!navigator.getGamepads, seguro:!!window.isSecureContext, ligados:[...(navigator.getGamepads ? navigator.getGamepads() : [])].filter(Boolean).map(g => g.id + " [" + g.mapping + "] b" + g.buttons.length + " e" + g.axes.length), hid:!!navigator.hid, usb:!!navigator.usb, bluetooth:!!navigator.bluetooth, visto:window.__gpSeen || null}; }catch(e){ return String(e); } })(), codecs:window.__codecs ? window.__codecs() : "", rede:nc,
       andamento:(DRIVE.state === "moving" ? "sim " + (DRIVE.why || "") : "não"), xtream:host(cfg.xs), m3u:host(cfg.m3u), guia:host(cfg.epg), proxy1:host(cfg.proxy), proxy2:host(cfg.proxy2), cast:window.__castInfo || null, castServidor:(typeof castMode === "function" ? castMode() : ""),
       opcoes:{mp4UmSoLeitor:cfg.mseFilm !== false, qualidadeMax:cfg.maxRes || "1080", ligacaoDireta:!!cfg.directMode, modoAndamento:!!(typeof mirrorOn !== "undefined" && mirrorOn), passageiro:!!cfg.passenger, motorDescodificacao:window.__motorUsado === "h264soft" ? "software" : window.__motorUsado === "webcodecs" ? "webcodecs" : ((window.__useSoft && window.__useSoft()) ? "software (escolhido)" : "webcodecs (escolhido)"), motorEscolhido:(window.__useSoft && window.__useSoft()) ? "software" : "webcodecs", motorUsado:window.__motorUsado || "nenhum ainda"},
@@ -28062,10 +28062,12 @@ body.fsdOn .navmapbox .leaflet-control-zoom{display:none}
   const cellKey = (la, lo) => (Math.round(la / GRID) * GRID).toFixed(3) + "," + (Math.round(lo / GRID) * GRID).toFixed(3);
   const prefetch = async () => {
     const r = nv.r; if(!r || !r.pts || !r.cum || PF.busy) return; const rk = Math.round(r.total) + ":" + r.pts.length + ":" + r.pts[0].join();
-    if(PF.key === rk || (PF.tf && Date.now() - PF.tf < 60000 && PF.lastKey === rk)) return; PF.key = rk; PF.lastKey = rk; PF.busy = true;
+    let sA = 0; if(PF.key === rk){ try{ const p = nvCarMk && nvCarMk.getLatLng(), pr = p && nvProject(p.lat, p.lng); sA = pr ? pr.s : 0; }catch(e){} }
+    /* v863: vai descarregando à medida que andas (só fazia os primeiros 12 km do percurso) */
+    if((PF.key === rk && (PF.fim >= r.total - 50 || sA < PF.fim - 7000)) || (PF.tf && Date.now() - PF.tf < 60000 && PF.lastKey === rk)) return; PF.key = rk; PF.lastKey = rk; PF.busy = true;
     const at = ss => { const c = r.cum, P = r.pts; ss = Math.max(0, Math.min(r.total, ss)); let lo = 0, hi = c.length - 1; while(hi - lo > 1){ const m = (lo + hi) >> 1; if(c[m] < ss) lo = m; else hi = m; } const t = c[hi] > c[lo] ? (ss - c[lo]) / (c[hi] - c[lo]) : 0; return [P[lo][0] + (P[hi][0] - P[lo][0]) * t, P[lo][1] + (P[hi][1] - P[lo][1]) * t]; };
     let s0 = 0; try{ const p = nvCarMk && nvCarMk.getLatLng(); const pr = p && nvProject(p.lat, p.lng); if(pr) s0 = pr.s; }catch(e){}
-    const end = Math.min(r.total, s0 + 12000); let nC = 0, nR = 0, nB = 0, bad = 0, tot = 0;
+    const end = Math.min(r.total, s0 + 14000); PF.fim = end; let nC = 0, nR = 0, nB = 0, bad = 0, tot = 0;
     try{
       for(let a = s0; a < end; a += 4000){ const b = Math.min(end, a + 4000), pts = [], cells = new Map();
         for(let ss = a; ss <= b + 1; ss += 150) pts.push(at(ss));
@@ -28094,7 +28096,7 @@ body.fsdOn .navmapbox .leaflet-control-zoom{display:none}
           await IDB.put(k, {t:now, pre:1, d}); nC++; nR += d.roads.length; nB += d.bld.length; }
       }
       if(nC) IDB.trim();
-      if(tot && bad === tot){ PF.key = ""; PF.tf = Date.now(); }
+      if(bad){ PF.key = ""; PF.tf = Date.now(); }
       if(nC){ try{ LZ.log("vista 3D: rota pré-carregada", {zonas:nC, ruas:nR, edificios:nB, via:boxB() ? "box" : "direto"}); }catch(e){} if(!D.roads.length && !D.busy){ D.at = null; } }
     }catch(e){ PF.key = ""; PF.tf = Date.now(); }finally{ PF.busy = false; } };
   window.__fsdPrefetch = prefetch;
