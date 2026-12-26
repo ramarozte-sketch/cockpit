@@ -13,7 +13,7 @@
   window.__fsdGL = true;
 
   const el = document.createElement("div"); el.id = "fsdGl"; box.appendChild(el);
-  const active = () => (cfg.nvMapSrc || "osm") === "fsd" && typeof nv !== "undefined" && (!!nv.r || !!window.__ckPas) && typeof nvCarMk !== "undefined" && nvCarMk && nvCarMk.getLatLng && !window.__fsdGLFail;
+  const active = () => (cfg.nvMapSrc || "osm") === "fsd" && typeof nv !== "undefined" && (!!window.__ckPas || !!nv.r && (!!nv.active || !window.__FONE)) && typeof nvCarMk !== "undefined" && nvCarMk && nvCarMk.getLatLng && !window.__fsdGLFail;
 
   /* ---------- tema ---------- */
   const sunIsUp = () => { const n = new Date(), h = n.getHours() + n.getMinutes() / 60, doy = (Date.UTC(n.getFullYear(), n.getMonth(), n.getDate()) - Date.UTC(n.getFullYear(), 0, 0)) / 864e5;
@@ -552,7 +552,7 @@
   let tilesOk = false, actT = 0;
   map.on("data", e => { if(e.sourceId === "omt" && e.tile){ tilesOk = true; checkSoon(); } });
   /* se ao fim de 20 s com a vista aberta não chegou nenhum mosaico do mapa, volta à vista 3D antiga (Overpass / box) */
-  const chk = setInterval(() => { if(tilesOk){ clearInterval(chk); return; } if(!active() || document.hidden){ actT = 0; return; } if(!actT) actT = Date.now();   /* v781: só conta com a página à vista */
+  const chk = setInterval(() => { if(tilesOk){ clearInterval(chk); return; } if(!active() || document.hidden || frame.pre){ actT = 0; return; } if(!actT) actT = Date.now();   /* v781: só conta com a página à vista */
     if(Date.now() - actT > 30000){ clearInterval(chk); fail((ready ? "sem mosaicos do mapa" : "o mapa vetorial não carregou") + " em 30 s" + (errs ? " (" + errs + " erros)" : "")); } }, 2000);
   map.on("zoomend", e => { if(e.originalEvent){ cfg.fsdGlZoom = +map.getZoom().toFixed(2); try{ saveCfg(); }catch(x){} } });
 

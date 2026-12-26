@@ -3699,7 +3699,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v865";
+const APP_VERSION = "v866";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -27355,7 +27355,7 @@ body.layout-tesla .view.navview{height:calc(100vh - 160px)}
 </script>
 <style>
 /* v745: Mapa em ecrã total durante a navegação (só o essencial) */
-#nvFullBtn,body.nvOn #nvFullBtn{display:inline-flex;align-items:center}body.nvWzFull:not(.nvOn) #nvFullBtn{display:inline-flex}body.nvPas #nvFullInfo{display:none !important}body:not(.nvOn) #nvFullBtn{order:-1}
+#nvFullBtn,body.nvOn #nvFullBtn{display:inline-flex;align-items:center}body.nvWzFull:not(.nvOn) #nvFullBtn{display:inline-flex}body.nvPas #nvFullInfo{display:none !important}body:not(.nvOn) #nvFullBtn{order:-2}
 #nvFullInfo{display:none}
 body.nvFull header.top,body.nvFull nav.rail,body.nvFull #tsPanel,body.nvFull .navside,body.nvFull #kikoBox,body.nvFull #avBox{display:none !important}
 body.nvFull .navmapbox{position:fixed !important;inset:0 !important;z-index:8000 !important;width:100vw !important;height:100vh !important;max-height:none !important;border-radius:0 !important;margin:0 !important}
@@ -27856,7 +27856,7 @@ body:not(.nvFull) .navmapbox{min-height:386px}
       if(b.id === "nvTraffic") lab = /deslig/i.test(t) ? "Trânsito off" : "Trânsito";
       if(b.id === "nvSound") lab = /deslig/i.test(t) ? "Silêncio" : /alertas/i.test(t) ? "Só alertas" : "Som";
       if(b.id === "nvHeadBtn") lab = /norte/i.test(t) ? "Norte" : "Em frente";
-      if(b.id === "nvFullBtn"){ ic = "⛶"; lab = /sair/i.test(t) ? "Sair" : "Ecrã total"; }
+      if(b.id === "nvFullBtn"){ ic = "⛶"; lab = /sair/i.test(t) ? "Sair" : "Ampliar"; }
       if(b.id === "nvCarg") lab = "Carga";
       if(b.querySelector("i.ic")){ const sp = b.querySelector("span"); if(sp) sp.textContent = lab || sp.textContent; b._v752 = b.textContent.trim(); return; }
       if(!b.title) b.title = t; b.setAttribute("aria-label", t);
@@ -29705,6 +29705,46 @@ body:not(.nvOn) #nvCarg{order:-1}
     b.onclick = async e => { e.preventDefault(); cfg.mapCarreg = !on(); saveCfg(); pinta(); fecha(); sig = ""; des2D(); log("carregadores no mapa: botão", {ligado:on()}); if(!on()){ toast("Carregadores escondidos."); return; } const p = nv.pos || (carPos().z > 7 ? carPos() : null); if(!p){ toast("Carregadores ligados. Aparecem quando souber onde está o carro."); return; } G.tf = 0; if(falta(p)){ toast("A procurar carregadores…"); const n = await carrega(p, "botão"); toast(n < 0 ? "O serviço dos carregadores não respondeu. Tento outra vez daqui a 1 minuto." : n ? n + " carregadores num raio de 15 km." : "Não há carregadores registados num raio de 15 km."); des2D(); } else toast("Carregadores no mapa. Verde: 50 kW ou mais."); };
     pinta(); setInterval(() => { try{ des2D(); const m = document.getElementById("navMap"); if(m) mb.style.setProperty("--r", mb.classList.contains("nvRot") ? (window.__nvHead ? window.__nvHead() : 0) + "deg" : "0deg"); }catch(e){} }, 1000); setInterval(() => { tick().catch(() => {}); }, 6000);
   }catch(e){ console.log("v865 carregadores", e); try{ LZ.log("carregadores: erro", {e:String(e).slice(0, 120)}); }catch(x){} }
+})();
+</script>
+<style>
+/* v866: em ecrãs estreitos ou baixos a barra de cima desliza em vez de alargar a página (o telemóvel encolhia tudo e ficavam margens pretas) */
+@media (max-width:1100px){
+body:not(.layout-tesla) header.top{overflow-x:auto;overflow-y:hidden;scrollbar-width:none;overscroll-behavior-x:contain}
+body:not(.layout-tesla) header.top::-webkit-scrollbar{display:none}
+body:not(.layout-tesla) header.top>*{flex:none}
+body:not(.layout-tesla) header.top>.spacer{flex:1 1 0}
+body:not(.layout-tesla) header.top #micBtn{position:sticky;right:0;z-index:2}
+}
+/* telemóvel deitado: o mapa e os seus botões cabem no ecrã, sem ter de deslizar */
+@media (max-height:480px) and (orientation:landscape){
+body:not(.layout-tesla):not(.layout-auto) main:has(#v-nav:not([hidden])){padding:8px 10px !important}
+body:not(.layout-tesla):not(.layout-auto) .view.navview{height:calc(100dvh - var(--hTop,62px) - 18px) !important;min-height:0}
+body:not(.nvFull) .navmapbox{min-height:0}
+.navwrap{grid-template-columns:minmax(0,1fr) minmax(0,340px);gap:10px}
+.rail{overflow-y:auto !important;scrollbar-width:none}.rail::-webkit-scrollbar{display:none}.rail .nav{flex:0 0 46px !important}
+}
+/* telemóvel ao alto: mapa em cima, destino e percursos por baixo */
+@media (max-width:760px) and (orientation:portrait){
+body:not(.layout-tesla) main:has(#v-nav:not([hidden])){padding:10px !important}
+.view.navview{height:auto !important}
+body:not(.nvFull) .navwrap{display:flex !important;flex-direction:column;gap:10px;height:auto !important}
+body:not(.nvFull) .navmapbox{flex:none;width:100%;height:52dvh !important;min-height:300px}
+body:not(.nvFull) .navside{width:100%;overflow:visible !important;box-sizing:border-box}
+body.nvFull .navmapbox .nvmapbtns{left:6px !important;right:6px !important;width:auto !important;transform:none !important;justify-content:space-between;gap:0 !important;padding:4px !important;border-radius:26px !important;overflow:hidden;box-sizing:border-box}
+body.nvFull .navmapbox .nvmapbtns .btn{flex:1 1 0;width:auto !important;min-width:0 !important;height:46px !important;min-height:46px !important;padding:0 !important}
+body.nvFull #spdW{bottom:84px !important}body.nvFull #ckRua{bottom:150px}
+}
+</style>
+<script>/* v866: vigia do mapa normal. Se a vista 3D não estiver à vista, garante que nada o tapa nem o deixa fora do sítio; se continuar vazio, escreve no registo porquê */
+(function(){
+  let vz = 0, dito = 0; const med = () => { try{ const h = document.querySelector("header.top"); if(h && h.offsetHeight) document.documentElement.style.setProperty("--hTop", h.offsetHeight + "px"); }catch(e){} }; med(); addEventListener("resize", () => setTimeout(med, 200));
+  setInterval(() => { try{ med(); if(document.hidden || typeof nvMap === "undefined" || !nvMap || currentView !== "nav" || (cfg.nvMapSrc || "osm") === "waze") return; const box = document.querySelector(".navmapbox"), m = document.getElementById("navMap"), b = document.body.classList; if(!box || !m || !box.offsetWidth) return;
+    if(window.__fsd3dOK && !window.__fsd3dPre){ vz = 0; return; } const viagem = nv.active || window.__ckPas; if(!viagem){ if(b.contains("fsd3d")) b.remove("fsd3d"); if(box.classList.contains("nvRot") || m.style.transform || m.style.width) window.__nvNorte && window.__nvNorte(); }
+    if(box.scrollTop || box.scrollLeft){ box.scrollTop = 0; box.scrollLeft = 0; } const z = nvMap.getSize(); if(!box.classList.contains("nvRot") && (Math.abs(z.x - m.clientWidth) > 3 || Math.abs(z.y - m.clientHeight) > 3)) nvMap.invalidateSize({pan:false});
+    const p = m.querySelector(".leaflet-map-pane"), n = m.querySelectorAll("img.leaflet-tile-loaded").length, mal = !p || getComputedStyle(p).display === "none" || !n; vz = mal ? vz + 1 : 0; if(vz === 4){ nvMap.invalidateSize({pan:false}); nvMap.eachLayer(l => { if(l.redraw) l.redraw(); }); }
+    if(vz >= 7 && Date.now() - dito > 60000){ dito = Date.now(); const q = m.getBoundingClientRect(); LZ.log("mapa normal vazio", {ecra:innerWidth + "x" + innerHeight, caixa:box.clientWidth + "x" + box.clientHeight, mapa:[q.x, q.y, q.width, q.height].map(Math.round).join(), mosaicos:n + "/" + m.querySelectorAll("img.leaflet-tile").length, painel:p ? getComputedStyle(p).display : "falta", fundo:cfg.nvMapSrc || "osm", classes:document.body.className.slice(0, 120), motor3d:String(window.__fsdGLFail || "ok").slice(0, 60), zoom:nvMap.getZoom()}); }
+  }catch(e){} }, 1500);
 })();
 </script>
 </body>

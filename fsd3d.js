@@ -456,7 +456,7 @@
   const routeAt = ss => { const c = nv.r.cum, P = nv.r.pts; ss = Math.max(0, Math.min(nv.r.total, ss)); let lo = 0, hi = c.length - 1; while(hi - lo > 1){ const m = (lo + hi) >> 1; if(c[m] < ss) lo = m; else hi = m; } const t = c[hi] > c[lo] ? (ss - c[lo]) / (c[hi] - c[lo]) : 0; return [P[lo][0] + (P[hi][0] - P[lo][0]) * t, P[lo][1] + (P[hi][1] - P[lo][1]) * t]; };
 
   /* ---------- ciclo ---------- */
-  const active = () => (cfg.nvMapSrc || "osm") === "fsd" && typeof nv !== "undefined" && !!nv.r && typeof nvCarMk !== "undefined" && nvCarMk && nvCarMk.getLatLng;
+  const active = () => (cfg.nvMapSrc || "osm") === "fsd" && typeof nv !== "undefined" && !!nv.r && !!nv.active && !window.__ckPerc && typeof nvCarMk !== "undefined" && nvCarMk && nvCarMk.getLatLng;
   let last = 0, alertsTick = 0, themeTick = 0;
   /* qualidade automática: se a imagem ficar lenta, tira primeiro as sombras, depois a nitidez; volta a pôr quando houver folga */
   const Q = {lvl:+cfg.fsdQ || 0, ema:33, t:0};
