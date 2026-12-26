@@ -3699,7 +3699,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v864";
+const APP_VERSION = "v865";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -11044,7 +11044,7 @@ async function findChargers(at, radiusKm=15){
   }
   if(!out.length){
     const q = `[out:json][timeout:20];nwr["amenity"="charging_station"](around:${radiusKm*1000},${at.lat},${at.lon});out center 80;`;
-    const j = await fetchJsonCors("https://overpass-api.de/api/interpreter?data=" + encodeURIComponent(q));
+    let j = null; try{ j = await fetchJsonCors("https://overpass-api.de/api/interpreter?data=" + encodeURIComponent(q)); }catch(e){} if(!j || !j.elements) j = await rdOverpass(q);
     (j?.elements || []).forEach(e=>{
       const t = e.tags || {}, lat = e.lat ?? e.center?.lat, lon = e.lon ?? e.center?.lon; if(!isFinite(lat)) return;
       let kw = NaN; const plugs = new Set();
@@ -27390,6 +27390,7 @@ body.nvFull .nvmapbtns{z-index:1000}
     mais:'<path d="M12 5v14M5 12h14"/>', menos:'<path d="M5 12h14"/>',
     repor:'<path d="M4.500 12a7.500 7.500 0 1 0 2.400-5.500"/><path d="M4 3.800v4.400h4.400"/>',
     dianoite:'<circle cx="12" cy="12" r="8.500"/><path d="M12 3.500a8.500 8.500 0 0 1 0 17z" fill="currentColor"/>',
+    raio:'<path d="M13.200 2.500 5.500 13.400h5.200l-1 8.100 8-11.300h-5.300z"/>',
     camara:'<rect x="2.500" y="7" width="13" height="10.500" rx="2.500"/><path d="M15.500 11l6-3v8.500l-6-3z" fill="currentColor"/>',
     radar:'<rect x="4" y="5" width="13" height="9" rx="2.500"/><circle cx="10.500" cy="9.500" r="2.300"/><path d="M17 7.500l4-1.500v7l-4-1.500M10.500 14v6M7 20h7"/>',
     obra:'<path d="M9.800 4h4.400l4.300 15h-13zM3 19.500h18M8.300 9.500h7.400M7 14.500h10"/>',
@@ -27401,7 +27402,7 @@ body.nvFull .nvmapbtns{z-index:1000}
   window.__ico = k => P[k] ? S(k) : "";
   const AL = {"📷":"radar", "🚧":"obra", "💥":"acidente", "⛔":"corte", "🚫":"corte", "🚗":"fila", "🚙":"fila", "🚦":"fila", "⚠️":"perigo", "⚠":"perigo", "👮":"policia", "🚓":"policia", "🚔":"policia"};
   window.__icoAl = e => AL[String(e || "").trim()] ? S(AL[String(e).trim()]) : null;
-  const u = k => 'url("data:image/svg+xml,' + encodeURIComponent(S(k).replace(/currentColor/g, "#000")) + '")', B = [["#nvRecenter", "centrar"], ["#nvSound", "som"], ['#nvSound[aria-label*="deslig" i]', "somoff"], ["#nvVolBtn", "volume"], ["#nvTraffic", "transito"], ["#nvMapSrc", "mapa"], ["#nvReport", "perigo"], ["#nvHeadBtn", "bussola"], ['#nvHeadBtn[aria-label*="norte" i]', "norte"], ["#nvFullBtn", "ecra"], ["body.nvFull #nvFullBtn", "sair"]];
+  const u = k => 'url("data:image/svg+xml,' + encodeURIComponent(S(k).replace(/currentColor/g, "#000")) + '")', B = [["#nvRecenter", "centrar"], ["#nvSound", "som"], ['#nvSound[aria-label*="deslig" i]', "somoff"], ["#nvVolBtn", "volume"], ["#nvTraffic", "transito"], ["#nvMapSrc", "mapa"], ["#nvReport", "perigo"], ["#nvCarg", "raio"], ["#nvHeadBtn", "bussola"], ['#nvHeadBtn[aria-label*="norte" i]', "norte"], ["#nvFullBtn", "ecra"], ["body.nvFull #nvFullBtn", "sair"]];
   const st = document.createElement("style"), pre = s => s.startsWith("body") ? s.replace(" #", " .navmapbox .nvmapbtns #") : ".navmapbox .nvmapbtns " + s;
   st.textContent = B.map(([s, k]) => { const q = pre(s), m = u(k); return q + "::before{content:\"\";display:block;flex:none;width:26px;height:26px;background:currentColor;-webkit-mask:" + m + " center/contain no-repeat;mask:" + m + " center/contain no-repeat}" + q + "{font-size:0 !important}" + q + " .nfI," + q + " i.ic," + q + " b{display:none !important}"; }).join("\n");
   document.head.appendChild(st);
@@ -27856,6 +27857,7 @@ body:not(.nvFull) .navmapbox{min-height:386px}
       if(b.id === "nvSound") lab = /deslig/i.test(t) ? "Silêncio" : /alertas/i.test(t) ? "Só alertas" : "Som";
       if(b.id === "nvHeadBtn") lab = /norte/i.test(t) ? "Norte" : "Em frente";
       if(b.id === "nvFullBtn"){ ic = "⛶"; lab = /sair/i.test(t) ? "Sair" : "Ecrã total"; }
+      if(b.id === "nvCarg") lab = "Carga";
       if(b.querySelector("i.ic")){ const sp = b.querySelector("span"); if(sp) sp.textContent = lab || sp.textContent; b._v752 = b.textContent.trim(); return; }
       if(!b.title) b.title = t; b.setAttribute("aria-label", t);
       b.innerHTML = '<b class="nfI" style="font-weight:400">' + ic + '</b><span class="nfL">' + lab + "</span>"; b._v752 = b.textContent.trim();
@@ -29179,7 +29181,7 @@ body.photo3d #fsdZoomUi button[data-ph]{background:#2f86ff55}
     if(AL.a != null && groundH != null){ const alvo = AL.a + (AL.b - AL.a) * Math.min(1.2, dst(P.lat, P.lon, AL.la, AL.lo) / AL.d); groundH += (alvo - groundH) * (Math.abs(alvo - groundH) > 25 ? 1 : Math.min(1, dT * 5)); }
     const gh = groundH == null ? 0 : groundH, pos = C.Cartesian3.fromDegrees(P.lon, P.lat, gh);
     car.position = pos; car.orientation = C.Transforms.headingPitchRollQuaternion(pos, new C.HeadingPitchRoll(C.Math.toRadians(P.hdg + 90), 0, 0));
-    const VW = (cfg.fsdView | 0), dist = [42, 24, 80, 150][VW] || 42, pit = [-20, -14, -32, -70][VW] || -20, zk = Math.pow(1.5, 20.7 - (cfg.fsdGlZoom || 20.7));
+    const VW = (cfg.fsdView | 0), dist = [42, 24, 80, 150, 15][VW] || 42, pit = [-20, -14, -32, -70, -9][VW] || -20, zk = Math.pow(1.5, 20.7 - (cfg.fsdGlZoom || 20.7));
     V.camera.lookAt(C.Cartesian3.fromDegrees(P.lon, P.lat, gh + 2), new C.HeadingPitchRange(C.Math.toRadians(P.hdg), C.Math.toRadians(pit), dist * zk));
     /* linha azul do percurso, colada ao chão */
     /* v838: só os próximos 4 km (era o percurso inteiro projetado nas imagens da Google: muito pesado nas viagens longas), renovados a cada 1,5 km */
@@ -29343,7 +29345,7 @@ body:has(#v-nav:not([hidden]) .navside.plano) :is(#kikoBox,#avBox,#avSay){displa
       PL.hidden = !nv.stops.length;
       PL.querySelectorAll("[data-u]").forEach(b => b.onclick = () => { const i = +b.dataset.u; [nv.stops[i - 1], nv.stops[i]] = [nv.stops[i], nv.stops[i - 1]]; refaz(); }); PL.querySelectorAll("[data-r]").forEach(b => b.onclick = () => { nv.stops.splice(+b.dataset.r, 1); refaz(); }); pinos(); };
     const refaz = async () => { pintaPar(); if(!nv.dest) return false; if(window.__TT) __TT.cache = false; const ok = await nvPlan(nv.dest, true); if(ok) $("nvInfo").textContent = ""; if(ok && !nv.active) renderRouteWeather().catch(() => {}); return ok; };
-    const juntaPar = async p => { nv.stops.push({name:p.name, sub:p.sub, full:p.full, lat:+p.lat, lon:+p.lon}); nv.junta = false; $("nvDest").value = ""; $("nvSugg").innerHTML = ""; modo(); log("mapa: paragem", {n:nv.stops.length});
+    const juntaPar = window.__juntaPar = async p => { nv.stops.push({name:p.name, sub:p.sub, full:p.full, lat:+p.lat, lon:+p.lon}); nv.junta = false; $("nvDest").value = ""; $("nvSugg").innerHTML = ""; modo(); log("mapa: paragem", {n:nv.stops.length});
       if(!await refaz()){ nv.stops.pop(); refaz(); toast("Não consegui passar por essa paragem.", true); } else toast("Paragem adicionada: " + p.name); };
     window.__nvPar = juntaPar;
 
@@ -29663,6 +29665,46 @@ body.ckPick #ckCol,body.ckPick #nvBanner,body.ckPick #nfAlerts,body.ckPick #wzAs
         p.onchange = e => { const t = e.target; if(t.dataset.a){ cfg.avCam = Object.assign({}, cfg.avCam, {[t.dataset.a]:t.checked}); } else if(t.dataset.s) cfg.srti = t.checked; else return; saveCfg(); };
         p.querySelector(".btn").onclick = async () => { const o = p.querySelector(".row span"); o.textContent = "A testar…"; const q = await pede(true); o.textContent = q.sem ? "Falta a chave da TomTom." : q.t != null ? `A funcionar: ${q.n} avisos na Europa na última hora, ${q.perto} a menos de 60 km.` : q.st === 401 || q.st === 403 ? "A tua chave ainda não tem este acesso. Pede-o à TomTom em «Request Access»." : "Sem resposta da TomTom" + (q.st ? " (erro " + q.st + ")." : "."); }; c0.after(p); } }catch(e){}
   }catch(e){ console.log("v861", e); try{ LZ.log("v861: erro", {e:String(e).slice(0, 120)}); }catch(x){} }
+})();
+</script>
+<style>
+/* v865: carregadores no mapa */
+.cgMk{width:34px;height:34px;border-radius:50% 50% 50% 6px;transform:rotate(var(--r,0deg));background:#5b7088;border:2px solid #fff;box-shadow:0 4px 12px #0007;display:flex;align-items:center;justify-content:center;color:#fff;font:800 12px/1 system-ui;border-radius:50%;cursor:pointer}
+.cgMk.rap{background:#12a150}.cgMk svg{width:19px;height:19px}
+.cgMk b{position:absolute;top:30px;left:50%;transform:translateX(-50%);background:#0c111af0;color:#fff;border-radius:8px;padding:2px 6px;font:700 11px/1.2 system-ui;white-space:nowrap}
+.fsdMk2.carga{--c:#6f8aa8;pointer-events:auto;cursor:pointer}.fsdMk2.carga.rap{--c:#19b45c}.fsdMk2 .kw{font:800 14px/1 system-ui;color:#fff;white-space:nowrap}
+body:not(.nvOn) #nvCarg{order:-1}
+#nvCarg.on{color:#3ddc84 !important}
+#cgCart{position:absolute;left:50%;top:16px;transform:translateX(-50%);z-index:1200;display:none;flex-direction:column;gap:6px;width:min(420px,calc(100% - 32px));background:#0c111af5;color:#fff;border:1px solid #ffffff24;border-radius:20px;padding:14px 16px;box-shadow:0 12px 34px #0009;box-sizing:border-box}
+#cgCart.on{display:flex}#cgCart b{font:700 18px/1.25 system-ui;padding-right:44px}#cgCart span{font:500 14px/1.35 system-ui;color:#c9d6e6}
+#cgCart .bs{display:flex;gap:8px;margin-top:6px}#cgCart .bs button{flex:1;min-height:48px;border:0;border-radius:14px;font:700 15px system-ui;background:#ffffff1c;color:#fff;cursor:pointer}#cgCart .bs .p{background:#12a150}
+#cgCart .x{position:absolute;right:8px;top:8px;width:44px;height:44px;border:0;border-radius:50%;background:#ffffff14;color:#fff;font-size:18px;cursor:pointer}
+</style>
+<script>/* v865: carregadores no mapa (normal e 3D), ligar e desligar com o botão do raio. Dados: OpenStreetMap, ou Open Charge Map com a chave das Definições */
+(function(){
+  try{
+    const box = document.querySelector(".nvmapbtns"), mb = document.querySelector(".navmapbox"); if(!box || !mb) return; const log = (m, o) => { try{ LZ.log(m, o || {}); }catch(e){} };
+    const G = {L:[], at:[], b:0, tf:0}, KEY = "ck_carreg", on = () => cfg.mapCarreg === true, kx = la => 111320 * Math.cos(la * Math.PI / 180), dist = (a, c) => Math.hypot((a.lat - c.lat) * 110540, ((a.lon == null ? a.lng : a.lon) - c.lon) * kx(c.lat));
+    try{ const c = JSON.parse(localStorage.getItem(KEY) || "null"); if(c && c.L){ G.L = c.L; G.at = (c.at || []).filter(a => Date.now() - a.t < 3 * 864e5); } }catch(e){}
+    const b = document.createElement("button"); b.className = "btn"; b.id = "nvCarg"; const rp = document.getElementById("nvReport"); rp && rp.parentNode === box ? rp.after(b) : box.appendChild(b);
+    const pinta = () => { if(!b.childElementCount) b.textContent = "⚡ Carga"; b.classList.toggle("on", on()); b.setAttribute("aria-pressed", on() ? "true" : "false"); b.title = on() ? "Esconder os carregadores" : "Mostrar os carregadores no mapa"; b.setAttribute("aria-label", b.title); };
+    const cart = document.createElement("div"); cart.id = "cgCart"; mb.appendChild(cart); let tC = 0; const fecha = () => { clearTimeout(tC); cart.classList.remove("on"); };
+    const abre = c => { const p = nv.pos || (carPos().z > 7 ? carPos() : null), d = p ? dist(p, c) : null; cart.innerHTML = '<button type="button" class="x" aria-label="Fechar">✕</button><b></b><span></span><span></span><div class="bs"><button type="button" class="p">Navegar</button></div>'; const T = cart.querySelectorAll("span"); cart.querySelector("b").textContent = c.name;
+      T[0].textContent = [isFinite(c.kw) && c.kw ? Math.round(c.kw) + " kW" : "potência não indicada", c.plugs, c.n ? c.n + " pontos" : ""].filter(Boolean).join(" · "); T[1].textContent = [c.op, d != null ? "a " + (d < 1000 ? Math.round(d / 10) * 10 + " m" : (d / 1000).toFixed(1).replace(".", ",") + " km") + " em linha reta" : "", c.status].filter(Boolean).join(" · ");
+      cart.querySelector(".x").onclick = fecha; const q = {name:c.name, sub:c.op || "", full:c.full || c.name, lat:c.lat, lon:c.lon}; cart.querySelector(".p").onclick = () => { fecha(); openNav(q); };
+      if(nv.dest && nv.r && window.__juntaPar){ const s = document.createElement("button"); s.type = "button"; s.textContent = "Juntar como paragem"; s.onclick = () => { fecha(); window.__juntaPar(q); }; cart.querySelector(".bs").prepend(s); } cart.classList.add("on"); clearTimeout(tC); tC = setTimeout(fecha, 20000); };
+    let lg = null, sig = ""; const des2D = () => { const L = window.L; if(!L || typeof nvMap === "undefined" || !nvMap) return; const v = on() && !window.__fsd3dOK, z = nvMap.getZoom(), C = nvMap.getBounds().pad(.2), M = v && z >= 9 ? G.L.filter(c => C.contains([c.lat, c.lon])).sort((x, y) => (y.kw || 0) - (x.kw || 0)).slice(0, 70) : [], k = M.map(c => c.id).join() + (z >= 13); if(k === sig) return; sig = k; if(lg) lg.remove(); lg = L.layerGroup().addTo(nvMap);
+      M.forEach(c => { const m = L.marker([c.lat, c.lon], {icon:L.divIcon({className:"", iconSize:[34, 34], iconAnchor:[17, 17], html:'<div class="cgMk' + (c.kw >= 50 ? " rap" : "") + '"><svg viewBox="0 0 24 24"><path d="M13.2 2.5 5.500 13.400h5.200l-1 8.100 8-11.300h-5.300z" fill="currentColor"/></svg>' + (z >= 13 && c.kw ? "<b>" + Math.round(c.kw) + " kW</b>" : "") + "</div>"})}); m.on("click", () => abre(c)); lg.addLayer(m); }); };
+    const carrega = async (at, porque) => { if(G.b || Date.now() < G.tf) return; G.b = 1; try{ const N = await findChargers({lat:at.lat, lon:at.lon}, 15), v = new Map(G.L.map(c => [c.id, c])); N.forEach(c => { if(!isFinite(c.lat) || !isFinite(c.lon)) return; const id = c.lat.toFixed(4) + "," + c.lon.toFixed(4); v.set(id, {id, name:c.name, op:c.op, lat:c.lat, lon:c.lon, kw:isFinite(c.kw) ? c.kw : 0, plugs:c.plugs, n:c.n, status:c.status, full:c.full}); });
+        G.at.push({lat:at.lat, lon:at.lon, t:Date.now()}); G.at = G.at.slice(-12); G.L = [...v.values()].map(c => [Math.min(...G.at.map(a => dist(a, c))), c]).filter(q => q[0] < 20000).map(q => q[1]).slice(-700); sig = ""; try{ localStorage.setItem(KEY, JSON.stringify({L:G.L, at:G.at})); }catch(e){} log("carregadores no mapa", {novos:N.length, guardados:G.L.length, porque}); return N.length; }
+      catch(e){ G.tf = Date.now() + 60000; log("carregadores no mapa: sem resposta", {e:String(e && e.message || e).slice(0, 70)}); return -1; }finally{ G.b = 0; } };
+    const falta = p => !G.at.some(a => Date.now() - a.t < 3 * 864e5 && dist(a, {lat:p.lat, lon:p.lon}) < 9000);
+    const tick = async () => { if(!on() || (document.hidden || currentView !== "nav")) return; const p = nv.pos || (carPos().z > 7 ? carPos() : null); if(p && falta(p)) return carrega(p, "à volta do carro");
+      if(nv.r && nv.r.cum){ const C = nv.r.cum, P = nv.r.pts; for(let s = (nv.active ? nv.s : 0) + 14000; s < Math.min(nv.r.total, (nv.active ? nv.s : 0) + 60000); s += 14000){ let i = C.findIndex(c => c >= s); if(i < 0) break; const q = {lat:P[i][0], lon:P[i][1]}; if(falta(q)) return carrega(q, "no caminho"); } } };
+    window.__CG = {G, abre, perto:(c, m, n) => { if(!on() || !c) return []; const L = []; G.L.forEach(x => { const d = dist(c, x); if(d < m) L.push([d, x]); }); return L.sort((a, b) => a[0] - b[0]).slice(0, n).map(q => q[1]); }};
+    b.onclick = async e => { e.preventDefault(); cfg.mapCarreg = !on(); saveCfg(); pinta(); fecha(); sig = ""; des2D(); log("carregadores no mapa: botão", {ligado:on()}); if(!on()){ toast("Carregadores escondidos."); return; } const p = nv.pos || (carPos().z > 7 ? carPos() : null); if(!p){ toast("Carregadores ligados. Aparecem quando souber onde está o carro."); return; } G.tf = 0; if(falta(p)){ toast("A procurar carregadores…"); const n = await carrega(p, "botão"); toast(n < 0 ? "O serviço dos carregadores não respondeu. Tento outra vez daqui a 1 minuto." : n ? n + " carregadores num raio de 15 km." : "Não há carregadores registados num raio de 15 km."); des2D(); } else toast("Carregadores no mapa. Verde: 50 kW ou mais."); };
+    pinta(); setInterval(() => { try{ des2D(); const m = document.getElementById("navMap"); if(m) mb.style.setProperty("--r", mb.classList.contains("nvRot") ? (window.__nvHead ? window.__nvHead() : 0) + "deg" : "0deg"); }catch(e){} }, 1000); setInterval(() => { tick().catch(() => {}); }, 6000);
+  }catch(e){ console.log("v865 carregadores", e); try{ LZ.log("carregadores: erro", {e:String(e).slice(0, 120)}); }catch(x){} }
 })();
 </script>
 </body>
