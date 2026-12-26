@@ -53,7 +53,7 @@
   const skyFor = th => { let S = (SKY[th] || SKY.day)[wxKind()] || SKY.day.clear; const o = ouro(th); if(o) S = [mixH(S[0], "#5b7fb4", o * .8), mixH(S[1], "#ffc48f", o * .85), mixH(S[2], "#f0c8a2", o * .8), S[3]]; return {"sky-color":S[0], "horizon-color":S[1], "fog-color":S[2], "fog-ground-blend":S[3], "horizon-fog-blend":.6, "sky-horizon-blend":.65, "atmosphere-blend":0}; };
   /* v859: estilo simples — cores lisas, ruas claras e largas, edifícios baixos e discretos, percurso violeta */
   const SIMP = {bg:["#e8edf2", "#1a2230"], land:["#e3e8ee", "#1c2533"], green:["#c3e6b8", "#1e3a2c"], water:["#9fd4f6", "#16405f"], road:["#ffffff", "#4a586f"], kerb:["#bccadb", "#2b3648"], walk:["#d8e0e9", "#2a3445"], dash:["#cbd5e2", "#66748c"], bld:["#d9dfe8", "#2c384a"], roof:["#e9edf3", "#34425a"], rota:["#5a55f2", "#7c78ff"]};
-  const simp = (st, th) => { const c = k => SIMP[k][th === "night" ? 1 : 0], M = {bg:"bg", landuse:"land", green:"green", park:"green", lugrass:"green", jardG:"land", jardP:"land", water:"water", walk:"walk", islG:"green", swk:"walk", swkK:"kerb", kerb:"kerb", roadB:"road", road:"road", roadW:"road", rotA:"road", rotE:"dash", rotL:"dash", center:"dash", centerFast:"dash", edgeL:"dash", yieldL:"dash", lanes:"dash", islK:"kerb", bld:"bld", bldT:"bld", roof:"roof"};
+  const simp = (st, th) => { const c = k => SIMP[k][th === "night" ? 1 : 0], M = {bg:"bg", landuse:"land", green:"green", park:"green", lugrass:"green", jardG:"land", jardP:"land", water:"water", walk:"walk", islG:"green", swk:"walk", swkK:"kerb", cantP:"walk", cantK:"kerb", cant:"road", kerb:"kerb", roadB:"road", road:"road", roadW:"road", rotA:"road", rotE:"dash", rotL:"dash", center:"dash", centerFast:"dash", edgeL:"dash", yieldL:"dash", lanes:"dash", islK:"kerb", bld:"bld", bldT:"bld", roof:"roof"};
     st.layers.forEach(L => { const p = L.paint, t = L.type; if(/^route/.test(L.id)){ const q = p["line-color"]; p["line-color"] = q.slice(0, -1).concat([c("rota")]); if(L.id === "route") p["line-width"] = W(3); return; } const k = M[L.id]; if(!k) return; delete p[t + "-pattern"]; p[t + "-color"] = c(k); if(/^bld|^roof/.test(L.id)){ const h = ["*", .55, BH]; p["fill-extrusion-height"] = L.id === "roof" ? ["+", h, .3] : h; if(L.id === "roof") p["fill-extrusion-base"] = ["-", h, .02]; } }); return st; };
   const styleFor = th => cfg.fsdSimples ? simp(style0(th), th) : style0(th);
   const style0 = th => ({
@@ -84,9 +84,13 @@
       /* v838: rua dentro de um túnel — por baixo das ruas da superfície, esbatida; com o carro lá dentro passa para cima de um fundo escuro (tunHi) */
       {id:"tunLo", type:"line", source:"omt", "source-layer":"transportation", filter:["all", ["in", ["get", "class"], ["literal", Object.keys(RW)]], ["==", ["get", "brunnel"], "tunnel"]], minzoom:13, layout:{"line-cap":"butt", "line-join":"round"}, paint:{"line-color":pick("tun", th), "line-width":["interpolate", ["exponential", 2], ["zoom"], 12, ["*", roadW, MZ / 16], 20, ["*", roadW, MZ * 16], 24, ["*", roadW, MZ * 256]], "line-opacity":.5}},
       {id:"tunLoE", type:"line", source:"omt", "source-layer":"transportation", filter:["all", ["in", ["get", "class"], ["literal", Object.keys(RW)]], ["==", ["get", "brunnel"], "tunnel"]], minzoom:15, layout:{"line-join":"round"}, paint:{"line-color":pick("tunE", th), "line-gap-width":["interpolate", ["exponential", 2], ["zoom"], 12, ["*", roadW, MZ / 16], 20, ["*", roadW, MZ * 16], 24, ["*", roadW, MZ * 256]], "line-width":W(.35), "line-opacity":.8, "line-dasharray":[6, 5]}},
+      /* v862: esquinas em arco */
+      {id:"cantP", type:"line", source:"gx", filter:["==", ["get", "g"], "cantP"], minzoom:15, layout:{"line-cap":"butt", "line-join":"round"}, paint:{"line-pattern":"calc", "line-width":W(3.9)}},
       {id:"kerb", type:"line", source:"omt", "source-layer":"transportation", filter:["all", ["in", ["get", "class"], ["literal", Object.keys(RW)]], ["!=", ["get", "brunnel"], "tunnel"]], layout:{"line-cap":"round", "line-join":"round"},
         paint:{"line-color":pick("kerb", th), "line-width":["interpolate", ["exponential", 2], ["zoom"], 12, ["*", roadW, MZ / 16 * 1.25], 20, ["*", roadW, MZ * 16 * 1.06], 24, ["*", roadW, MZ * 256 * 1.06]]}},
       /* v838: por baixo, a mesma rua em cor lisa com pontas redondas; a textura fica com pontas direitas (nas redondas apanhava a cor da relva) */
+      {id:"cantK", type:"line", source:"gx", filter:["==", ["get", "g"], "cantK"], minzoom:15, layout:{"line-cap":"butt", "line-join":"round"}, paint:{"line-color":pick("kerb", th), "line-width":W(1)}},
+      {id:"cant", type:"fill", source:"gx", filter:["==", ["get", "g"], "cant"], minzoom:15, paint:{"fill-pattern":"asph", "fill-antialias":false}},
       {id:"roadB", type:"line", source:"omt", "source-layer":"transportation", filter:["all", ["in", ["get", "class"], ["literal", Object.keys(RW)]], ["!=", ["get", "brunnel"], "tunnel"]], layout:{"line-cap":"round", "line-join":"round"},
         paint:{"line-color":pick("tun0", th), "line-width":["interpolate", ["exponential", 2], ["zoom"], 12, ["*", roadW, MZ / 16], 20, ["*", roadW, MZ * 16], 24, ["*", roadW, MZ * 256]]}},
       {id:"road", type:"line", source:"omt", "source-layer":"transportation", filter:["all", ["in", ["get", "class"], ["literal", Object.keys(RW)]], ["!=", ["get", "brunnel"], "tunnel"]], layout:{"line-cap":"butt", "line-join":"round"},
@@ -304,11 +308,15 @@
   /* v831: relevo leve. O MapLibre desenhava o terreno com 33 mil triângulos por mosaico (um ponto a cada 80 cm, com alturas que só mudam de
      8 em 8 m), duas vezes por imagem; a segunda só servia para saber se os marcadores ficavam atrás de um monte, e para isso
      parava a placa gráfica uma vez por marcador (readPixels). Agora: malha de 32 × 32 e sem essa segunda passagem. */
+  const CAMY = {y:null};
   const leveTerr = () => { try{ const tr = map.terrain, pt = map.painter;
       if(!map._semMonte){ map._semMonte = 1; const f = map._elevateCameraIfInsideTerrain.bind(map); map._elevateCameraIfInsideTerrain = t => TUN.in ? {} : f(t); }   /* v839: dentro do túnel o monte por cima não empurra a câmara */
       /* v835: a cada movimento, cada marcador (radar, alerta) perguntava ao MapLibre a altura do chão, e ele refazia a escolha de todos os mosaicos
          só para isso: com 18 marcadores custava o triplo do desenho do mapa inteiro. A altura vem agora da tabela já descarregada aqui */
-      if(tr && !tr._alt){ tr._alt = 1; tr.getElevationForLngLat = ll => { if(TUN.in && PO){ const q = mx(ll.lat, ll.lng), a = tunAlt(q.x, q.z); return tunBase() + (a == null ? 0 : a - (TUN.y || 0)); } const h = elevRaw(ll.lat, ll.lng); return h == null ? map.transform.elevation || 0 : h; }; } if(tr && tr.meshSize === 128){ tr.meshSize = 32; tr._meshCache = {}; }
+      if(tr && !tr._alt){ tr._alt = 1; tr.getElevationForLngLat = ll => { if(TUN.in && PO){ const q = mx(ll.lat, ll.lng), a = tunAlt(q.x, q.z); return tunBase() + (a == null ? 0 : a - (TUN.y || 0)); } const h = elevRaw(ll.lat, ll.lng); if(SEG.g && SEG.g.size && PO){ const q = mx(ll.lat, ll.lng), p = piso(q.x, q.z, (g, d) => g.k !== "x" && d < 0); if(p) return p.y; } return h == null ? map.transform.elevation || 0 : h; };
+        /* v862: em cima de um viaduto a câmara sobe com o carro (ficava à altura do vale e o carro saía do ecrã) */
+        tr.getElevationForLngLatZoom = ll => { if(TUN.in) return map.transform.elevation || 0; if(CAMY.y != null && carLL && Math.abs(ll.lat - carLL.lat) < 2e-6 && Math.abs(ll.lng - carLL.lng) < 2e-6) return CAMY.y; const h = elevRaw(ll.lat, ll.lng); return h == null ? map.transform.elevation || 0 : h; }; }
+      if(tr && tr.meshSize === 128){ tr.meshSize = 32; tr._meshCache = {}; }
       /* v832: o chão com relevo é pintado em mosaicos guardados na placa gráfica. O MapLibre só guardava 30: com mais do que isso à vista
          (câmara baixa, encostas) nenhum servia para a imagem seguinte e eram todos repintados em cada imagem. Agora: espaço para 120,
          com 1024 px e, quando os dados mudam, repinta no máximo 2 por imagem (os outros ficam como estavam) */
@@ -336,10 +344,11 @@
   const aMontar = () => props.busy && performance.now() - props.busy < 45000 || performance.now() - (props.fimB || 0) < 4000;
   const pausa = async tok => { const leve = window.__T3 && props.nB; if(performance.now() - pT > (leve ? 4 : 6)){ await new Promise(r => setTimeout(r, leve ? 14 : 10)); pT = performance.now(); } return tok !== props.tok; };
   const elevGroup = async (G, withBridges) => { if(!RLF() || !G || G.userData.elev || !PO) return; G.userData.elev = 1;
-    try{ await demEnsure(PO.lat, PO.lon, 900); if(withBridges) await Promise.all([...bridgeSet(window.__fsdData)].map(r => { const a = r.pts[0], b = r.pts[r.pts.length - 1]; return Promise.all([a, b].map(p => { const t = tXY(p[0], p[1]); return demLoad(Math.floor(t[0]), Math.floor(t[1])); })); })); }catch(e){}
+    try{ await demEnsure((carLL || {lat:PO.lat}).lat, (carLL || {lng:PO.lon}).lng, 1100); if(withBridges) await Promise.all([...bridgeSet(window.__fsdData)].map(r => { const a = r.pts[0], b = r.pts[r.pts.length - 1]; return Promise.all([a, b].map(p => { const t = tXY(p[0], p[1]); return demLoad(Math.floor(t[0]), Math.floor(t[1])); })); })); }catch(e){}
     const fora = () => G.userData.tok ? G.userData.tok !== props.tok : G.parent !== props.root; if(fora()) return;   /* entretanto foi substituído */
     const kx = MGR * Math.cos(PO.lat * Math.PI / 180), ll = (x, z) => [PO.lat - z / MGR, PO.lon + x / kx], hAt = (x, z) => { const [la, lo] = ll(x, z), h = elevAt(la, lo); return h == null ? 0 : h; };
-    const M = new T.Matrix4(), V = new T.Vector3(); let nV = 0, nI = 0, nO = 0;
+    const M = new T.Matrix4(), V = new T.Vector3(); let nV = 0, nI = 0, nO = 0, nT = 0, PL = null; if(withBridges) try{ PL = prepara(hAt); }catch(e){ log("vista 3D: pontes falharam", {e:String(e && e.stack || e).slice(0, 200)}); }
+    const dz = SEG.g && SEG.g.size;
     /* v829: cada casa fica direita, toda à mesma cota (antes cada canto seguia o chão e as casas entortavam nas encostas).
        A cota é a do canto mais alto, até 2,5 m acima do mais baixo; por baixo, um embasamento enche o desnível até ao terreno */
     const HS = G.userData.hs || [], base = new Float32Array(HS.length), foot = []; 
@@ -347,12 +356,12 @@
       base[i] = Math.min(hi, lo + 2.5); if(hi - lo > .1) foot.push({R, c, y:base[i], lo}); });
     G.updateMatrixWorld(true);
     const OL = []; G.traverse(o => { if(o.isMesh || o.isPoints) OL.push(o); }); const sobe = o => {
-      if(o.isInstancedMesh){ for(let i = 0; i < o.count; i++){ o.getMatrixAt(i, M); const e = M.elements; e[13] += hAt(e[12], e[14]); o.setMatrixAt(i, M); nI++; } o.instanceMatrix.needsUpdate = true; o.frustumCulled = false; return; }
+      if(o.isInstancedMesh){ if(dz && !o.geometry.boundingBox) o.geometry.computeBoundingBox(); const by = dz ? o.geometry.boundingBox.max.y : 0; for(let i = 0; i < o.count; i++){ o.getMatrixAt(i, M); const e = M.elements, h = dz ? chaoObj(e[12], e[14], e[13] + by * Math.hypot(e[4], e[5], e[6])) : hAt(e[12], e[14]); if(h !== h){ e[0] = e[1] = e[2] = e[4] = e[5] = e[6] = e[8] = e[9] = e[10] = 0; e[13] = -500; nT++; } else e[13] += h; o.setMatrixAt(i, M); nI++; } o.instanceMatrix.needsUpdate = true; o.frustumCulled = false; return; }
       const g = o.geometry; if(!g || !g.attributes || !g.attributes.position) return; if(!g.boundingBox) g.computeBoundingBox(); const bb = g.boundingBox;
       /* geometria já em coordenadas do local (desenhos juntos por material): cada vértice à altura do seu sítio; objetos posicionados: inteiros */
-      if(o.position.lengthSq() < 1e-6 && o.parent === G){ const P = g.attributes.position, an = g.userData.anc, di = g.userData.dir; for(let i = 0; i < P.count; i++){ if(di){ const h = hAt(P.getX(i), P.getZ(i)), d = deckAt(P.getX(i), P.getZ(i), di[i * 2], di[i * 2 + 1]); P.setY(i, P.getY(i) + (d != null ? Math.max(h, d) : h)); continue; } P.setY(i, P.getY(i) + (an && an[i] >= 0 ? base[an[i]] : hAt(P.getX(i), P.getZ(i)))); nV++; } P.needsUpdate = true; g.computeBoundingBox(); g.computeBoundingSphere(); }
-      else { V.copy(o.position); for(let q = o.parent; q && q !== G; q = q.parent){ q.updateMatrix(); V.applyMatrix4(q.matrix); } let h = hAt(V.x, V.z);
-        if(o.userData.s != null){ const d = deckAt(V.x, V.z, -Math.sin(o.rotation.y), -Math.cos(o.rotation.y)); if(d != null) h = Math.max(h, d); }   /* setas pintadas: em cima do tabuleiro */
+      if(o.position.lengthSq() < 1e-6 && o.parent === G){ const P = g.attributes.position, an = g.userData.anc, di = g.userData.dir; for(let i = 0; i < P.count; i++){ if(di){ const h = hAt(P.getX(i), P.getZ(i)), d = deckAt(P.getX(i), P.getZ(i), di[i * 2], di[i * 2 + 1]); P.setY(i, P.getY(i) + (d != null ? d : h)); continue; } P.setY(i, P.getY(i) + (an && an[i] >= 0 ? base[an[i]] : dz ? chaoRis(P.getX(i), P.getZ(i)) : hAt(P.getX(i), P.getZ(i)))); nV++; } P.needsUpdate = true; g.computeBoundingBox(); g.computeBoundingSphere(); }
+      else { V.copy(o.position); for(let q = o.parent; q && q !== G; q = q.parent){ q.updateMatrix(); V.applyMatrix4(q.matrix); } let h = hAt(V.x, V.z); if(dz && o.userData.s == null){ h = chaoObj(V.x, V.z, 2); if(h !== h){ o.visible = false; h = 0; } }
+        if(o.userData.s != null){ const d = deckAt(V.x, V.z, -Math.sin(o.rotation.y), -Math.cos(o.rotation.y)); if(d != null) h = d; }   /* setas pintadas: em cima do tabuleiro */
         o.position.y += h; nO++; } };
     for(const o of OL){ sobe(o); if(G.userData.tok && await pausa(G.userData.tok)) return; }
     if(foot.length) try{ const B = Bk(); foot.forEach(f => { const A = ringArea(f.R); let acc = 0; for(let i = 0; i < f.R.length; i++){ const j = (i + 1) % f.R.length, a = f.R[i], b = f.R[j], dx = b[0] - a[0], dz = b[1] - a[1], L = Math.hypot(dx, dz); if(L < .05) continue;
@@ -360,64 +369,166 @@
           quad(B, [a[0], ya, a[1]], [b[0], yb, b[1]], [b[0], f.y, b[1]], [a[0], f.y, a[1]], [u0, ya / 3], [u1, yb / 3], [u1, f.y / 3], [u0, f.y / 3], nrm); } });
         const me = flush(G, B, matOf("conc")); if(me) me.userData.elev = 1; }catch(e){ log("vista 3D: embasamentos falharam", {e:String(e).slice(0, 90)}); }
     if(G.userData.tok && await pausa(G.userData.tok)) return;
-    if(withBridges) try{ buildBridges(G, hAt); }catch(e){ log("vista 3D: pontes falharam", {e:String(e).slice(0, 90)}); }
+    if(withBridges) try{ buildBridges(G, hAt, PL); }catch(e){ log("vista 3D: pontes falharam", {e:String(e && e.stack || e).slice(0, 200)}); }
     G.userData.pronto = 1;
     try{ map.triggerRepaint(); }catch(e){}
-    if(withBridges) log("vista 3D: relevo aplicado", {vertices:nV, instancias:nI, objetos:nO, pontes:BRG.length, casasNaEncosta:foot.length, alturaCarro:carLL ? Math.round(elevAt(carLL.lat, carLL.lng) || 0) : null}); };
+    if(withBridges) log("vista 3D: relevo aplicado", {vertices:nV, instancias:nI, objetos:nO, pontes:PL ? PL.B.length : 0, desniveis:PL ? PL.corre.length : 0, sobe:+(buildBridges.up || 0).toFixed(1), desce:+(buildBridges.fd || 0).toFixed(1), tirados:nT, plano_ms:PL ? PL.ms : 0, casasNaEncosta:foot.length, alturaCarro:carLL ? Math.round(elevAt(carLL.lat, carLL.lng) || 0) : null}); };
   /* v829: pontes. Um viaduto vem no OpenStreetMap partido em vários troços ligados; a altura decide-se para o conjunto:
      nas pontas (onde liga a uma rua normal ou acaba) é a do terreno, nas junções do meio é a média pesada dos troços vizinhos.
      Os troços desenhados em 3D deixam de ser desenhados no chão (estrada, lancis, riscas, passeios e linha do percurso). */
   const NOBR = /^(footway|path|steps|cycleway|track|bridleway|pedestrian|corridor|platform)$/;
   const nKey = p => p[0].toFixed(5) + "," + p[1].toFixed(5);
-  const bridgeSet = D => { const none = new Set(); if(!RLF() || !D || !D.roads || !PO) return none; const k = D.t + ":" + PO.lat + ":" + D.roads.length; if(bridgeSet.k === k) return bridgeSet.v; bridgeSet.k = k;
-    const L = D.roads.filter(r => r.br && r.pts && r.pts.length > 1 && !NOBR.test(r.hw || "")), par = L.map((_, i) => i), f = i => par[i] === i ? i : (par[i] = f(par[i])), at = new Map();
+  const isBr = r => r.br != null ? !!r.br : !!r.bv, lyOf = r => r.ly || r.lv || (isBr(r) ? 1 : tnl(r) ? -1 : 0);
+  const RANK = r => ({motorway:5, trunk:4, primary:3, secondary:2, tertiary:1})[CLS(r.hw)] || 0;
+  const bridgeSet = D => { const none = new Set(); if(!RLF() || !D || !D.roads || !PO || !carLL) return none; const k = D.t + ":" + PO.lat + ":" + D.roads.length + ":" + (TUN.bs || 0); if(bridgeSet.k === k) return bridgeSet.v; bridgeSet.k = k;
+    const L = D.roads.filter(r => isBr(r) && !tnl(r) && r.pts && r.pts.length > 1 && !NOBR.test(r.hw || "")), par = L.map((_, i) => i), f = i => par[i] === i ? i : (par[i] = f(par[i])), at = new Map();
     L.forEach((r, i) => [r.pts[0], r.pts[r.pts.length - 1]].forEach(p => { const q = nKey(p); if(at.has(q)) par[f(i)] = f(at.get(q)); else at.set(q, i); }));
+    /* v862: à volta do CARRO (era à volta da origem do desenho, que só muda de 1,5 em 1,5 km: as pontes ao pé do carro chegavam a não ser montadas) */
     const kx = MGR * Math.cos(PO.lat * Math.PI / 180), len = new Map(), ok = new Set();
-    L.forEach((r, i) => { const g = f(i); let l = 0; for(let j = 1; j < r.pts.length; j++) l += Math.hypot((r.pts[j][1] - r.pts[j - 1][1]) * kx, (r.pts[j][0] - r.pts[j - 1][0]) * 110540); len.set(g, (len.get(g) || 0) + l); if(r.pts.some(p => Math.hypot((p[1] - PO.lon) * kx, (p[0] - PO.lat) * 110540) < 900)) ok.add(g); });
+    L.forEach((r, i) => { const g = f(i); let l = 0; for(let j = 1; j < r.pts.length; j++) l += Math.hypot((r.pts[j][1] - r.pts[j - 1][1]) * kx, (r.pts[j][0] - r.pts[j - 1][0]) * 110540); len.set(g, (len.get(g) || 0) + l); if(r.pts.some(p => Math.hypot((p[1] - carLL.lng) * kx, (p[0] - carLL.lat) * 110540) < 1000)) ok.add(g); });
     return bridgeSet.v = new Set(L.filter((r, i) => { const g = f(i); return ok.has(g) && len.get(g) >= 5 && len.get(g) < 20000; })); };
   /* esconde no mapa plano as pontes que estão desenhadas em 3D (e só essas) */
   const BRL = ["kerb", "roadB", "road", "center", "centerFast"], BRF = {};
   const hideFlat = list => { const k = list.map(r => nKey(r.pts[0]) + nKey(r.pts[r.pts.length - 1])).sort().join("|"); if(k === (hideFlat.k || "")) return; hideFlat.k = k;
     const geo = {type:"MultiLineString", coordinates:list.map(r => r.pts.map(p => [p[1], p[0]]))};
     BRL.forEach(id => { try{ if(!map.getLayer(id)) return; if(!BRF[id]) BRF[id] = map.getFilter(id); map.setFilter(id, list.length ? ["all", BRF[id], ["any", ["!=", ["get", "brunnel"], "bridge"], [">", ["distance", geo], 3]]] : BRF[id]); }catch(e){ log("vista 3D: não consegui esconder a ponte plana", {camada:id, e:String(e && e.message || e).slice(0, 90)}); } }); };
-  const clearBridges = () => { BRG.length = 0; bridgeSet.k = ""; hideFlat([]); if(props.deckR){ props.root.remove(props.deckR); props.deckR.geometry.dispose(); props.deckR = null; } };
-  const buildBridges = (G, hAt) => { BRG.length = 0; const D = window.__fsdData, set = bridgeSet(D), W = [...set]; if(!W.length){ hideFlat([]); setRoute(true); return; }
-    const kx = MGR * Math.cos(PO.lat * Math.PI / 180), mxp = p => ({x:(p[1] - PO.lon) * kx, z:-(p[0] - PO.lat) * MGR});
-    /* nós: fixos ao terreno nas pontas, livres nas junções entre troços de ponte */
-    const N = new Map(), node = p => { const k = nKey(p); let n = N.get(k); if(!n){ const q = mxp(p); n = {h:hAt(q.x, q.z), g:0, deg:0, fix:false, e:[]}; n.g = n.h; N.set(k, n); } return n; };
-    const E = W.map(r => { const P0 = r.pts.map(mxp), P = [P0[0]]; for(let i = 1; i < P0.length; i++){ const a = P0[i - 1], b = P0[i], l = Math.hypot(b.x - a.x, b.z - a.z), n = Math.max(1, Math.ceil(l / 12)); if(l < .05) continue; for(let j = 1; j <= n; j++) P.push({x:a.x + (b.x - a.x) * j / n, z:a.z + (b.z - a.z) * j / n}); }
-      const cum = [0]; for(let i = 1; i < P.length; i++) cum.push(cum[i - 1] + Math.hypot(P[i].x - P[i - 1].x, P[i].z - P[i - 1].z)); const a = node(r.pts[0]), b = node(r.pts[r.pts.length - 1]), L = cum[cum.length - 1]; a.deg++; b.deg++; a.e.push([b, L]); b.e.push([a, L]); return {r, P, cum, L, a, b}; }).filter(e => e.P.length > 1);
-    D.roads.forEach(r => { if(set.has(r) || !r.pts || NOBR.test(r.hw || "")) return; r.pts.forEach(p => { const n = N.get(nKey(p)); if(n) n.fix = true; }); });
-    const free = []; N.forEach(n => { if(n.deg < 2) n.fix = true; if(!n.fix) free.push(n); });
-    for(let k = 0; k < 300 && free.length; k++){ let mv = 0; free.forEach(n => { let a = 0, w = 0; n.e.forEach(([m, l]) => { if(m === n) return; const q = 1 / Math.max(1, l); a += m.h * q; w += q; }); if(!w) return; const h = a / w; mv = Math.max(mv, Math.abs(h - n.h)); n.h = h; }); if(mv < .01) break; }
-    free.forEach(n => { n.h = Math.max(n.h, n.g); });
-    const pos = [], posU = [], posS = [], posM = [], q4 = (A, a, b, c, d) => A.push(...a, ...b, ...c, ...a, ...c, ...d); let up = 0;
-    E.forEach(({r, P, cum, L, a, b}) => { const w = DWf(r) / 2, G0 = P.map(p => hAt(p.x, p.z)), Y = P.map((p, i) => Math.max(a.h + (b.h - a.h) * cum[i] / L, i && i < P.length - 1 ? G0[i] : -1e9) + .25);   /* nunca enterrado no terreno */
-      /* normais nas juntas (média dos dois lados), para o tabuleiro não abrir nas curvas */
-      const NX = P.map((p, i) => { const u = P[Math.max(0, i - 1)], v = P[Math.min(P.length - 1, i + 1)], dx = v.x - u.x, dz = v.z - u.z, l = Math.hypot(dx, dz) || 1; return [-dz / l, dx / l]; }), YE = P.map((p, i) => [w, -w].map(o => Math.max(Y[i], hAt(p.x + NX[i][0] * o, p.z + NX[i][1] * o) + .2))),   /* cada berma nunca abaixo do terreno (encostas de lado) */
-        yo = (i, o) => o >= 0 ? Y[i] + (YE[i][0] - Y[i]) * Math.min(1, o / w) : Y[i] + (YE[i][1] - Y[i]) * Math.min(1, -o / w), at = (i, o, y) => [P[i].x + NX[i][0] * o, yo(i, o) + y, P[i].z + NX[i][1] * o], seg = [];
-      const lanes = r.lanes || 0, off = []; if(lanes > 1) for(let j = 1; j < lanes; j++) off.push(j * 2 * w / lanes - w); else if(!r.oneway) off.push(0);
-      for(let i = 1; i < P.length; i++){ q4(pos, at(i - 1, w, 0), at(i, w, 0), at(i, 0, 0), at(i - 1, 0, 0)); q4(pos, at(i - 1, 0, 0), at(i, 0, 0), at(i, -w, 0), at(i - 1, -w, 0)); { const a = cum[i - 1] / (2 * w), b = cum[i] / (2 * w); posU.push(a, 1, b, 1, b, .5, a, 1, b, .5, a, .5, a, .5, b, .5, b, 0, a, .5, b, 0, a, 0); }
-        for(const sd of [w, -w]){ q4(posS, at(i - 1, sd, -1), at(i, sd, -1), at(i, sd, .9), at(i - 1, sd, .9)); const e = sd - Math.sign(sd) * .45; q4(posM, at(i - 1, e - .08, .03), at(i, e - .08, .03), at(i, e + .08, .03), at(i - 1, e + .08, .03)); }
-        if(i % 2) off.forEach(o => q4(posM, at(i - 1, o - .09, .03), at(i, o - .09, .03), at(i, o + .09, .03), at(i - 1, o + .09, .03)));
-        q4(posS, at(i - 1, w, -1), at(i, w, -1), at(i, -w, -1), at(i - 1, -w, -1));   /* face de baixo */
-        const A = P[i - 1], B = P[i], l = cum[i] - cum[i - 1] || 1; seg.push({ax:A.x, az:A.z, ya:Y[i - 1], yb:Y[i], ea:YE[i - 1], eb:YE[i], w, ux:(B.x - A.x) / l, uz:(B.z - A.z) / l, l}); up = Math.max(up, Y[i] - G0[i]); }
-      for(let i = 2, last = 0; i < P.length - 1; i++){ if(cum[i] - last < 26) continue; last = cum[i]; const top = Y[i] - 1, g0 = G0[i] - .3; if(top - g0 < 2.5) continue; const q = 1, x = P[i].x, z = P[i].z, C = [[x - q, z - q], [x + q, z - q], [x + q, z + q], [x - q, z + q]];
-        if(D.roads.some(r2 => { if(set.has(r2) || !r2.pts || NOBR.test(r2.hw || "")) return false; const lim = DWf(r2) / 2 + 1; for(let j = 1; j < r2.pts.length; j++) if(segD(x, z, mxp(r2.pts[j - 1]), mxp(r2.pts[j])) < lim) return true; return false; })) continue;
-        for(let k = 0; k < 4; k++){ const A = C[k], B = C[(k + 1) % 4]; q4(posS, [A[0], g0, A[1]], [B[0], g0, B[1]], [B[0], top, B[1]], [A[0], top, A[1]]); } }
-      BRG.push({seg}); });
-    const mk = (arr, mat, U) => { if(!arr.length) return; const g = new T.BufferGeometry(); g.setAttribute("position", new T.Float32BufferAttribute(arr, 3)); if(U) g.setAttribute("uv", new T.Float32BufferAttribute(U, 2)); g.computeVertexNormals(); const m = new T.Mesh(g, mat); m.userData.elev = 1; G.add(m); }, night = th === "night";
-    mk(pos, new T.MeshBasicMaterial({map:asphTex(th), side:T.DoubleSide}), posU); mk(pos, new T.ShadowMaterial({opacity:.3, depthWrite:false, side:T.DoubleSide, polygonOffset:true, polygonOffsetFactor:-3, polygonOffsetUnits:-3})); if(pos.length){ const m = G.children[G.children.length - 1]; m.receiveShadow = true; m.renderOrder = -1; }   /* v841: o tabuleiro também recebe as sombras */   /* cor do asfalto do mapa, que também não leva luz */
-    mk(posS, new T.MeshLambertMaterial({color:night ? 0x34373c : 0xb9bcbe, side:T.DoubleSide}));
-    mk(posM, new T.MeshBasicMaterial({color:night ? 0xaab2bc : 0xffffff, side:T.DoubleSide, polygonOffset:true, polygonOffsetFactor:-2, polygonOffsetUnits:-2}));
-    hideFlat(W); buildBridges.up = up; setRoute(true); };
+  const clearBridges = () => { BRG.length = 0; SEG.g = null; bridgeSet.k = ""; hideFlat([]); if(props.deckR){ props.root.remove(props.deckR); props.deckR.geometry.dispose(); props.deckR = null; } };
+  /* ---------- v862: desníveis entre estradas ----------
+     O terreno aberto não tem os aterros nem os cortes das estradas, por isso uma passagem superior ficava colada à estrada de baixo.
+     Agora faz-se a conta: onde duas ruas se cruzam sem se ligarem tem de haver 5,8 m entre elas. Sobe a de cima (com rampas de acesso em aterro) ou,
+     se a de cima for uma via rápida, desce a de baixo (em trincheira). As entradas dos túneis descem do mesmo modo quando não há monte por cima. */
+  const CLR = 5.8, SEG = {g:null, bx:null};
+  const decl = r => /^motorway$/.test(r.hw || "") ? .04 : /^trunk$/.test(r.hw || "") ? .05 : RANK(r) || /_link$/.test(r.hw || "") ? .08 : .11;
+  /* linha esticada por cima dos pontos: o tabuleiro não copia os altos e baixos do terreno */
+  const casca = Q => { const H = []; Q.sort((a, b) => a[0] - b[0] || a[1] - b[1]).forEach(p => { while(H.length > 1){ const a = H[H.length - 2], b = H[H.length - 1]; if((b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]) >= 0) H.pop(); else break; } H.push(p); });
+    return c => { let i = 1; while(i < H.length - 1 && H[i][0] < c) i++; const a = H[i - 1], b = H[i] || a, l = b[0] - a[0]; return l < 1e-6 ? Math.max(a[1], b[1]) : a[1] + (b[1] - a[1]) * Math.max(0, Math.min(1, (c - a[0]) / l)); }; };
+  const cruza = (a, b, c, d) => { const x1 = b.x - a.x, z1 = b.z - a.z, x2 = d.x - c.x, z2 = d.z - c.z, q = x1 * z2 - z1 * x2; if(Math.abs(q) < 1e-6) return null; const t = ((c.x - a.x) * z2 - (c.z - a.z) * x2) / q, u = ((c.x - a.x) * z1 - (c.z - a.z) * x1) / q;
+    return t < 0 || t > 1 || u < 0 || u > 1 ? null : {t, u, sen:Math.max(.35, Math.abs(q) / (Math.hypot(x1, z1) * Math.hypot(x2, z2) || 1))}; };
+  /* v862: curva suave em vez de cantos (as pontas ficam no sítio) */
+  const arred = P => { for(let k = 0; k < 3; k++){ const x = P.map(p => p.x), z = P.map(p => p.z); for(let i = 1; i < P.length - 1; i++){ P[i].x = (x[i - 1] + 2 * x[i] + x[i + 1]) / 4; P[i].z = (z[i - 1] + 2 * z[i] + z[i + 1]) / 4; } } };
+  const planear = hAt => { const D = window.__fsdData, set = bridgeSet(D), kx = MGR * Math.cos(PO.lat * Math.PI / 180), mxp = p => ({x:(p[1] - PO.lon) * kx, z:-(p[0] - PO.lat) * MGR}), cc = mxp([carLL.lat, carLL.lng]);
+    const R = []; D.roads.forEach(r => { if(!r.pts || r.pts.length < 2 || NOBR.test(r.hw || "")) return; const X = r.pts.map(mxp); let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9; X.forEach(p => { x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); z0 = Math.min(z0, p.z); z1 = Math.max(z1, p.z); });
+      if(!set.has(r) && (x1 < cc.x - 1200 || x0 > cc.x + 1200 || z1 < cc.z - 1200 || z0 > cc.z + 1200)) return; const c = [0]; for(let i = 1; i < X.length; i++) c.push(c[i - 1] + Math.hypot(X[i].x - X[i - 1].x, X[i].z - X[i - 1].z)); if(c[c.length - 1] < .3) return;
+      const t = tnl(r); R.push({r, X, c, L:c[c.length - 1], x0, x1, z0, z1, K:null, br:set.has(r), longo:t && r.tg !== 0, curto:t && r.tg === 0, s:[]}); });
+    const keys = q => q.K || (q.K = q.r.pts.map(nKey)), POS = [], NEG = [], CAP = [], ptAt = (q, c) => { let i = 1; while(i < q.c.length - 1 && q.c[i] < c) i++; const t = (c - q.c[i - 1]) / (q.c[i] - q.c[i - 1] || 1), a = q.X[i - 1], b = q.X[i], l = Math.hypot(b.x - a.x, b.z - a.z) || 1; return {x:a.x + (b.x - a.x) * t, z:a.z + (b.z - a.z) * t, ux:(b.x - a.x) / l, uz:(b.z - a.z) / l, i, t}; };
+    const cortes = (q, f) => { const S = new Set(keys(q)); R.forEach(o => { if(o === q || o.longo || o.x1 < q.x0 || o.x0 > q.x1 || o.z1 < q.z0 || o.z0 > q.z1) return; let lig = null;
+        for(let i = 1; i < q.X.length; i++) for(let j = 1; j < o.X.length; j++){ const a = q.X[i - 1], b = q.X[i], c = o.X[j - 1], d = o.X[j]; if(Math.max(a.x, b.x) < Math.min(c.x, d.x) || Math.min(a.x, b.x) > Math.max(c.x, d.x) || Math.max(a.z, b.z) < Math.min(c.z, d.z) || Math.min(a.z, b.z) > Math.max(c.z, d.z)) continue;
+          const k = cruza(a, b, c, d); if(!k) continue; if(lig == null) lig = keys(o).some(x => S.has(x)); if(lig) return; f(o, q.c[i - 1] + (q.c[i] - q.c[i - 1]) * k.t, o.c[j - 1] + (o.c[j] - o.c[j - 1]) * k.u, a.x + (b.x - a.x) * k.t, a.z + (b.z - a.z) * k.t, k.sen); } }); };
+    /* pontes: nós fixos ao terreno nas pontas, livres nas junções entre troços de ponte */
+    const N = new Map(), no = (k, p) => { let n = N.get(k); if(!n){ const h = hAt(p.x, p.z); N.set(k, n = {h, g:h, deg:0, fix:false, e:[], up:0}); } return n; }, B = R.filter(q => q.br);
+    B.forEach(q => { q.a = no(keys(q)[0], q.X[0]); q.b = no(keys(q)[q.X.length - 1], q.X[q.X.length - 1]); q.a.deg++; q.b.deg++; q.a.e.push([q.b, q.L]); q.b.e.push([q.a, q.L]); });
+    if(B.length) R.forEach(q => { if(!q.br) q.r.pts.forEach((p, i) => { const n = N.get(keys(q)[i]); if(n) n.fix = true; }); });
+    const livre = []; N.forEach(n => { if(n.deg < 2) n.fix = true; if(!n.fix) livre.push(n); });
+    for(let k = 0; k < 300 && livre.length; k++){ let mv = 0; livre.forEach(n => { let a = 0, w = 0; n.e.forEach(([m, l]) => { if(m === n) return; const q = 1 / Math.max(1, l); a += m.h * q; w += q; }); if(!w) return; const h = a / w; mv = Math.max(mv, Math.abs(h - n.h)); n.h = h; }); if(mv < .01) break; }
+    livre.forEach(n => { n.h = Math.max(n.h, n.g); });
+    B.forEach(q => { const w = DWf(q.r) / 2, n = Math.max(2, Math.ceil(q.L / 8)); q.P = []; const cs = new Set(q.c.map(c => +c.toFixed(2))); for(let i = 0; i <= n; i++) cs.add(+(q.L * i / n).toFixed(2)); let u = -1; [...cs].sort((a, b) => a - b).forEach(c => { if(c - u < .8 && c < q.L - .01) return; u = c; const p = ptAt(q, c); q.P.push({...p, c}); });
+      arred(q.P); q.P.forEach(p => { p.g = hAt(p.x, p.z); p.gm = Math.max(p.g, hAt(p.x - p.uz * w, p.z + p.ux * w), hAt(p.x + p.uz * w, p.z - p.ux * w)); }); q.rq = [];
+      q.perfil = () => casca([[0, q.a.h + q.a.up], [q.L, q.b.h + q.b.up]].concat(q.P.filter(p => p.c > 4 && p.c < q.L - 4).map(p => [p.c, p.gm + .25]), q.rq)); q.y = q.perfil(); });
+    B.sort((a, b) => lyOf(a.r) - lyOf(b.r)).forEach(q => cortes(q, (o, c, co, x, z, sen) => { if(c < 1.5 || c > q.L - 1.5 || o.br && lyOf(o.r) >= lyOf(q.r)) return; const ho = o.br ? o.y(co) : hAt(x, z), df = ho + CLR - q.y(c); if(df < .3) return;
+      if(!o.br && RANK(q.r) >= 4 && RANK(o.r) < RANK(q.r)) NEG.push({q:o, c:co, v:Math.min(6.2, df), pl:DWf(q.r) / 2 / sen + 3});
+      else { const pl = DWf(o.r) / 2 / sen + 2, y = ho + CLR; q.rq.push([Math.max(.1, c - pl), y], [Math.min(q.L - .1, c + pl), y]); q.y = q.perfil(); const s = decl(q.r) * .7; POS.push({n:keys(q)[0], v:y - s * Math.max(0, c - pl) - q.a.h, r:q.r}, {n:keys(q)[q.X.length - 1], v:y - s * Math.max(0, q.L - c - pl) - q.b.h, r:q.r}); } }));
+    /* bocas de túnel sem monte por cima e passagens inferiores curtas */
+    (TUN.bocas || []).forEach(m => { const g0 = hAt(m.x, m.z); let g = -1e9; for(let d = 6; d <= 40; d += 5) g = Math.max(g, hAt(m.x - m.ux * d, m.z - m.uz * d) - g0 - Math.max(0, d - 15) * .06); const q = R.find(x => x.r === m.r); let v = 6.4 - g;
+      if(q) cortes(q, (o, c, co, x, z) => { const d = m.fim ? q.L - c : c; if(d < 80 && !o.br) v = Math.max(v, CLR + .4 - (hAt(x, z) - g0) - d * .05); }); m.v = Math.max(0, Math.min(6.2, v)); if(m.v < .6) m.v = 0; if(m.v) NEG.push({n:m.k, v:m.v, pl:5}); });
+    R.filter(q => q.curto).forEach(q => { const ha = hAt(q.X[0].x, q.X[0].z), hb = hAt(q.X[q.X.length - 1].x, q.X[q.X.length - 1].z), base = c => ha + (hb - ha) * c / q.L; q.base = base; let n = 0;
+      cortes(q, (o, c, co, x, z, sen) => { if(o.curto || o.br) return; n++; NEG.push({q, c, v:Math.max(0, Math.min(6.4, CLR + .3 - (hAt(x, z) - base(c)))), pl:DWf(o.r) / 2 / sen + 2}); CAP.push({o, c:co, m:(DWf(q.r) / 2 + 1.2) / sen}); });
+      if(!n){ const p = ptAt(q, q.L / 2); NEG.push({q, c:q.L / 2, v:Math.max(0, Math.min(6, 5.6 - (hAt(p.x, p.z) - base(q.L / 2)))), pl:q.L / 2}); } });
+    /* espalha os desníveis pela rede, a descer com a inclinação própria de cada tipo de rua */
+    const corre = []; if(POS.some(p => p.v > .15) || NEG.length){ const V = new Map(); R.forEach(q => { if(q.longo) return; const k = keys(q); k.forEach((x, i) => { let n = V.get(x); if(!n) V.set(x, n = {p:0, n:0, e:[]}); if(i){ const m = V.get(k[i - 1]), l = q.c[i] - q.c[i - 1]; m.e.push([n, l, q]); n.e.push([m, l, q]); } }); });
+      const espalha = (F, sb) => { const Q = []; const poe = (n, v) => { if(n && v > n[F] + .02){ n[F] = v; Q.push(n); } }; (F === "p" ? POS : NEG).forEach(s => { if(s.n){ const n = V.get(s.n); if(n && s.pl) s.at = 1; poe(n, s.v); } else { s.q.s.push(s); const sl = decl(s.q.r), K = keys(s.q); s.q.c.forEach((c, i) => poe(V.get(K[i]), s.v - sl * Math.max(0, Math.abs(c - s.c) - s.pl))); } });
+        for(let i = 0; i < Q.length && i < 60000; i++){ const n = Q[i], v = n[F]; n.e.forEach(([m, l, q]) => { if(sb && q.br) return; poe(m, v - l * decl(q.r)); }); } };
+      espalha("p", false); espalha("n", true); N.forEach((n, k) => { const v = V.get(k); n.up = v ? v.p : 0; }); B.forEach(q => { q.y = q.perfil(); });
+      R.forEach(q => { if(q.br || q.longo) return; const K = keys(q), nv = K.map(k => V.get(k)); if(!q.curto && !q.s.length && !nv.some(n => n.p > .15 || n.n > .15)) return; const sl = decl(q.r), w = DWf(q.r) / 2, S = [];
+        for(let i = 1; i < q.X.length; i++){ const l = q.c[i] - q.c[i - 1], n = Math.max(1, Math.ceil(l / 6)); for(let j = i > 1 ? 1 : 0; j <= n; j++){ const d = l * j / n, c = q.c[i - 1] + d; let p = Math.max(nv[i - 1].p - sl * d, nv[i].p - sl * (l - d), 0), m = Math.max(nv[i - 1].n - sl * d, nv[i].n - sl * (l - d), 0); q.s.forEach(s => { m = Math.max(m, s.v - sl * Math.max(0, Math.abs(c - s.c) - s.pl)); }); S.push({...ptAt(q, c), c, lv:p - m}); } }
+        for(let k = 0; k < 2; k++){ const v = S.map(s => s.lv); for(let i = 1; i < S.length - 1; i++) if(v[i] * v[i - 1] > 0 && v[i] * v[i + 1] > 0) S[i].lv = (v[i - 1] + 2 * v[i] + v[i + 1]) / 4; }
+        arred(S); let run = null; const fecha = () => { if(run && run.P.length > 1) corre.push(run); run = null; }; S.forEach((s, i) => { if(q.curto || Math.abs(s.lv) > .12){ if(!run){ run = {r:q.r, w, curto:q.curto, P:i && !q.curto ? [S[i - 1]] : []}; } run.P.push(s); } else if(run){ run.P.push(s); fecha(); } }); fecha();
+        corre.forEach(u => { if(u.r === q.r) u.P.forEach(s => { if(s.y != null) return; s.g = hAt(s.x, s.z); s.y = (q.curto ? q.base(s.c) : s.g) + s.lv; }); }); }); }
+    /* tampas: a rua que passa por cima de uma passagem inferior curta */
+    const tampa = []; CAP.forEach(({o, c, m}) => { const P = []; for(let k = 0; k <= 4; k++){ const p = ptAt(o, Math.max(0, Math.min(o.L, c - m + 2 * m * k / 4))); p.y = hAt(p.x, p.z) + .06; P.push({...p, c:k * m / 2}); } tampa.push({r:o.r, w:DWf(o.r) / 2, P}); });
+    return {B, corre, tampa, mxp, R}; };
+  /* que pedaço de ponte, rampa, trincheira ou túnel fica neste sítio (para pôr candeeiros, árvores e passeios à altura certa ou tirá-los do meio) */
+  const poeSeg = (g, m) => { const C = 24, x1 = g.ax + g.ux * g.l, z1 = g.az + g.uz * g.l; for(let a = Math.floor((Math.min(g.ax, x1) - m) / C); a <= Math.floor((Math.max(g.ax, x1) + m) / C); a++) for(let b = Math.floor((Math.min(g.az, z1) - m) / C); b <= Math.floor((Math.max(g.az, z1) + m) / C); b++){ const k = (a + 4000) * 10000 + b + 4000; let L = SEG.g.get(k); if(!L) SEG.g.set(k, L = []); L.push(g); } };
+  const piso = (x, z, f) => { if(!SEG.g || !SEG.g.size) return null; const L = SEG.g.get((Math.floor(x / 24) + 4000) * 10000 + Math.floor(z / 24) + 4000); if(!L) return null; let bg = null, bd = 1e9; for(const g of L){ const t = ((x - g.ax) * g.ux + (z - g.az) * g.uz) / g.l; if(t < -.03 || t > 1.03) continue; const d = Math.abs((x - g.ax) * -g.uz + (z - g.az) * g.ux) - g.w; if(d > g.m || d >= bd || f && !f(g, d)) continue; bd = d; bg = g; bg.t = Math.max(0, Math.min(1, t)); } return bg ? {g:bg, d:bd, y:bg.ya + (bg.yb - bg.ya) * bg.t} : null; };
+  /* altura para um objeto no chão; NaN = tirar daqui */
+  const chaoObj = (x, z, alto) => { const h = SEG.h(x, z), q = piso(x, z); if(!q) return h; const {g, d, y} = q; if(g.k === "x") return d < 1.6 ? NaN : h; if(g.k === "b") return d < .8 && h + alto > y - 1.2 ? NaN : h; if(g.k === "t") return d < .9 ? NaN : h; const H = y - h; return d <= .6 ? y : d < .6 + H * 1.4 ? y - (d - .6) / 1.4 : h; };
+  const chaoRis = (x, z) => { const h = SEG.h(x, z), q = piso(x, z, g => g.k === "r" || g.k === "t"); if(!q) return h; if(q.g.k === "t") return q.d < -.05 ? q.y : h; const H = q.y - h; return q.d <= .6 ? q.y + .05 : q.d < .6 + H * 1.4 ? q.y - (q.d - .6) / 1.4 : h; };
+  const furaU = {a:{value:new T.Vector2(1e6, 0)}, b:{value:new T.Vector2(1e6, 0)}, y:{value:0}};
+  /* o que passar por cima do carro (tabuleiros, bocas de túnel) fica rendilhado à volta dele, para nunca o tapar */
+  const fura = m => { m.onBeforeCompile = s => { Object.assign(s.uniforms, {fuA:furaU.a, fuB:furaU.b, fuY:furaU.y}); s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vFu;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvFu = position;");
+      s.fragmentShader = s.fragmentShader.replace("void main() {", "varying vec3 vFu; uniform vec2 fuA, fuB; uniform float fuY;\nvoid main() {\nif(vFu.y > fuY + 2.4){ vec2 fp = vFu.xz - fuA, fd = fuB - fuA, fn = normalize(fuA - fuB + 1e-4); float fa = dot(fp, fn); if(fa > 0.) fp += fn * fa * 1.2; float fq = length(fp - fd * clamp(dot(fp, fd) / max(1e-3, dot(fd, fd)), 0., 1.)), fk = smoothstep(6., 13., fq); vec2 fc = mod(floor(gl_FragCoord.xy), 4.); float fb = mod(fc.x * 2. + fc.y * 3. + floor(fc.x / 2.) * 5. + floor(fc.y / 2.) * 7., 16.) / 16.; if(fb >= fk) discard; }"); }; m.customProgramCacheKey = () => "fura" + m.type; return m; };
+  const bocaTex = {}; const texBoca = n => bocaTex[n] || (bocaTex[n] = (() => { const c = document.createElement("canvas"); c.width = 256; c.height = 128; const g = c.getContext("2d"), P = (x, y, t) => [128 + (x - 128) * t, 78 + (y - 78) * t]; g.fillStyle = "#07090c"; g.fillRect(0, 0, 256, 128);
+      for(let i = 0; i < 14; i++){ const a = Math.pow(.78, i), b = Math.pow(.78, i + 1), v = Math.max(8, 62 - i * 5), F = (pts, k) => { g.fillStyle = k; g.beginPath(); pts.forEach((p, j) => j ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1])); g.fill(); }, q = (x0, y0, x1, y1, k) => F([P(x0, y0, a), P(x1, y1, a), P(x1, y1, b), P(x0, y0, b)], k);
+        q(0, 0, 0, 128, `rgb(${v},${v + 3},${v + 7})`); q(256, 0, 256, 128, `rgb(${v},${v + 3},${v + 7})`); q(0, 0, 256, 0, `rgb(${v * .5 | 0},${v * .5 | 0},${v * .55 | 0})`); q(0, 128, 256, 128, `rgb(${v * .62 | 0},${v * .64 | 0},${v * .7 | 0})`); if(i % 2 === 0){ q(0, 14, 0, 24, "#ffdc96"); q(256, 14, 256, 24, "#ffdc96"); } if(i % 2) q(124, 128, 132, 128, "#c9ced4"); }
+      const t = new T.CanvasTexture(c); t.encoding = T.sRGBEncoding; t.anisotropy = 4; return t; })());
+  const buildBridges = (G, hAt, PL) => { const D = window.__fsdData, night = th === "night", kx = MGR * Math.cos(PO.lat * Math.PI / 180), {B, corre, tampa, R} = PL || {B:[], corre:[], tampa:[], R:[]}, set = new Set(B.map(q => q.r));
+    const pos = [], posU = [], posS = [], posT = [], posM = [], posR = [], rel = [], relU = [], mas = [], boc = [], bocU = [], q4 = (A, a, b, c, d) => A.push(...a, ...b, ...c, ...a, ...c, ...d); let up = 0, fd = 0;
+    const NRM = P => P.map((p, i) => { const u = P[Math.max(0, i - 1)], v = P[Math.min(P.length - 1, i + 1)], dx = v.x - u.x, dz = v.z - u.z, l = Math.hypot(dx, dz) || 1; return [-dz / l, dx / l]; });
+    /* chão da estrada + riscas. ye = altura de cada berma */
+    const estrada = (r, P, n, w, at, livre) => { const rk = RANK(r), lanes = r.lanes || 0, off = []; if(lanes > 1) for(let j = 1; j < lanes; j++) off.push(j * 2 * w / lanes - w); else if(!r.oneway && (rk || set.has(r))) off.push(0);
+      for(let i = 1; i < P.length; i++){ q4(pos, at(i - 1, w, 0), at(i, w, 0), at(i, 0, 0), at(i - 1, 0, 0)); q4(pos, at(i - 1, 0, 0), at(i, 0, 0), at(i, -w, 0), at(i - 1, -w, 0)); const a = P[i - 1].c / (2 * w), b = P[i].c / (2 * w); posU.push(a, 1, b, 1, b, .5, a, 1, b, .5, a, .5, a, .5, b, .5, b, 0, a, .5, b, 0, a, 0);
+        if(rk > 1 || set.has(r)) for(const sd of [w, -w]){ if(livre && !livre(i, sd)) continue; const e = sd - Math.sign(sd) * .45; q4(posM, at(i - 1, e - .08, .03), at(i, e - .08, .03), at(i, e + .08, .03), at(i - 1, e + .08, .03)); }
+        if(i % 2 && (!livre || livre(i, 0))) off.forEach(o => q4(posM, at(i - 1, o - .09, .03), at(i, o - .09, .03), at(i, o + .09, .03), at(i - 1, o + .09, .03))); } };
+    const dentro = (x, z, r) => !!piso(x, z, (g, d) => g.r !== r && g.k !== "x" && d < -.7);   /* este ponto da berma cai em cima de outra estrada também desnivelada */
+    /* rampas em aterro e trincheiras */
+    corre.forEach(({r, P, w, curto}) => { const n = NRM(P), ge = P.map((p, i) => [w, -w].map(o => hAt(p.x + n[i][0] * o, p.z + n[i][1] * o))), ye = P.map((p, i) => ge[i].map(h => p.y + (curto ? 0 : (h - p.g) * (1 - Math.min(1, Math.abs(p.lv) / 1.5)))));
+      const yo = (i, o) => P[i].y + ((o >= 0 ? ye[i][0] : ye[i][1]) - P[i].y) * Math.min(1, Math.abs(o) / w), at = (i, o, y) => [P[i].x + n[i][0] * o, yo(i, o) + y + .05, P[i].z + n[i][1] * o], abs = (i, o, y) => [P[i].x + n[i][0] * o, y, P[i].z + n[i][1] * o], mid = i => [(P[i - 1].x + P[i].x) / 2, (P[i - 1].z + P[i].z) / 2];
+      const livre = (i, sd) => { const [mx0, mz0] = mid(i); return !dentro(mx0 + n[i][0] * sd, mz0 + n[i][1] * sd, r); }; estrada(r, P, n, w, at, livre);
+      for(let i = 1; i < P.length; i++){ const lv = (P[i - 1].lv + P[i].lv) / 2; if(lv < 0 || curto){ const m = w + .4; fd = Math.min(fd, lv); q4(mas, abs(i - 1, m, ge[i - 1][0] + .12), abs(i, m, ge[i][0] + .12), abs(i, -m, ge[i][1] + .12), abs(i - 1, -m, ge[i - 1][1] + .12));
+          [w, -w].forEach((sd, k) => { if(!livre(i, sd)) return; const s = Math.sign(sd), e = sd + s * .4, f = sd + s * .75, j = i - 1, pa = Math.min(.9, -P[j].lv * .6 + (curto ? .5 : 0)), pb = Math.min(.9, -P[i].lv * .6 + (curto ? .5 : 0)), ta = Math.max(ge[j][k], ye[j][k]) + Math.max(.05, pa), tb = Math.max(ge[i][k], ye[i][k]) + Math.max(.05, pb);
+            q4(posT, at(j, sd, 0), at(i, sd, 0), abs(i, e, tb), abs(j, e, ta)); q4(posT, abs(j, e, ta), abs(i, e, tb), abs(i, f, tb), abs(j, f, ta)); q4(posT, abs(j, f, ge[j][k] - .3), abs(i, f, ge[i][k] - .3), abs(i, f, tb), abs(j, f, ta)); }); }
+        else [w, -w].forEach((sd, k) => { if(!livre(i, sd)) return; const s = Math.sign(sd), j = i - 1, pe = q => { const H = Math.max(0, ye[q][k] - ge[q][k]), o = sd + s * (.6 + H * 1.4); return {o, y:hAt(P[q].x + n[q][0] * o, P[q].z + n[q][1] * o) - .1, H}; }, a = pe(j), b = pe(i), muro = [a, b].some((c, z) => { const q = z ? i : j, x = P[q].x + n[q][0] * c.o, zz = P[q].z + n[q][1] * c.o; return c.H > .8 && R.some(o => { if(o.r === r || o.br || o.longo || x < o.x0 - 9 || x > o.x1 + 9 || zz < o.z0 - 9 || zz > o.z1 + 9) return false; const lim = DWf(o.r) / 2 + .8; for(let t = 1; t < o.X.length; t++) if(segD(x, zz, o.X[t - 1], o.X[t]) < lim) return true; return false; }); });
+            if(muro){ q4(posS, at(j, sd + s * .05, 0), at(i, sd + s * .05, 0), abs(i, sd + s * .05, ge[i][k] - .4), abs(j, sd + s * .05, ge[j][k] - .4)); }
+            else { const A = abs(j, sd + s * .6, ye[j][k] - .02), C = abs(i, sd + s * .6, ye[i][k] - .02), E = abs(i, b.o, b.y), F = abs(j, a.o, a.y); q4(rel, at(j, sd, -.03), at(i, sd, -.03), C, A); q4(rel, A, C, E, F); [at(j, sd, 0), at(i, sd, 0), C, at(j, sd, 0), C, A, A, C, E, A, E, F].forEach(q => relU.push(q[0] / 9, q[2] / 9)); }
+            if(lv > 1.1){ const e = sd - s * .12; q4(posR, at(j, e, .42), at(i, e, .42), at(i, e, .78), at(j, e, .78)); } }); }
+      [0, P.length - 1].forEach(i => { if(P[i].lv > .5) q4(posS, at(i, w, -.02), at(i, -w, -.02), abs(i, -w, ge[i][1] - .5), abs(i, w, ge[i][0] - .5)); }); });
+    /* pontes */
+    B.forEach(q => { const r = q.r, w = DWf(r) / 2, P = q.P, n = NRM(P), at = (i, o, y) => [P[i].x + n[i][0] * o, P[i].y + ((o >= 0 ? P[i].ye[0] : P[i].ye[1]) - P[i].y) * Math.min(1.1, Math.abs(o) / w) + y, P[i].z + n[i][1] * o]; estrada(r, P, n, w, at);
+      for(let i = 1; i < P.length; i++){ const [mx0, mz0] = [(P[i - 1].x + P[i].x) / 2, (P[i - 1].z + P[i].z) / 2]; up = Math.max(up, P[i].y - P[i].g);
+        for(const sd of [w, -w]){ const s = Math.sign(sd), e = sd + s * .32, viz = piso(mx0 + n[i][0] * sd, mz0 + n[i][1] * sd, (g, d) => g.r !== r && g.k === "b" && d < -.3 && Math.abs(g.ya - P[i].y) < 2.5); q4(posS, at(i - 1, e, -1.1), at(i, e, -1.1), at(i, e, viz ? -.05 : .85), at(i - 1, e, viz ? -.05 : .85)); if(viz) continue; q4(posS, at(i - 1, sd, -.02), at(i, sd, -.02), at(i, sd, .85), at(i - 1, sd, .85)); q4(posS, at(i - 1, sd, .85), at(i, sd, .85), at(i, e, .85), at(i - 1, e, .85)); }
+        q4(posS, at(i - 1, w + .32, -1.1), at(i, w + .32, -1.1), at(i, -w - .32, -1.1), at(i - 1, -w - .32, -1.1)); }
+      [0, P.length - 1].forEach(i => q4(posS, at(i, w, -.05), at(i, -w, -.05), [P[i].x - n[i][0] * w, P[i].g - 1.2, P[i].z - n[i][1] * w], [P[i].x + n[i][0] * w, P[i].g - 1.2, P[i].z + n[i][1] * w]));
+      /* pilares: lâminas atravessadas, nunca em cima da estrada de baixo */
+      for(let i = 1, last = 0; i < P.length - 1; i++){ if(P[i].c - last < 24 || q.L - P[i].c < 10) continue; const top = P[i].y - 1.05, g0 = P[i].g - .6; if(top - g0 < 2.6) continue; const x = P[i].x, z = P[i].z, a = Math.min(4.2, w * .6), b = .55; if(R.some(o => { if(o.br || o.longo || x < o.x0 - 12 || x > o.x1 + 12 || z < o.z0 - 12 || z > o.z1 + 12) return false; const lim = DWf(o.r) / 2 + a * .8; for(let t = 1; t < o.X.length; t++) if(segD(x, z, o.X[t - 1], o.X[t]) < lim) return true; return false; })) continue;
+        last = P[i].c; const [nx, nz] = n[i], C = [[a, b], [a, -b], [-a, -b], [-a, b]].map(([o, d]) => [x + nx * o + nz * d, z + nz * o - nx * d]); for(let k = 0; k < 4; k++){ const A = C[k], E = C[(k + 1) % 4]; q4(posS, [A[0], g0, A[1]], [E[0], g0, E[1]], [E[0], top, E[1]], [A[0], top, A[1]]); } } });
+    /* a rua que passa por cima de uma passagem inferior */
+    tampa.forEach(({r, P, w}) => { const n = NRM(P), at = (i, o, y) => [P[i].x + n[i][0] * o, P[i].y + y, P[i].z + n[i][1] * o]; estrada(r, P, n, w, at); for(let i = 1; i < P.length; i++) for(const sd of [w, -w]){ q4(posS, at(i - 1, sd, -.9), at(i, sd, -.9), at(i, sd, .8), at(i - 1, sd, .8)); } });
+    /* bocas dos túneis: testa em betão, muros de ala, aterro por cima até encostar ao monte */
+    (TUN.bocas || []).forEach(m => { const g0 = hAt(m.x, m.z), y0 = g0 - (m.v || 0), hw = m.hw, px = m.uz, pz = -m.ux, V = (o, d, y) => [m.x + px * o + m.ux * d, y, m.z + pz * o + m.uz * d], ab = y0 + 5.3, top = Math.max(y0 + 6.7, g0 + .9), f = hw + 1,
+        /* outro tubo ao lado: entre os dois vai um muro direito, sem ala nem talude por cima da boca do vizinho */
+        viz = s => { let q = null; TUN.bocas.forEach(o => { if(o === m || Math.abs(o.ux * m.ux + o.uz * m.uz) < .8) return; const dx = o.x - m.x, dz = o.z - m.z, lat = (dx * px + dz * pz) * s, fr = dx * m.ux + dz * m.uz; if(lat > 1 && lat < 45 && Math.abs(fr) < 30){ const g = (lat - o.hw - hw) / 2; if(q == null || g < q) q = g; } }); return q; }, vz = {1:viz(1), "-1":viz(-1)};
+      q4(boc, V(-hw, -.5, ab), V(hw, -.5, ab), V(hw, -.5, y0 - .1), V(-hw, -.5, y0 - .1)); bocU.push(0, 1, 1, 1, 1, 0, 0, 1, 1, 0, 0, 0);
+      q4(posS, V(-f, 0, top), V(f, 0, top), V(f, 0, ab), V(-f, 0, ab)); q4(posS, V(-f, 0, top), V(f, 0, top), V(f, -1.4, top), V(-f, -1.4, top)); q4(posS, V(-hw, 0, ab), V(hw, 0, ab), V(hw, -.5, ab), V(-hw, -.5, ab));
+      for(const s of [1, -1]){ q4(posS, V(s * hw, 0, y0 - .2), V(s * f, 0, y0 - .2), V(s * f, 0, ab), V(s * hw, 0, ab)); q4(posS, V(s * hw, 0, y0 - .2), V(s * hw, -.5, y0 - .2), V(s * hw, -.5, ab), V(s * hw, 0, ab));
+        const e = V(s * f, 0, 0), ge = hAt(e[0], e[2]), al = Math.max(0, top - ge) * 1.25, vg = vz[s]; if(vg != null && vg < al * 2 + 2){ const o = Math.max(f, hw + vg + .3); q4(posS, V(s * f, 0, ge - .6), V(s * o, 0, ge - .6), V(s * o, 0, top), V(s * f, 0, top)); } else if(al > .4){ const q = V(s * (f + al), 0, 0), gq = hAt(q[0], q[2]); q4(posS, V(s * f, 0, ge - .6), V(s * (f + al), 0, gq - .6), V(s * (f + al), 0, gq + .1), V(s * f, 0, top)); } }
+      if(top - g0 > 1.4){ const q = R.find(x => x.r === m.r); let ant = null; const lim = q ? Math.min(q.L, 70) : 40; for(let d = 0; d <= lim; d += 5){ let x = m.x - m.ux * d, z = m.z - m.uz * d; if(q){ let c = m.fim ? q.L - d : d, i = 1; while(i < q.c.length - 1 && q.c[i] < c) i++; const t = (c - q.c[i - 1]) / (q.c[i] - q.c[i - 1] || 1); x = q.X[i - 1].x + (q.X[i].x - q.X[i - 1].x) * t; z = q.X[i - 1].z + (q.X[i].z - q.X[i - 1].z) * t; }
+          const y = top - Math.max(0, d - 25) * .3, s = [-1, 1].map(k => { const vg = vz[k], jt = vg != null && vg < 12, ff = jt ? Math.max(f, hw + vg + .3) : f, ex = x + px * k * ff, ez = z + pz * k * ff, h = hAt(ex, ez), al = jt ? .05 : Math.max(0, y - h) * 1.4, fx = x + px * k * (ff + al), fz = z + pz * k * (ff + al); return {a:[ex, y, ez], b:[fx, hAt(fx, fz) - .15, fz], h}; }), cur = {s, alto:y - Math.min(s[0].h, s[1].h, hAt(x, z))};
+          if(ant){ const L = [ant.s[0].b, ant.s[0].a, ant.s[1].a, ant.s[1].b], M = [s[0].b, s[0].a, s[1].a, s[1].b]; for(let k = 1; k < 4; k++){ q4(rel, L[k - 1], L[k], M[k], M[k - 1]); [L[k - 1], L[k], M[k], L[k - 1], M[k], M[k - 1]].forEach(q => relU.push(q[0] / 9, q[2] / 9)); } } if(cur.alto < .1) break; ant = cur; } } });
+    const simpl = !!cfg.fsdSimples, nk = night ? 1 : 0, mk = (arr, mat, U) => { if(!arr.length) return null; const g = new T.BufferGeometry(); g.setAttribute("position", new T.Float32BufferAttribute(arr, 3)); if(U) g.setAttribute("uv", new T.Float32BufferAttribute(U, 2)); g.computeVertexNormals(); const m = new T.Mesh(g, mat); m.userData.elev = 1; G.add(m); return m; };
+    /* v862: abre o chão por cima das trincheiras: o mapa já está pintado, por isso apaga-se só a profundidade nesse recorte e o que está em baixo aparece */
+    if(mas.length){ const m = mk(mas, new T.ShaderMaterial({colorWrite:false, depthFunc:T.AlwaysDepth, side:T.DoubleSide, uniforms:{c:furaU.a}, vertexShader:"varying vec2 p; void main(){ p = position.xz; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); gl_Position.z = gl_Position.w * .99995; }", fragmentShader:"varying vec2 p; uniform vec2 c; void main(){ if(distance(p, c) > 420.) discard; gl_FragColor = vec4(0.); }"})); m.renderOrder = -20; }
+    mk(pos, fura(simpl ? new T.MeshBasicMaterial({color:new T.Color(SIMP.road[nk]).convertSRGBToLinear(), side:T.DoubleSide}) : new T.MeshBasicMaterial({map:asphTex(th), side:T.DoubleSide})), posU);   /* cor do asfalto do mapa, que também não leva luz */
+    { const m = mk(pos, fura(new T.ShadowMaterial({opacity:.3, depthWrite:false, side:T.DoubleSide, polygonOffset:true, polygonOffsetFactor:-3, polygonOffsetUnits:-3}))); if(m){ m.receiveShadow = true; m.renderOrder = -1; } }   /* v841: o tabuleiro também recebe as sombras */
+    mk(posS, fura(new T.MeshLambertMaterial({color:night ? 0x3b3f45 : 0xb4b5b1, side:T.DoubleSide})));
+    mk(posT, new T.MeshLambertMaterial({color:night ? 0x3b3f45 : 0xb4b5b1, side:T.DoubleSide}));
+    mk(posR, fura(new T.MeshLambertMaterial({color:night ? 0x6a7078 : 0xc9ced3, side:T.DoubleSide})));
+    mk(rel, fura(simpl ? new T.MeshBasicMaterial({color:new T.Color(SIMP.green[nk]).convertSRGBToLinear(), side:T.DoubleSide}) : new T.MeshBasicMaterial({map:rTex("relva", night), color:night ? 0x9a9a8c : 0xe2d3b4, side:T.DoubleSide})), relU);
+    mk(boc, fura(new T.MeshBasicMaterial({map:texBoca(nk), side:T.DoubleSide})), bocU);
+    mk(posM, fura(new T.MeshBasicMaterial({color:night ? 0xaab2bc : 0xffffff, side:T.DoubleSide, polygonOffset:true, polygonOffsetFactor:-2, polygonOffsetUnits:-2})));
+    hideFlat(B.map(q => q.r)); buildBridges.up = up; buildBridges.fd = fd; setRoute(true); };
+  /* antes de pousar os objetos: planeia e guarda os pedaços (para o carro, o percurso e os objetos) */
+  const prepara = hAt => { const t0 = performance.now(), PL = planear(hAt); BRG.length = 0; SEG.g = new Map(); SEG.h = hAt; const seg = (r, P, w, k) => { const n = P.map((p, i) => { const u = P[Math.max(0, i - 1)], v = P[Math.min(P.length - 1, i + 1)], l = Math.hypot(v.x - u.x, v.z - u.z) || 1; return [-(v.z - u.z) / l, (v.x - u.x) / l]; }), S = [];
+        const ye = P.map((p, i) => p.ye || [1, -1].map(s => p.lv == null ? p.y : p.y + (hAt(p.x + n[i][0] * w * s, p.z + n[i][1] * w * s) - p.g) * (1 - Math.min(1, Math.abs(p.lv) / 1.5))));
+        for(let i = 1; i < P.length; i++){ const A = P[i - 1], C = P[i], l = Math.hypot(C.x - A.x, C.z - A.z); if(l < .05) continue; const kk = k || ((A.lv + C.lv) / 2 < 0 ? "t" : "r"), g = {ax:A.x, az:A.z, ya:A.y, yb:C.y, ea:ye[i - 1], eb:ye[i], w, ux:(C.x - A.x) / l, uz:(C.z - A.z) / l, l, k:kk, r, m:kk === "r" ? 1 + Math.max(A.lv, C.lv) * 1.4 : 2}; S.push(g); poeSeg(g, w + g.m); } BRG.push({seg:S}); };
+    PL.B.forEach(q => { const w = DWf(q.r) / 2; q.P.forEach(p => { const e = Math.min(p.c, q.L - p.c), k = Math.max(0, 1 - e / 14); p.y = q.y(p.c) + .07 + .05 * (1 - k); p.ye = [1, -1].map(s => { const h = hAt(p.x - p.uz * w * s, p.z + p.ux * w * s); return Math.max(p.y + (h - p.g) * k, h + .1); }); });   /* nas pontas acompanha a inclinação de lado da estrada; no meio fica de nível */ seg(q.r, q.P, DWf(q.r) / 2, "b"); }); PL.corre.forEach(q => seg(q.r, q.P, q.w, q.curto ? "t" : null));
+    (TUN.bocas || []).forEach(m => { const g = {ax:m.x - m.ux * 12, az:m.z - m.uz * 12, ux:m.ux, uz:m.uz, l:34, w:m.hw + 1, ya:0, yb:0, k:"x", m:2}; poeSeg(g, g.w + 2); });
+    PL.ms = Math.round(performance.now() - t0); return PL; };
   const segD = (x, z, a, b) => { const dx = b.x - a.x, dz = b.z - a.z, L2 = dx * dx + dz * dz, t = L2 ? Math.max(0, Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / L2)) : 0; return Math.hypot(a.x + dx * t - x, a.z + dz * t - z); };
-  /* altura do tabuleiro neste ponto, se houver uma ponte aqui e seguir na mesma direção (senão, null: vai por baixo) */
-  const deckAt = (x, z, hx, hz) => { let h = null, bd = 1e9; for(const b of BRG) for(const g of b.seg){ const t = ((x - g.ax) * g.ux + (z - g.az) * g.uz) / g.l; if(t < -.02 || t > 1.02) continue; const sd = (x - g.ax) * -g.uz + (z - g.az) * g.ux, d = Math.abs(sd); if(d > g.w + .5 || Math.abs(hx * g.ux + hz * g.uz) < .8 || d >= bd) continue; bd = d; const q = Math.max(0, Math.min(1, t)), y0 = g.ya + (g.yb - g.ya) * q, k = sd >= 0 ? 0 : 1, y1 = g.ea[k] + (g.eb[k] - g.ea[k]) * q; h = y0 + (y1 - y0) * Math.min(1, d / g.w); } return h; };
-  /* altura do carro: terreno, ou o tabuleiro da ponte se estiver em cima dela (no mesmo sentido da ponte) */
+  /* altura da estrada neste ponto, se houver aqui uma ponte, rampa ou trincheira no mesmo sentido (senão, null). Numa rampa em aterro o sentido não interessa: não há nada por baixo */
+  const deckAt = (x, z, hx, hz) => { let h = null, bd = 1e9; for(const b of BRG) for(const g of b.seg){ const t = ((x - g.ax) * g.ux + (z - g.az) * g.uz) / g.l; if(t < -.02 || t > 1.02) continue; const sd = (x - g.ax) * -g.uz + (z - g.az) * g.ux, d = Math.abs(sd), ds = Math.abs(hx * g.ux + hz * g.uz); if(d > g.w + .5 || ds < .8 && g.k !== "r") continue; const e = d + (ds < .8 ? 4 : 0); if(e >= bd) continue; bd = e; const q = Math.max(0, Math.min(1, t)), y0 = g.ya + (g.yb - g.ya) * q, k = sd >= 0 ? 0 : 1, y1 = g.ea[k] + (g.eb[k] - g.ea[k]) * q; h = y0 + (y1 - y0) * Math.min(1, d / g.w); } return h; };
+  const deckLL = (la, lo, hd) => { if(!BRG.length || !PO || !RLF()) return null; const hr = hd * Math.PI / 180; return deckAt((lo - PO.lon) * MGR * Math.cos(PO.lat * Math.PI / 180), -(la - PO.lat) * MGR, Math.sin(hr), -Math.cos(hr)); };
+  /* altura do carro: terreno, ou a da ponte / rampa / trincheira em que vai */
   const carAlt = () => { if(!RLF() || !carLL) return 0; let h = elevAt(carLL.lat, carLL.lng); if(h == null) h = carAlt.last || 0;
-    if(BRG.length && PO){ const kx = MGR * Math.cos(PO.lat * Math.PI / 180), hr = carHd * Math.PI / 180, d = deckAt((carLL.lng - PO.lon) * kx, -(carLL.lat - PO.lat) * MGR, Math.sin(hr), -Math.cos(hr)); if(d != null) h = Math.max(h, d); }
-    carAlt.last = h; return h; };
+    const d = deckLL(carLL.lat, carLL.lng, carHd); carAlt.d = d != null; if(d != null) h = d; carAlt.last = h; return h; };
   /* linha do percurso em cima das pontes: uma faixa 3D colada ao tabuleiro (a do mapa plano passaria por baixo) */
   const deckRoute = parts => fita(parts, props, props.root), fita = (parts, dono, raiz) => { if(dono.deckR){ raiz.remove(dono.deckR); dono.deckR.geometry.dispose(); dono.deckR = null; } if(!parts.length || !raiz) return;
     const p = [], c = [], col = new T.Color(); parts.forEach(({pts, c:cc}) => { col.set(cc === 2 ? "#ff3b30" : cc === 1 ? "#ff9a1f" : pick("route", th)).convertSRGBToLinear(); const n = pts.map((q, i) => { const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)], dx = b[0] - a[0], dz = b[2] - a[2], l = Math.hypot(dx, dz) || 1; return [-dz / l * 1.05, dx / l * 1.05]; });
@@ -521,6 +632,8 @@
     const sm = (A, w) => A.map((_, q) => { let t = 0, c = 0; for(let k = Math.max(0, q - w); k <= Math.min(A.length - 1, q + w); k++){ t += A[k]; c++; } return t / c; });
     const off = sm(sm(OFF, 4), 3), bx = sm(BX, 2), by = sm(BY, 2);
     const X = S.map((_, q) => (LO[q] - LO[0]) * kx0 + bx[q]), Y = S.map((_, q) => (LA[q] - LA[0]) * KY + by[q]);
+    /* v862: o percurso (e o carro) faz a curva arredondada como a estrada, em vez de virar num só ponto */
+    for(let k = 0; k < 2; k++) [X, Y].forEach(A => { let a = A[0]; for(let q = 1; q < A.length - 1; q++){ const v = A[q]; A[q] = (a + 2 * v + A[q + 1]) / 4; a = v; } });
     const OLA = [], OLO = [], HE = [], HN = [];
     for(let q = 0; q < S.length; q++){ const a = Math.max(0, q - 1), c = Math.min(S.length - 1, q + 1); let e = X[c] - X[a], n = Y[c] - Y[a]; const L = Math.hypot(e, n) || 1; e /= L; n /= L; HE.push(e); HN.push(n);
       OLO.push(LO[0] + (X[q] + n * off[q]) / kx0); OLA.push(LA[0] + (Y[q] - e * off[q]) / KY); }
@@ -585,9 +698,9 @@
           o2.push([out[i - 1][0] + (out[i][0] - out[i - 1][0]) * t, out[i - 1][1] + (out[i][1] - out[i - 1][1]) * t]); s2.push(SS[i - 1] + (SS[i] - SS[i - 1]) * t); DK.push(h == null ? null : [x, h, z]); } }
       out.length = 0; o2.forEach(q => out.push(q)); SS.length = 0; s2.forEach(q => SS.push(q)); }
     /* partir em troços: à superfície / em túnel / em ponte, e pela cor do trânsito */
-    const tun = tunFlags(out.map(q => [q[1], q[0]])), feats = [], dparts = []; let cur = [], ct = null, dc = null;
+    const tun = tunFlags(out.map(q => [q[1], q[0]])), feats = [], dparts = [], emT = i => { const q = mx(out[i][1], out[i][0]); return [q.x, elevRaw(out[i][1], out[i][0]) || 0, q.z]; };   /* v862: a faixa das pontes entra e sai do chão sem falhas */ let cur = [], ct = null, dc = null;
     const push = () => { const [tt, cc] = ct.split("|"); feats.push({type:"Feature", properties:{t:+tt, c:+cc}, geometry:{type:"LineString", coordinates:cur}}); };
-    out.forEach((q, i) => { const jm = jamAt(SS[i]), t = (tun[i] ? 1 : DK && DK[i] ? 2 : 0) + "|" + jm; if(DK && DK[i] && !tun[i]){ if(!dc || dc.c !== jm){ const lp = dc && dc.pts[dc.pts.length - 1]; dc = {c:jm, pts:lp ? [lp] : []}; dparts.push(dc); } dc.pts.push(DK[i]); } else dc = null; if(ct !== null && t !== ct){ cur.push(q); push(); cur = []; } ct = t; cur.push(q); });
+    out.forEach((q, i) => { const jm = jamAt(SS[i]), t = (DK && DK[i] ? 2 : tun[i] ? 1 : 0) + "|" + jm; if(DK && DK[i]){ if(!dc || dc.c !== jm){ const lp = dc ? dc.pts[dc.pts.length - 1] : i ? emT(i - 1) : null; dc = {c:jm, pts:lp ? [lp] : []}; dparts.push(dc); } dc.pts.push(DK[i]); } else { if(dc) dc.pts.push(emT(i)); dc = null; } if(ct !== null && t !== ct){ cur.push(q); push(); cur = []; } ct = t; cur.push(q); });
     if(cur.length > 1) push();
     src.setData({type:"FeatureCollection", features:feats}); try{ deckRoute(dparts.filter(d => d.pts.length > 1)); }catch(e){}
     try{ const tp = []; if(TUN.root && PO){ if(TUN.in){ let u = null; const X = q => mx(q[1], q[0]); for(let i = 0; i < out.length && SS[i] < sNow + 3000; i++){ const a = X(out[Math.max(0, i - 1)]), b = X(out[Math.min(out.length - 1, i + 1)]), q = X(out[i]), l = Math.hypot(b.x - a.x, b.z - a.z) || 1, h = tunAlt(q.x, q.z, (b.x - a.x) / l, (b.z - a.z) / l), jm = jamAt(SS[i]);
@@ -606,11 +719,11 @@
     if(ll && Math.hypot((ll.lat - p.la) * KY, (ll.lng - p.lo) * KX(p.la)) > 40){ mov.sd = null; return null; }   /* fora do percurso (a recalcular): usa o GPS */
     const a = drAt(mov.sd - 4) || p, b = drAt(mov.sd + 7) || p, kx = KX(p.la); let e = (b.lo - a.lo) * kx, n = (b.la - a.la) * KY; if(Math.hypot(e, n) < .5){ e = p.e; n = p.n; }
     mov.on = true; return {lat:p.la, lng:p.lo, hd:(Math.atan2(e, n) * 180 / Math.PI + 360) % 360}; };
-  let tunG = null, tunT = 0;
-  const tunGrid = () => { if(!tunG || performance.now() - tunT > 15000){ tunT = performance.now(); tunG = new Map();
-      try{ map.querySourceFeatures("omt", {sourceLayer:"transportation", filter:["all", ["==", ["get", "brunnel"], "tunnel"], ["in", ["get", "class"], ["literal", Object.keys(RW)]]]}).forEach(f => { const g = f.geometry, Ls = g.type === "LineString" ? [g.coordinates] : g.type === "MultiLineString" ? g.coordinates : [];
+  let tunG = null, brG = null, tunT = 0;
+  const tunGrid = () => { if(!tunG || performance.now() - tunT > 15000){ tunT = performance.now(); tunG = new Map(); brG = new Map();
+      try{ ["tunnel", "bridge"].forEach(bk => map.querySourceFeatures("omt", {sourceLayer:"transportation", filter:["all", ["==", ["get", "brunnel"], bk], ["in", ["get", "class"], ["literal", Object.keys(RW)]]]}).forEach(f => { const g = f.geometry, Ls = g.type === "LineString" ? [g.coordinates] : g.type === "MultiLineString" ? g.coordinates : [];
         Ls.forEach(L => { for(let i = 1; i < L.length; i++){ const a = L[i - 1], c = L[i], n = Math.max(1, Math.ceil(Math.hypot((c[0] - a[0]) * 87000, (c[1] - a[1]) * 110540) / 4));
-          const bg = Math.atan2((c[0] - a[0]) * 87000, (c[1] - a[1]) * 110540); for(let k = 0; k <= n; k++){ const lo = a[0] + (c[0] - a[0]) * k / n, la = a[1] + (c[1] - a[1]) * k / n, key = Math.floor(la / .0002) + "," + Math.floor(lo / .0002); if(!tunG.has(key)) tunG.set(key, []); tunG.get(key).push([la, lo, bg, f.properties.class]); } } }); }); }catch(e){} } return tunG; };
+          const bg = Math.atan2((c[0] - a[0]) * 87000, (c[1] - a[1]) * 110540); for(let k = 0; k <= n; k++){ const lo = a[0] + (c[0] - a[0]) * k / n, la = a[1] + (c[1] - a[1]) * k / n, key = Math.floor(la / .0002) + "," + Math.floor(lo / .0002), mp = bk === "bridge" ? brG : tunG; if(!mp.has(key)) mp.set(key, []); mp.get(key).push([la, lo, bg, f.properties.class, +f.properties.layer || 0]); } } }); })); }catch(e){} } return tunG; };
   const tunFlags = P => { tunGrid();
     /* v787: só conta como túnel se o percurso vai no mesmo sentido do túnel (não uma rua que passa por cima dele) e durante pelo menos 3 pontos seguidos */
     const F = P.map((p, i) => { const L = tunG.get(Math.floor(p[0] / .0002) + "," + Math.floor(p[1] / .0002)); if(!L) return false; const a = P[Math.max(0, i - 1)], c = P[Math.min(P.length - 1, i + 1)], br = Math.atan2((c[1] - a[1]) * 87000, (c[0] - a[0]) * 110540);
@@ -621,28 +734,29 @@
   /* v838: que ruas do OpenStreetMap vão em túnel. Os dados novos trazem a etiqueta (tn); nos que já estavam guardados vê-se pelo mapa vetorial:
      mesma categoria, mesmo sentido e a menos de 6 m em 80 % do comprimento. Estas ruas deixam de contar para tudo o que é da superfície. */
   const tnl = r => r.tn != null ? !!r.tn : !!r.tv;
-  const tunMarca = D => { if(!D || !D.roads) return; const G = tunGrid(), kt = D.t + ":" + D.roads.length + ":" + tunT; if(TUN.k === kt) return; TUN.k = kt; const C = .0002, Z = new Set(), zk = (a, b) => a * 1e6 + b; G.forEach(q => { const a = Math.floor(q[0][0] / .001), b = Math.floor(q[0][1] / .001); for(let x = a - 1; x <= a + 1; x++) for(let y = b - 1; y <= b + 1; y++) Z.add(zk(x, y)); }); let sig = 0, n = 0;
-    D.roads.forEach((r, ri) => { if(!r.pts || r.pts.length < 2 || NOBR.test(r.hw || "")) return; if(r.tn == null && !r.tv && G.size && Z.has(zk(Math.floor(r.pts[0][0] / .001), Math.floor(r.pts[0][1] / .001)))){ let ok = 0, tot = 0, sg = 0, mx2 = 0; const cl = CLS(r.hw), lim = i => (tot - ok) > 12 && i < r.pts.length;
+  const tunMarca = D => { if(!D || !D.roads) return; const G = tunGrid(), kt = D.t + ":" + D.roads.length + ":" + tunT; if(TUN.k === kt) return; TUN.k = kt; const C = .0002, zk = (a, b) => a * 1e6 + b, zona = G => { const Z = new Set(); G.forEach(q => { const a = Math.floor(q[0][0] / .001), b = Math.floor(q[0][1] / .001); for(let x = a - 1; x <= a + 1; x++) for(let y = b - 1; y <= b + 1; y++) Z.add(zk(x, y)); }); return Z; }, Z = zona(G), ZB = zona(brG), perto = (Z, r) => Z.has(zk(Math.floor(r.pts[0][0] / .001), Math.floor(r.pts[0][1] / .001))); let sig = 0, n = 0, bs = 0, nb = 0;
+    const casa = (r, G) => { let ok = 0, tot = 0, sg = 0, mx2 = 0, ly = 0; const cl = CLS(r.hw), lim = i => (tot - ok) > 12 && i < r.pts.length;
         for(let i = 1; i < r.pts.length; i++){ if(lim(i)) break; const a = r.pts[i - 1], b = r.pts[i], dx = (b[1] - a[1]) * 87000, dy = (b[0] - a[0]) * 110540, L = Math.hypot(dx, dy); if(L < .5) continue; const bg = Math.atan2(dx, dy), m = Math.max(1, Math.round(L / 8));
           for(let k = 0; k < m; k++){ const la = a[0] + (b[0] - a[0]) * (k + .5) / m, lo = a[1] + (b[1] - a[1]) * (k + .5) / m, gx = Math.floor(la / C), gy = Math.floor(lo / C); tot++; let hit = false;
-            for(let x = gx - 1; x <= gx + 1 && !hit; x++) for(let y = gy - 1; y <= gy + 1 && !hit; y++){ const Q = G.get(x + "," + y); if(Q) hit = Q.some(q => { if(q[3] !== cl || Math.hypot((q[0] - la) * 110540, (q[1] - lo) * 87000) > 6) return false; let d = Math.abs(bg - q[2]) % Math.PI; d = Math.min(d, Math.PI - d); return d < .35; }); } if(hit){ ok++; mx2 = Math.max(mx2, ++sg); } else sg = 0; } }
-        if(tot && (ok / tot >= .8 || mx2 >= 18)) r.tv = 1; }   /* 18 pontos seguidos (≈ 150 m): túnel comprido com parte do mapa ainda por carregar */
-      if(tnl(r)){ n++; sig = (sig * 31 + ri + 1) | 0; } });
+            for(let x = gx - 1; x <= gx + 1 && !hit; x++) for(let y = gy - 1; y <= gy + 1 && !hit; y++){ const Q = G.get(x + "," + y); if(Q) hit = Q.some(q => { if(q[3] !== cl || Math.hypot((q[0] - la) * 110540, (q[1] - lo) * 87000) > 6) return false; let d = Math.abs(bg - q[2]) % Math.PI; d = Math.min(d, Math.PI - d); return d < .35 && ((ly = q[4]), true); }); } if(hit){ ok++; mx2 = Math.max(mx2, ++sg); } else sg = 0; } }
+        return tot && (ok / tot >= .8 || mx2 >= 18) ? {ly} : null; };
+    D.roads.forEach((r, ri) => { if(!r.pts || r.pts.length < 2 || NOBR.test(r.hw || "")) return; if(r.tn == null && !r.tv && G.size && perto(Z, r) && casa(r, G)) r.tv = 1;   /* 18 pontos seguidos (≈ 150 m): túnel comprido com parte do mapa ainda por carregar */
+      /* v862: idem para as pontes (as zonas guardadas antes de 17/12 não diziam quais eram) e para o nível de cada uma */
+      if(!tnl(r) && !r.lv && (r.br == null ? !r.bv : r.br && !r.ly) && brG.size && perto(ZB, r)){ const c = casa(r, brG); if(c){ if(r.br == null) r.bv = 1; r.lv = c.ly || 1; } }
+      if(isBr(r)){ nb++; bs = (bs * 31 + ri * 7 + (r.ly || r.lv || 1)) | 0; } if(tnl(r)){ n++; sig = (sig * 31 + ri + 1) | 0; } });
+    const novo = TUN.bdt === D.t; TUN.bdt = D.t; if(bs !== TUN.bs){ TUN.bs = bs; if(novo) refaz("pontes"); if(nb) log("vista 3D: pontes no mapa", {trocos:nb}); }
     if(sig !== TUN.sig || (n && TUN.dt !== D.t)){ TUN.sig = sig; TUN.dt = D.t; propKey = ""; bGm.k = ""; bKey = ""; if(n) log("vista 3D: túneis", {trocos:n}); } };
   /* conjuntos de troços seguidos (um túnel vem partido em vários) → bocas nas pontas e paredes com luzes lá dentro. Abaixo de 40 m é só uma passagem: sem bocas */
-  const tunObj = (G, near) => { const D = window.__fsdData, L = (D.roads || []).filter(r => r.pts && r.pts.length > 1 && tnl(r) && !NOBR.test(r.hw || "") && r.pts.some(p => near(p, 900))); if(!L.length){ if(!TUN.in) TUN.seg = []; return 0; }
+  const tunObj = (G, near) => { const D = window.__fsdData, L = (D.roads || []).filter(r => r.pts && r.pts.length > 1 && tnl(r) && !NOBR.test(r.hw || "") && r.pts.some(p => near(p, 900))); TUN.bocas = []; if(!L.length){ if(!TUN.in) TUN.seg = []; return 0; }
     const par = L.map((_, i) => i), f = i => par[i] === i ? i : (par[i] = f(par[i])), N = new Map(), len = new Map();
     L.forEach((r, i) => [r.pts[0], r.pts[r.pts.length - 1]].forEach((p, e) => { const k = nKey(p); if(!N.has(k)) N.set(k, []); const q = N.get(k); if(q.length) par[f(i)] = f(q[0][0]); q.push([i, e]); }));
     const P = L.map(r => r.pts.map(p => mx(p[0], p[1]))); P.forEach((q, i) => { let l = 0; for(let j = 1; j < q.length; j++) l += Math.hypot(q[j].x - q[j - 1].x, q[j].z - q[j - 1].z); len.set(f(i), (len.get(f(i)) || 0) + l); });
     const longo = i => len.get(f(i)) >= 40; L.forEach((r, i) => { r.tg = longo(i) ? 1 : 0; });
-    const box = [], boca = [], sai = [];
-    N.forEach(q => { if(q.length !== 1) return; const [i, e] = q[0]; if(!longo(i)) return; const p = P[i], a = e ? p[p.length - 1] : p[0]; let b = null; for(let j = 1; j < p.length; j++){ const c = e ? p[p.length - 1 - j] : p[j]; if(Math.hypot(c.x - a.x, c.z - a.z) > 3 || j === p.length - 1){ b = c; break; } }
-      const l = Math.hypot(a.x - b.x, a.z - b.z) || 1, ux = (a.x - b.x) / l, uz = (a.z - b.z) / l, hw = DWf(L[i]) / 2 + .5, an = Math.atan2(ux, uz), at = (o, d) => ({x:a.x + uz * o + ux * d, z:a.z - ux * o + uz * d});
-      [1, -1].forEach(sd => { box.push({...at(sd * (hw + .6), 0), y:2.1, sx:1.2, sy:7.2, sz:1.8, an}); box.push({...at(sd * (hw + 3.2), -.3), y:1.2, sx:4.2, sy:5, sz:.8, an}); });   /* pilares e muros de lado */
-      box.push({...at(0, 0), y:6.4, sx:hw * 2 + 3.4, sy:1.7, sz:2.2, an}); boca.push({...at(0, -.7), sx:hw * 2, an}); sai.push({...at(0, .4), w:hw * 2, an, ll:e ? L[i].pts[L[i].pts.length - 1] : L[i].pts[0]}); });
-    const M4 = new T.Matrix4(), Q = new T.Quaternion(), up = new T.Vector3(0, 1, 0), V = new T.Vector3(), S = new T.Vector3(), night = th === "night";
-    if(box.length){ const m = new T.InstancedMesh(new T.BoxGeometry(1, 1, 1), new T.MeshLambertMaterial({color:night ? 0x4a4d52 : 0xb7b3aa}), box.length); box.forEach((o, i) => { M4.compose(V.set(o.x, o.y, o.z), Q.setFromAxisAngle(up, o.an), S.set(o.sx, o.sy, o.sz)); m.setMatrixAt(i, M4); }); m.castShadow = m.receiveShadow = true; G.add(m);
-      const d = new T.InstancedMesh(new T.PlaneGeometry(1, 1), new T.MeshBasicMaterial({color:0x030405, side:T.DoubleSide}), boca.length); boca.forEach((o, i) => { M4.compose(V.set(o.x, 2.6, o.z), Q.setFromAxisAngle(up, o.an), S.set(o.sx, 6.2, 1)); d.setMatrixAt(i, M4); }); G.add(d); }
+    const boca = [], sai = [];
+    N.forEach((q, k) => { if(q.length !== 1) return; const [i, e] = q[0]; if(!longo(i)) return; const p = P[i], a = e ? p[p.length - 1] : p[0]; let b = null; for(let j = 1; j < p.length; j++){ const c = e ? p[p.length - 1 - j] : p[j]; if(Math.hypot(c.x - a.x, c.z - a.z) > 3 || j === p.length - 1){ b = c; break; } }
+      const l = Math.hypot(a.x - b.x, a.z - b.z) || 1, ux = (a.x - b.x) / l, uz = (a.z - b.z) / l, hw = DWf(L[i]) / 2 + .5, an = Math.atan2(ux, uz);
+      boca.push({x:a.x, z:a.z, ux, uz, hw, r:L[i], fim:e, k, v:0}); sai.push({x:a.x + ux * .4, z:a.z + uz * .4, w:hw * 2, an, ll:e ? L[i].pts[L[i].pts.length - 1] : L[i].pts[0]}); });
+    TUN.bocas = boca;   /* v862: as bocas são desenhadas com as pontes, já à altura certa */
     tunDentro(L.map((r, i) => ({r, p:P[i]})).filter((_, i) => longo(i)), sai).catch(e => log("vista 3D: interior do túnel falhou", {e:String(e).slice(0, 90)}));
     return boca.length; };
   /* v839: o interior é uma cena à parte, desenhada em vez do mapa: chão, paredes, luzes e linha do percurso seguem uma inclinação direita entre as duas
@@ -686,6 +800,7 @@
   const tunLiga = v => { TUN.in = v; SUN.upd = 1; try{ skyFx.key = ""; skyDraw(); setRoute(true); map.triggerRepaint(); }catch(e){} log("vista 3D: " + (v ? "entrou no túnel" : "saiu do túnel"), {}); };
 
   /* ---------- carro (three.js numa camada própria do mapa) ---------- */
+  const camY = dt => { if(!RLF() || TUN.in){ CAMY.y = null; return ""; } const h = carAlt(); CAMY.y = CAMY.y == null || Math.abs(h - CAMY.y) > 40 ? h : CAMY.y + (h - CAMY.y) * Math.min(1, dt / 260); if(Math.abs(h - CAMY.y) < .03) CAMY.y = h; return "|" + CAMY.y.toFixed(2); };
   const LANE = 2.3;   /* centro da faixa da direita */
   const PAINT = {branco:0xf2f2f2, preto:0x15171a, cinzento:0x6c7178, prata:0xb9bec4, azul:0x1f4f9c, vermelho:0xa3121a, verde:0x1f5e3b, amarelo:0xd9b21a, laranja:0xd8661c};
   let carKey = "", carLL = null, carHd = 0;
@@ -949,7 +1064,7 @@
     (D.roads || []).forEach(r => { if(tnl(r) || !r.pts || r.pts.length < 2 || /^(footway|path|steps|cycleway|track|bridleway|pedestrian|service|corridor|platform)$/.test(r.hw || "")) return;
       if(!near(r.pts[0], 700) && !near(r.pts[r.pts.length - 1], 700)) return;
       const sw = r.sw || "", hasSw = /^(both|yes|left|right)$/.test(sw) || (!sw && !r.round && /^(residential|unclassified|living_street|tertiary|secondary|primary|tertiary_link|secondary_link)$/.test(r.hw || "residential") && DWf(r) < 17);
-      const c = DWf(r) / 2 + (hasSw ? 1.9 : .35), cc = DWf(r) / 2 + (hasSw ? .6 : .3);   /* v852: as casas só são cortadas se entrarem mesmo na rua; sobre o passeio podem ficar, como nas aldeias */ if(!r.br && !r.round && /^(residential|living_street|unclassified|tertiary|secondary)$/.test(r.hw || "residential")) VIAS.push({r, c});
+      const c = DWf(r) / 2 + (hasSw ? 1.9 : .35), cc = DWf(r) / 2 + (hasSw ? .6 : .3);   /* v852: as casas só são cortadas se entrarem mesmo na rua; sobre o passeio podem ficar, como nas aldeias */ if(!r.round && !isBr(r) && /^(residential|living_street|unclassified|tertiary|secondary)$/.test(r.hw || "residential")) VIAS.push({r, c});
       for(let i = 1; i < r.pts.length; i++){ const a = mx(r.pts[i - 1][0], r.pts[i - 1][1]), b = mx(r.pts[i][0], r.pts[i][1]), L = Math.hypot(b.x - a.x, b.z - a.z); if(L < .3) continue;
         const sg = {ax:a.x, az:a.z, ux:(b.x - a.x) / L, uz:(b.z - a.z) / L, L, c:cc};
         const x0 = Math.min(a.x, b.x) - c, x1 = Math.max(a.x, b.x) + c, z0 = Math.min(a.z, b.z) - c, z1 = Math.max(a.z, b.z) + c;
@@ -1305,8 +1420,8 @@
   /* v844: cruzamentos — onde duas ruas se encontram, as bermas param antes e fazem a curva da esquina; por baixo, um remendo de asfalto apaga as riscas que
      atravessavam; na rua de menor importância (ou na que acaba) fica a linha de cedência */
   const NMARC = /^(service|track|path|footway|cycleway|pedestrian|steps|corridor|platform|bridleway)$/;
-  const cruzam = (roads, near) => { const J = new Map(), Z = {cut:new Map(), L:[], P:[], n:0}, key = p => p[0].toFixed(5) + "," + p[1].toFixed(5), rot = new Set(); roads.forEach(r => { if(r.round) r.pts.forEach(p => rot.add(key(p))); });
-    roads.forEach(r => { if(r.round || r.pts.length < 2 || NMARC.test(r.hw || "") || DWf(r) < 7) return; r.pts.forEach((p, i) => { if(!near(p, 700)) return; const k = key(p), L = J.get(k); if(L){ if(!L.some(q => q.r === r && Math.abs(q.i - i) < 2)) L.push({r, i}); } else J.set(k, [{r, i}]); }); });
+  const cruzam = (roads, near) => { const J = new Map(), Z = {cut:new Map(), L:[], P:[], C:[], n:0}, key = p => p[0].toFixed(5) + "," + p[1].toFixed(5), rot = new Set(); roads.forEach(r => { if(r.round) r.pts.forEach(p => rot.add(key(p))); });
+    roads.forEach(r => { if(r.round || r.pts.length < 2 || NMARC.test(r.hw || "") || DWf(r) < 6) return; r.pts.forEach((p, i) => { if(!near(p, 700)) return; const k = key(p), L = J.get(k); if(L){ if(!L.some(q => q.r === r && Math.abs(q.i - i) < 2)) L.push({r, i}); } else J.set(k, [{r, i}]); }); });
     const em = (P, d) => { for(let i = 0; i < P.length - 1; i++){ const a = P[i], b = P[i + 1], l = Math.hypot(b.x - a.x, b.z - a.z); if(!l) continue; if(d <= l || i === P.length - 2){ const t = Math.min(1, d / l); return {x:a.x + (b.x - a.x) * t, z:a.z + (b.z - a.z) * t, ux:(b.x - a.x) / l, uz:(b.z - a.z) / l}; } d -= l; } return null; };
     const LL = (x, z) => { const q = unmxG(x, z); return [q[1], q[0]]; };
     J.forEach((L, k0) => { if(L.length < 2 || rot.has(k0)) return; const A = [];
@@ -1314,15 +1429,18 @@
         const q = em(P, Math.min(7, len)); if(len < 2 || !q) return; A.push({r, i, dr, P, len, a:Math.atan2(q.z - P[0].z, q.x - P[0].x), h:DWf(r) / 2 - .4, c:0, k:RW[CLS(r.hw)] || 0}); }));
       A.sort((p, q) => p.a - q.a); const df = (p, q) => ((q - p) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI), B = [], gem = []; A.forEach(p => { const g = B.find(q => { const d = df(q.a, p.a); return Math.min(d, 2 * Math.PI - d) < .25; }); if(g){ if(p.h > g.h) g.h = p.h; gem.push([p, g]); } else B.push(p); });
       if(B.length < 2 || (B.length === 2 && Math.abs(df(B[0].a, B[1].a) - Math.PI) < .75)) return; Z.n++;
-      B.forEach((p, i) => { const q = B[(i + 1) % B.length], f = df(p.a, q.a); if(f > 2.6) return; const sf = Math.sin(Math.max(.4, f)), cf = Math.cos(f); p.c = Math.max(p.c, (q.h + p.h * cf) / sf + 2.4); q.c = Math.max(q.c, (p.h + q.h * cf) / sf + 2.4); });
+      B.forEach((p, i) => { const q = B[(i + 1) % B.length], f = df(p.a, q.a); if(f > 2.6) return; const sf = Math.sin(Math.max(.4, f)), cf = Math.cos(f), ra = Math.min(p.k, q.k) > 7 ? 6.5 : 5; p.c = Math.max(p.c, (q.h + p.h * cf) / sf + ra); q.c = Math.max(q.c, (p.h + q.h * cf) / sf + ra); });
       B.forEach(p => { p.c = Math.max(0, Math.min(p.c, 22, p.len * .48)); p.q = em(p.P, p.c); }); gem.forEach(([p, g]) => { p.c = Math.min(g.c, p.len * .48); });
       A.forEach(p => { let M = Z.cut.get(p.r); if(!M) Z.cut.set(p.r, M = new Map()); const o = M.get(p.i) || {f:0, b:0}; o[p.dr > 0 ? "f" : "b"] = Math.max(o[p.dr > 0 ? "f" : "b"], p.c); M.set(p.i, o); });
       const kM = Math.max(...B.map(p => p.k));
       B.forEach((p, i) => { const q = B[(i + 1) % B.length], u = p.q, v = q.q; if(!u || !v) return; const a = [u.x - u.uz * p.h, u.z + u.ux * p.h], b = [v.x + v.uz * q.h, v.z - v.ux * q.h], cr = u.ux * v.uz - u.uz * v.ux; let C = null;
         if(Math.abs(cr) > .25){ const t = ((b[0] - a[0]) * v.uz - (b[1] - a[1]) * v.ux) / cr; if(t < 0 && t > -26) C = [a[0] + u.ux * t, a[1] + u.uz * t]; }
-        const c = []; if(C) for(let j = 0; j <= 6; j++){ const t = j / 6, m = 1 - t; c.push(LL(m * m * a[0] + 2 * m * t * C[0] + t * t * b[0], m * m * a[1] + 2 * m * t * C[1] + t * t * b[1])); } else c.push(LL(a[0], a[1]), LL(b[0], b[1])); Z.L.push({k:0, c});
+        const c = []; if(C) for(let j = 0; j <= 6; j++){ const t = j / 6, m = 1 - t; c.push(LL(m * m * a[0] + 2 * m * t * C[0] + t * t * b[0], m * m * a[1] + 2 * m * t * C[1] + t * t * b[1])); } else c.push(LL(a[0], a[1]), LL(b[0], b[1])); if(2 * p.h >= 6.2 && 2 * q.h >= 6.2) Z.L.push({k:0, c});
+        /* v862: a esquina do asfalto também faz a curva (era um canto quadrado): enche-se o canto entre os dois lancis até ao arco */
+        if(C){ const e = .42, A1 = [a[0] - u.uz * e, a[1] + u.ux * e], B1 = [b[0] + v.uz * e, b[1] - v.ux * e], t1 = ((B1[0] - A1[0]) * v.uz - (B1[1] - A1[1]) * v.ux) / cr; if(t1 < 0 && t1 > -26){ const C1 = [A1[0] + u.ux * t1, A1[1] + u.uz * t1], arc = []; for(let j = 0; j <= 10; j++){ const t = j / 10, m = 1 - t; arc.push([m * m * A1[0] + 2 * m * t * C1[0] + t * t * B1[0], m * m * A1[1] + 2 * m * t * C1[1] + t * t * B1[1]]); }
+            const cen = [C1[0] - u.ux * 1.5 - v.ux * 1.5, C1[1] - u.uz * 1.5 - v.uz * 1.5]; Z.C.push({r1:p.r, r2:q.r, arc:arc.map(q => LL(q[0], q[1])), pol:[LL(cen[0], cen[1]), ...arc.map(q => LL(q[0], q[1])), LL(cen[0], cen[1])]}); } }
         if(p.c > 1) Z.P.push({type:"Feature", properties:{w:2 * p.h - .5}, geometry:{type:"LineString", coordinates:[LL(p.P[0].x - Math.cos(p.a) * 1.2, p.P[0].z - Math.sin(p.a) * 1.2), ...(() => { const o = [LL(p.P[0].x, p.P[0].z)]; let d = 0; for(let j = 1; j < p.P.length; j++){ d += Math.hypot(p.P[j].x - p.P[j - 1].x, p.P[j].z - p.P[j - 1].z); if(d >= p.c) break; o.push(LL(p.P[j].x, p.P[j].z)); } o.push(LL(u.x, u.z)); return o; })()]}});
-        const opo = B.some(o => o !== p && Math.abs(df(p.a, o.a) - Math.PI) < .5), menor = p.k < kM || (B.length > 2 && !opo); if(!menor || (p.r.oneway && p.dr > 0) || p.c < 2) return;
+        const opo = B.some(o => o !== p && Math.abs(df(p.a, o.a) - Math.PI) < .5), menor = p.k < kM || (B.length > 2 && !opo && kM > 7); if(!menor || (p.r.oneway && p.dr > 0) || p.c < 2) return;
         const e = em(p.P, p.c + .5), rx = e.uz, rz = -e.ux, s0 = p.r.oneway ? -p.h : .15; Z.L.push({k:1, c:[LL(e.x + rx * s0, e.z + rz * s0), LL(e.x + rx * p.h, e.z + rz * p.h)]}); }); });
     return Z; };
   /* rua partida nos cruzamentos (e nas rotundas), já sem o bocado de dentro */
@@ -1424,7 +1542,7 @@
     const tok = props.tok = (props.tok || 0) + 1; pT = props.busy = performance.now();
     const tira = () => { if(!props.g) return; props.root.remove(props.g); props.g.traverse(o => { if(o.geometry) o.geometry.dispose(); if(o.isInstancedMesh && o.dispose) o.dispose(); }); props.g = null; };
     if(PO0 && PO0 !== PO && TUN.g){ const d = mx(PO0.lat, PO0.lon); TUN.seg.forEach(g => { g.ax += d.x; g.az += d.z; }); TUN.g.position.x += d.x; TUN.g.position.z += d.z; if(TUN.in) setRoute(true); }   /* v839: num túnel comprido o interior acompanha a mudança de origem */
-    if(PO0 !== PO) tira();   /* a origem das coordenadas mudou: os antigos já não estão no sítio */
+    if(PO0 && PO0 !== PO){ const d = mx(PO0.lat, PO0.lon); if(props.g){ props.g.position.x += d.x; props.g.position.z += d.z; props.mg = null; SUN.upd = 1; } BRG.forEach(b => b.seg.forEach(g => { g.ax += d.x; g.az += d.z; })); if(SEG.g){ SEG.g = new Map(); BRG.forEach(b => b.seg.forEach(g => poeSeg(g, g.w + g.m))); } setRoute(true); }   /* v862: a origem das coordenadas mudou: os que lá estão acompanham-na até chegarem os novos (desapareciam) */
     const G = new T.Group(); G.userData.tok = tok;
     try{ sunTick(true); }catch(e){}
     const night = th === "night", M4 = new T.Matrix4(), Q = new T.Quaternion(), V = new T.Vector3(), S = new T.Vector3(), up = new T.Vector3(0, 1, 0);
@@ -1488,12 +1606,14 @@
       setGx("roadW", roadsG.filter(r => !r.round && !tnl(r) && r.pts.length > 1 && DWf(r) > (RW[CLS(r.hw)] || 5) + .4).map(r => ({type:"Feature", properties:{w:DWf(r)}, geometry:{type:"LineString", coordinates:r.pts.map(p => [p[1], p[0]])}})));
     if(await pausa(tok)) return;
       /* v798: passeios — onde o OSM diz que há (sidewalk=both/left/right); sem essa etiqueta, nas ruas urbanas com casas ao lado */
+      if(CZ){ setGx("cant", CZ.C.map(c => ({type:"Feature", geometry:{type:"Polygon", coordinates:[c.pol]}}))); setGx("cantK", CZ.C.map(c => ({type:"Feature", geometry:{type:"LineString", coordinates:c.arc}}))); } const comP = new Set();
       const SW = [], BC = new Map(), CC = .0004; (D.bld || []).forEach(bb => { const p = bb.pts && bb.pts[0]; if(!p || !near(p, 900)) return; const k = Math.floor(p[0] / CC) + "," + Math.floor(p[1] / CC); BC.set(k, (BC.get(k) || 0) + 1); });
       const built = r => { let n = 0; for(let i = 0; i < r.pts.length; i += 2){ const p = r.pts[i]; for(let a = -1; a <= 1; a++) for(let b2 = -1; b2 <= 1; b2++) n += BC.get((Math.floor(p[0] / CC) + a) + "," + (Math.floor(p[1] / CC) + b2)) || 0; if(n >= 3) return true; } return false; };
       roadsG.forEach(r => { if(r.round || r.pts.length < 2) return; const sw = r.sw || ""; let sides = [];
         if(/^(both|yes)$/.test(sw)) sides = [1, -1]; else if(sw === "right") sides = [1]; else if(sw === "left") sides = [-1];
         else if(!sw && /^(residential|unclassified|living_street|tertiary|secondary|primary|tertiary_link|secondary_link)$/.test(r.hw || "residential") && DWf(r) < 17 && built(r)) sides = [1, -1];
-        const d = DWf(r) / 2 + .9; sides.forEach(sd => SW.push({type:"Feature", properties:{s:sd}, geometry:{type:"LineString", coordinates:off(r.pts, d * sd)}})); });
+        if(sides.length) comP.add(r); const d = DWf(r) / 2 + .9; sides.forEach(sd => SW.push({type:"Feature", properties:{s:sd}, geometry:{type:"LineString", coordinates:off(r.pts, d * sd)}})); });
+      if(CZ) setGx("cantP", CZ.C.filter(c => comP.has(c.r1) || comP.has(c.r2)).map(c => ({type:"Feature", geometry:{type:"LineString", coordinates:c.arc}})));
       setGx("swk", SW); nSwk = SW.length; nMk = markRoads(D, roadsG, near, off, CZ); }catch(e){}
     if(await pausa(tok)) return;
     /* v780: linhas de paragem brancas antes dos semáforos e dos STOP (uma em cada sentido, na metade direita da rua) */
@@ -1561,7 +1681,7 @@
         nRoof++; });
       if(pos.length){ const g = new T.BufferGeometry(); g.setAttribute("position", new T.Float32BufferAttribute(pos, 3)); g.computeVertexNormals();
         G.add(new T.Mesh(g, new T.MeshStandardMaterial({color:night ? 0x4a2219 : 0x8f3f2a, roughness:.9, side:T.DoubleSide, flatShading:true}))); } }catch(e){}
-    let nBoca = 0; try{ nBoca = tunObj(G, near); }catch(e){ log("vista 3D: túneis falharam", {e:String(e).slice(0, 90)}); }
+    let nBoca = 0; try{ nBoca = tunObj(G, near); if(!RLF() && nBoca) buildBridges(G, () => 0, null); }catch(e){ log("vista 3D: túneis falharam", {e:String(e).slice(0, 90)}); }
     if(await pausa(tok)) return; const alt = elevGroup(G, true).catch(() => {});
     await Promise.race([alt, new Promise(r => setTimeout(r, 4000))]); if(tok !== props.tok) return;   /* espera pelas alturas (no máximo 4 s) */
     /* v841: só troca depois de o mapa base ter escondido os edifícios que ficam por baixo dos novos */
@@ -1662,7 +1782,9 @@
         const M = new T.Matrix4().fromArray(args.defaultProjectionData ? args.defaultProjectionData.mainMatrix : args);
         /* v846: com relevo, o carro inclina com a estrada (altura à frente, atrás e dos lados) — antes ficava sempre de nível e a roda do lado de cima enterrava-se */
         let pA = 0, rA = 0, up = 0; if(RLF() && !TUN.in){ const kx = 111195 * Math.cos(carLL.lat * Math.PI / 180), p0 = mc.toLngLat ? mc.toLngLat() : carLL, h = (f, d) => elevRaw(p0.lat + (Math.cos(hr) * f - Math.sin(hr) * d) / 111195, p0.lng + (Math.sin(hr) * f + Math.cos(hr) * d) / kx), c = h(0, 0), a = h(2.1, 0), b = h(-2.1, 0), e = h(0, -1.2), d = h(0, 1.2);
-          if(c != null && a != null && b != null && e != null && d != null && Math.abs(carAlt() - (elevAt(carLL.lat, carLL.lng) || 0)) < .3){ pA = Math.atan2(a - b, 4.2); rA = Math.atan2(e - d, 2.4); up = Math.max((a + b) / 2, (e + d) / 2, c) - carAlt() + .06; } }
+          if(c != null && a != null && b != null && e != null && d != null && !carAlt.d){ pA = Math.atan2(a - b, 4.2); rA = Math.atan2(e - d, 2.4); up = Math.max((a + b) / 2, (e + d) / 2, c) - carAlt() + .06; } }
+        if(carAlt.d && !TUN.in){ const sn = Math.sin(hr), cs = Math.cos(hr), k = 111195 * Math.cos(carLL.lat * Math.PI / 180), A = deckLL(carLL.lat + cs * 2.4 / 111195, carLL.lng + sn * 2.4 / k, carHd), Z = deckLL(carLL.lat - cs * 2.4 / 111195, carLL.lng - sn * 2.4 / k, carHd); if(A != null && Z != null) pA = Math.atan2(A - Z, 4.8); up = .07; }
+        if(PO){ const q = mx(carLL.lat, carLL.lng), ox = props.g ? props.g.position.x : 0, oz = props.g ? props.g.position.z : 0; furaU.a.value.set(q.x - ox + Math.sin(hr) * 2, q.z - oz - Math.cos(hr) * 2); furaU.b.value.set(q.x - ox - Math.sin(hr) * 34, q.z - oz + Math.cos(hr) * 34); furaU.y.value = carAlt(); }
         const kI = carInc.t && performance.now() - carInc.t < 1000 ? .12 : 1; carInc.t = performance.now(); carInc.p += (Math.max(-.3, Math.min(.3, pA)) - carInc.p) * kI; carInc.r += (Math.max(-.2, Math.min(.2, rA)) - carInc.r) * kI; carInc.u += (Math.max(-1, Math.min(1.5, up)) - carInc.u) * kI; mc.z += carInc.u * s;
         const K = 1.45, L = new T.Matrix4().makeTranslation(mc.x, mc.y, mc.z).multiply(new T.Matrix4().makeScale(s * K, s * K, s * K))
           .multiply(new T.Matrix4().makeRotationZ(carHd * Math.PI / 180)).multiply(new T.Matrix4().makeRotationX(Math.PI / 2)).multiply(new T.Matrix4().makeRotationX(SGP * carInc.p)).multiply(new T.Matrix4().makeRotationZ(SGR * carInc.r));
@@ -1845,7 +1967,7 @@
     /* v859: zoom automático — afasta até um nível a 110 km/h e volta a aproximar antes da manobra */
     if(t - (frame.azT || 0) > 400){ frame.azT = t; let a = 0; try{ const G = RD.gps, v = G && Date.now() - (G.t || 0) < 5000 ? +G.kmh || 0 : 0; if(cfg.fsdAutoZoom !== false && nv.active){ a = -Math.max(0, Math.min(1, (v - 45) / 65)); if(a){ const st = nv.r.steps.find(q => q.at > (nv.s || 0) + 8), d = st ? st.at - (nv.s || 0) : 1e9, p = Math.max(200, v * 3.2); if(d < p) a *= .35; } } }catch(e){} frame.azA = a; }
     if(Math.abs((frame.azA || 0) - (frame.az || 0)) > .004) frame.az = (frame.az || 0) + (frame.azA - (frame.az || 0)) * Math.min(1, dt / 2600);
-    const VW = VIEWS[cfg.fsdView | 0] || VIEWS[0], z = (cfg.fsdGlZoom || 20.7) + VW.z + Math.round((frame.az || 0) * 200) / 200, key = ll.lat.toFixed(7) + ll.lng.toFixed(7) + carHd.toFixed(1) + z + H + orb.yaw.toFixed(1) + orb.pitch.toFixed(1) + (cfg.fsdView | 0);
+    const VW = VIEWS[cfg.fsdView | 0] || VIEWS[0], z = (cfg.fsdGlZoom || 20.7) + VW.z + Math.round((frame.az || 0) * 200) / 200, key = ll.lat.toFixed(7) + ll.lng.toFixed(7) + carHd.toFixed(1) + z + H + orb.yaw.toFixed(1) + orb.pitch.toFixed(1) + (cfg.fsdView | 0) + camY(dt);
     if(key === frame.k){ frame.mv = 0; return; } frame.k = key; frame.mv = 1;
     const jA = performance.now(); map.jumpTo({center:[ll.lng, ll.lat], bearing:(carHd + orb.yaw + 360) % 360, zoom:z, pitch:Math.max(0, Math.min(72, 55 + VW.p + orb.pitch)), padding:{top:Math.round(H * VW.top), bottom:0, left:0, right:0}}); if(t - (frame.sk || 0) > 250){ frame.sk = t; skyTick(); } try{ mkTick(); }catch(e){} BL.mv = (BL.mv || 0) + Math.min(500, performance.now() - jA);
   };
