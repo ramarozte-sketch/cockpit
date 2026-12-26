@@ -3699,7 +3699,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v874";
+const APP_VERSION = "v875";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -4624,6 +4624,7 @@ function playChannel(c, slot=tvTarget, auto=false){
         /* v475: lista de faixas do .ts para o botão Áudio (a escolhida toca por software) */
         const tl = window.__tsTrackList && window.__tsTrackList[src];
         if(sndA && tl && tl.length > 1){ window.__mkaTracks = window.__mkaTracks || [null, null]; window.__mkaTracks[slot] = {seq:playSeq[slot], list:tl.map(t => ({n:t.n, codec:"A_" + t.kind.toUpperCase(), nome:"Faixa " + t.n, lang:"", ts:t})), cur:sndA.n, quer:null, ts:true}; } }
+      if(isFileTs && window.__tsAbre) window.__tsAbre(slot, src, sndA, playId);
       const mcfg = {type: isFlv ? "flv" : "mpegts", isLive:false, url:src}; if(sndA) mcfg.hasAudio = false;
       /* v502: em andamento o fluxo do filme .ts é duplicado para o leitor da imagem (como nos canais); sem isto o andamento não tinha imagem */
       const tapF = typeof mirrorOn !== "undefined" && mirrorOn && WC_OK && !window.ANDROID && !isFlv;
@@ -4632,7 +4633,7 @@ function playChannel(c, slot=tvTarget, auto=false){
       const mopts = Object.assign({enableWorker:true, lazyLoad:true}, window.__TsPmtLoader && (sndA || tapF && !acNat) ? {customLoader:window.__TsPmtLoader} : {}, window.__TESLA ? {autoCleanupSourceBuffer:true, autoCleanupMaxBackwardDuration:60, autoCleanupMinBackwardDuration:30, fixAudioTimestampGap:true} : {});
       if(tapF){ mopts.enableWorker = false; mopts.lazyLoadMaxDuration = 60; mopts.lazyLoadRecoverDuration = 30; }
       const p = mpegts.createPlayer(mcfg, mopts); tsInst[slot] = p; p.__url = src;
-      p.attachMediaElement(v); p.load(); let bad = false;
+      p.attachMediaElement(isFileTs && window.__tsElem ? window.__tsElem(v) : v); p.load(); let bad = false;
       p.on(mpegts.Events.ERROR, (t, d, info) => { try{ window.__dbgEv && window.__dbgEv(slot, "erro do leitor de .ts (filme)", {tipo:String(t), det:String(d && (d.msg || d.code || d) || "").slice(0, 160), info:String(info && (info.msg || info.code) || "").slice(0, 200), somNoLeitor:!sndA}); }catch(e){} if(bad) return; bad = true; fail("vídeo", "formato ." + fext + " HINT:" + fmtHint(c.url)); });
       if(sndA && window.__tsMovieSound) window.__tsMovieSound(slot, src, sndA, playId);
       if(tapF) startMirror(slot);   /* v872: o fluxo era duplicado mas o leitor da imagem nunca arrancava: em andamento os filmes .ts ficavam nos 0 s */
@@ -5898,7 +5899,7 @@ function tsMirInit(slot){
     return;
   }
   const st = MIR[slot] = {q:[], marks:[], ranges:[], tsd:new TsVidDemux(), lastFrame:0, err:null, t0:performance.now()};
-  if(lastPlayed[slot] && lastPlayed[slot].kind !== "live" && (!WC_NATIVE || (window.__useSoft && window.__useSoft()))){ st.tsFilme = true; st.movie = true; window.__andaLiga(slot, st, null); st.wallBase = st.masterUs = 0; startPresent(slot); }   /* v872: filme .ts com relógio próprio, a contar do início do fluxo */
+  if(lastPlayed[slot] && lastPlayed[slot].kind !== "live" && (!WC_NATIVE || (window.__useSoft && window.__useSoft()))){ st.tsFilme = true; st.movie = true; window.__andaLiga(slot, st, null); { const V = window.__tsV && window.__tsV[slot], t1 = st.masterUs / 1e6; if(V && V.pid === playSeq[slot] && V.v0 != null) st.ts0 = V.v0; if(!(tap.pos > 3e6 && t1 > 2)) st.wallBase = st.masterUs = 0; else { tap.pre = []; tap.preN = 0; setTimeout(() => { try{ if(MIR[slot] === st) window.__tsSeekRestart(slot, t1); }catch(e){} }, 0); } } startPresent(slot); }   /* v872: filme .ts com relógio próprio, a contar do início do fluxo */
   /* v314: software se escolhido nas Definições; por defeito WebCodecs em HTTPS e software em HTTP */
   if(!WC_NATIVE || (window.__useSoft && window.__useSoft())){   /* v195: o mesmo FFmpeg/WASM em paralelo (Annex B, sem WebCodecs) */
     st.soft = true; window.__motorUsado = "h264soft";
@@ -18757,13 +18758,17 @@ body.ahStuck #v-tvinicio .ahFsHint{display:none}
        menos o salto para o fim que o Tesla faz sozinho */
     try{
       const HP = HTMLMediaElement.prototype, D = k => Object.getOwnPropertyDescriptor(HP, k), dT = D("currentTime"), dP = D("paused"), dS = D("seeking"), dE = D("ended"), N = {key:"", last:0, ped:null, pedAt:0, andaAt:-1e9, reg:""};
-      const nat = () => dT.get.call(v), anda = () => window.__anda ? window.__anda(slot) : null, chave = () => { const k = playSeq[slot] + "|" + (v.currentSrc || ""); if(N.key !== k){ N.key = k; N.last = 0; N.ped = null; N.andaAt = -1e9; } };
-      const falso = t => { const d = v.duration; if(!window.__TESLA || !(d > 300) || !isFinite(d) || t < d - 3) return false; chave(); return !(N.ped != null && N.ped >= d - 20) && N.last < d - 20; };
-      const pos = () => { const a = anda(); if(a){ chave(); const d = v.duration, t = window.__andaT(a); N.andaAt = performance.now(); return N.last = isFinite(d) && d > 0 ? Math.min(t, d) : t; } const t = nat(); if(falso(t)) return N.last; chave(); return performance.now() - N.andaAt < 3000 && N.ped == null ? N.last : t; };
+      const B = () => { const V = window.__tsV && window.__tsV[slot]; return V && V.pid === playSeq[slot] ? V.base || 0 : 0; }, tsv = () => { const V = window.__tsV && window.__tsV[slot]; return V && V.pid === playSeq[slot] && V.dur > 0 ? V : null; }, dD = D("duration");
+      /* v875: filmes .ts: o leitor recomeça sempre a contar do zero depois de um salto; aqui o tempo volta a ser o do filme inteiro */
+      Object.defineProperty(v, "duration", {configurable:true, enumerable:true, get:() => { const V = tsv(); return V ? V.dur : dD.get.call(v); }});
+      v.__ts = {ct:() => { const a = anda(); return a ? window.__andaT(a) - B() : dT.get.call(v); }, poe:t => dT.set.call(v, t), tem:t => { try{ const b = v.buffered; for(let i = 0; i < b.length; i++) if(b.start(i) <= t + .3 && b.end(i) >= t + .5) return true; }catch(e){} return false; }};
+      const nat = () => dT.get.call(v) + B(), anda = () => window.__anda ? window.__anda(slot) : null, chave = () => { const k = playSeq[slot] + "|" + (v.currentSrc || ""); if(N.key !== k){ N.key = k; N.last = 0; N.at = performance.now(); N.ped = null; N.andaAt = -1e9; } };
+      const falso = t => { const d = v.duration; if(!window.__TESLA || !(d > 300) || !isFinite(d)) return false; if(t < d - 3){ const n = performance.now(); return n - N.pedAt > 4000 && t > N.last + 20 + (n - (N.at || 0)) / 1000 && N.at > 0 && !toque() && N.key === playSeq[slot] + "|" + (v.currentSrc || ""); }   /* v875: também um avanço grande que ninguém pediu */ chave(); return !(N.ped != null && N.ped >= d - 20) && N.last < d - 20; };
+      const pos = () => { const a = anda(); if(a){ chave(); const d = v.duration, t = window.__andaT(a); N.andaAt = N.at = performance.now(); return N.last = isFinite(d) && d > 0 ? Math.min(t, d) : t; } const t = nat(); if(falso(t)) return N.last; chave(); return performance.now() - N.andaAt < 3000 && N.ped == null ? N.last : t; };
       const regista = t => { if(N.reg === N.key) return; N.reg = N.key; try{ window.__dbgEv && window.__dbgEv(slot, "o carro empurrou o leitor: ignorado", {para_s:+t.toFixed(1), filme_s:+N.last.toFixed(1), duracao_s:Math.round(v.duration || 0), andamento:!!anda()}); }catch(e){} };
       v.__pos = pos;
-      Object.defineProperty(v, "currentTime", {configurable:true, enumerable:true, get:() => { const a = anda(); return a ? pos() : (t => falso(t) ? N.last : t)(nat()); },
-        set:t => { t = +t; chave(); N.ped = t; N.pedAt = performance.now(); N.last = t; const a = anda(); if(a){ a.wallBase = a.masterUs = t * 1e6; a.wallT0 = a.segura = performance.now(); } dT.set.call(v, t); }});
+      Object.defineProperty(v, "currentTime", {configurable:true, enumerable:true, get:() => { const a = anda(); if(a) return pos(); const V = tsv(); if(V && V.alvo != null) return V.alvo; return (t => falso(t) ? N.last : t)(nat()); },
+        set:t => { t = +t; chave(); const V = tsv(); if(V && !V.interno){ t = Math.max(0, Math.min(t, V.dur - 2)); const a = anda(), f = a && a.decoder && a.decoder.pending, u = f && f.length ? f[f.length - 1].ts / 1e6 : 0; if(!(a ? t >= window.__andaT(a) - .2 && t < u - 3 : v.__ts.tem(t - B()))){ N.ped = t; N.pedAt = N.at = performance.now(); N.last = t; window.__tsSeekRestart(slot, t); return; } } N.ped = t; N.pedAt = N.at = performance.now(); N.last = t; const a = anda(); if(a){ a.wallBase = a.masterUs = t * 1e6; a.wallT0 = a.segura = performance.now(); } dT.set.call(v, Math.max(0, t - B())); }});
       Object.defineProperty(v, "paused", {configurable:true, enumerable:true, get:() => { const a = anda(); return a ? !!a.userPaused : dP.get.call(v); }});
       Object.defineProperty(v, "seeking", {configurable:true, enumerable:true, get:() => { const a = anda(); return a ? !!a.segura : dS.get.call(v); }});
       Object.defineProperty(v, "ended", {configurable:true, enumerable:true, get:() => !anda() && dE.get.call(v) && !falso(nat())});
@@ -18772,10 +18777,9 @@ body.ahStuck #v-tvinicio .ahFsHint{display:none}
       const trava = e => { e.stopImmediatePropagation(); regista(nat()); };
       v.addEventListener("seeking", e => { const a = anda(), t = nat(); chave(); if(!a){ if(falso(t)) trava(e); return; }
         if(N.ped != null && Math.abs(t - N.ped) < 1.5 && performance.now() - N.pedAt < 4000) return;
-        if(toque() && !falso(t) && t > 1 && Math.abs(t - window.__andaT(a)) > 2){ N.last = t; a.wallBase = a.masterUs = t * 1e6; a.wallT0 = a.segura = performance.now(); return; }   /* barra do próprio leitor */
         trava(e); }, true);
       v.addEventListener("ended", e => { if(anda() || falso(nat())) trava(e); }, true);
-      v.addEventListener("timeupdate", () => { if(anda()) return; const t = nat(); if(!falso(t)){ chave(); if(performance.now() - N.andaAt > 3000) N.last = t; } }, true);
+      v.addEventListener("timeupdate", () => { if(anda()) return; const t = nat(); if(!falso(t)){ chave(); if(performance.now() - N.andaAt > 3000){ N.last = t; N.at = performance.now(); } } }, true);
     }catch(e){}
     v.addEventListener("pause", () => { const st = MIR[slot]; if(st && !window.__anda(slot)) st.userPaused = toque(); });   /* em andamento só contam os nossos botões (v.pause/v.play acima); a pausa do carro não pára o filme */
     v.addEventListener("play", () => { const st = MIR[slot]; if(st && !window.__anda(slot)) st.userPaused = false; });
@@ -19950,11 +19954,16 @@ try{ window.HW = HW; window.eac3Mode = eac3Mode; window.probeHardwareEac3 = prob
         const b = tail ? tsPtsScan(tail, a) : a;
         if(a.min != null && b.max != null && b.max > a.min){ window.__tsDurMap = window.__tsDurMap || {}; window.__tsDurMap[url] = (b.max - a.min) / 90000; }
       }catch(e){}
+      try{ const p = window.__tsVPts(buf); if(p){ window.__tsV0 = window.__tsV0 || {}; window.__tsV0[url] = p.min; } }catch(e){}
       const L = pmtAudio(buf); const dl = L ? L.filter(t => t.kind === "ac3" || t.kind === "eac3") : [];
       /* v475: todas as faixas AC-3/E-AC-3 do .ts ficam guardadas para o botão Áudio; a primeira toca por defeito */
       window.__tsTrackList = window.__tsTrackList || {}; window.__tsTrackList[url] = dl.map((t, i) => Object.assign({}, t, {n: i + 1}));
       return window.__tsTrackList[url][0] || null;
     }catch(e){ return null; } };
+  /* v875: PTS da imagem num bloco: o primeiro que aparece e o menor */
+  window.__tsVPts = buf => { let i = -1, pri = null, min = null, n = 0; for(let k = 0; k + 376 < buf.length; k++) if(buf[k] === 0x47 && buf[k + 188] === 0x47 && buf[k + 376] === 0x47){ i = k; break; } if(i < 0) return null;
+    for(; i + 188 <= buf.length && n < 40; i += 188){ const b1 = buf[i + 1], afc = (buf[i + 3] >> 4) & 3; if(!(afc & 1) || !(b1 & 0x40)) continue; let q = i + 4; if(afc & 2) q += 1 + buf[i + 4]; if(q + 14 > i + 188 || buf[q] || buf[q + 1] || buf[q + 2] !== 1 || (buf[q + 3] & 0xF0) !== 0xE0 || !(buf[q + 7] & 0x80)) continue;
+      const p = (buf[q + 9] & 0x0E) * 536870912 + buf[q + 10] * 4194304 + (buf[q + 11] & 0xFE) * 16384 + buf[q + 12] * 128 + (buf[q + 13] >> 1); if(pri == null) pri = p; if(min == null || p < min) min = p; n++; } return pri == null ? null : {pri, min}; };
   /* v464: procura PES de áudio/vídeo com PTS num bloco de TS e devolve o menor e o maior PTS (em ticks de 90 kHz) */
   const tsPtsScan = (buf, acc) => { const o = {min: acc ? acc.min : null, max: acc ? acc.max : null};
     let i = -1; for(let k = 0; k + 376 < buf.length; k++){ if(buf[k] === 0x47 && buf[k+188] === 0x47 && buf[k+376] === 0x47){ i = k; break; } }
@@ -19979,26 +19988,26 @@ try{ window.HW = HW; window.eac3Mode = eac3Mode; window.probeHardwareEac3 = prob
     get type(){ return "tsPmtFetch"; }
     isWorking(){ return this._status === 1 || this._status === 2; }
     open(ds, range){
-      let from = range && range.from > 0 ? range.from : 0; if(from === 0 && this._startAt){ from = this._startAt; this._startAt = 0; } const ctl = this._ctl = new AbortController(); this._ds = ds; this._last = Date.now();
+      let from = range && range.from > 0 ? range.from : 0; { const V = (window.__tsV || []).find(q => q && q.url === ds.url); this._z = V ? V.zero || 0 : 0; from += this._z; } const ctl = this._ctl = new AbortController(); this._ds = ds; this._last = Date.now();
       this._status = 1; this._total = from; this._carry = new Uint8Array(0); this._aligned = from === 0; this._pmtPid = -1;
       const headers = from > 0 ? {Range:"bytes=" + from + "-"} : {};
       (async () => { try{ const r = await fetch(ds.url, {headers, signal:ctl.signal});
           if(ctl !== this._ctl) return;
           try{ window.__dbgEv && window.__dbgEv(0, "carregador .ts: pedido", {from, http:r.status}); }catch(e){}
           if(!(r.ok || r.status === 206)) throw new Error("HTTP " + r.status);
-          if(from === 0 && this.onContentLengthKnown){ const cl = +r.headers.get("content-length"); if(cl) this.onContentLengthKnown(cl); }
+          if(from === this._z && this.onContentLengthKnown){ const cl = +r.headers.get("content-length"); if(cl) this.onContentLengthKnown(cl); }
           this._status = 2; const rd = r.body.getReader();
           let nb = 0, first = true; while(true){ const x = await rd.read(); if(ctl !== this._ctl) return; if(x.done) break; this._last = Date.now(); nb += x.value.length; if(first){ first = false; try{ window.__dbgEv && window.__dbgEv(0, "carregador .ts: primeiros dados", {from, bytes:x.value.length}); }catch(e){} } this._push(x.value); }
           if(this._carry.length) this._emit(this._carry); this._carry = new Uint8Array(0);
           /* v470: o servidor fecha o pedido antes do fim do ficheiro: reabre a partir do byte atual (até 5 vezes) */
           const sz = window.__tsSizeBy && window.__tsSizeBy.url === ds.url ? window.__tsSizeBy.size : 0;
           try{ window.__dbgEv && window.__dbgEv(0, "carregador .ts: fim do pedido", {from, bytes:nb, total:this._total, faltam: sz ? sz - this._total : null}); }catch(e){}
-          if(sz && this._total < sz - 1000000 && (this._re || 0) < 5){ this._re = (this._re || 0) + 1; this.open(ds, {from:this._total}); return; }
-          this._status = 4; if(this.onComplete) this.onComplete(from, this._total - 1);
+          if(sz && this._total < sz - 1000000 && (this._re || 0) < 5){ this._re = (this._re || 0) + 1; this.open(ds, {from:this._total - this._z}); return; }
+          this._status = 4; if(this.onComplete) this.onComplete(from - this._z, this._total - 1 - this._z);
         }catch(e){ if(ctl !== this._ctl) return; if(e.name === "AbortError"){ this._status = 0; return; } this._status = 3; if(this.onError) this.onError(3, {code:-1, msg:String(e.message || e)}); } })();
     }
     /* v464: se o servidor deixa de enviar dados durante 8 s, o carregador reabre o pedido a partir da posição atual */
-    _watch(){ if(this._status === 2 && this._ds && Date.now() - this._last > 8000){ try{ window.__dbgEv && window.__dbgEv(0, "carregador .ts: sem dados, reabre a partir do byte", {byte:this._total}); }catch(e){} this._last = Date.now(); this.open(this._ds, {from:this._total}); } }
+    _watch(){ if(this._status === 2 && this._ds && Date.now() - this._last > 8000){ try{ window.__dbgEv && window.__dbgEv(0, "carregador .ts: sem dados, reabre a partir do byte", {byte:this._total}); }catch(e){} this._last = Date.now(); this.open(this._ds, {from:this._total - this._z}); } }
     abort(){ try{ this._ctl && this._ctl.abort(); }catch(e){} this._status = 0; }
     destroy(){ clearInterval(this._wd); this.abort(); this.onDataArrival = this.onComplete = this.onError = this.onContentLengthKnown = this.onURLRedirect = this.onRecoveredEarlyEof = null; }
     _push(d){
@@ -20006,11 +20015,11 @@ try{ window.HW = HW; window.eac3Mode = eac3Mode; window.probeHardwareEac3 = prob
       if(!this._aligned){ let s = -1; for(let i = 0; i + 188 < buf.length; i++){ if(buf[i] === 0x47 && buf[i + 188] === 0x47){ s = i; break; } }
         if(s < 0){ this._carry = buf.slice(Math.max(0, buf.length - 376)); return; } buf = buf.subarray(s); this._aligned = true; }
       const n = Math.floor(buf.length / 188) * 188; this._carry = buf.slice(n); this._emit(buf.subarray(0, n)); }
-    _emit(b){ this._patch(b); const ab = b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength); const start = this._total; this._total += b.byteLength;
+    _emit(b){ this._patch(b); const ab = b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength); try{ for(const V of window.__tsV || []) if(V && this._ds && V.url === this._ds.url){ const u = window.__tsUlt(b); if(u != null) V.ult = u; if(V.acha) V.acha(new Uint8Array(ab.slice(0))); } }catch(e){} const start = this._total; this._total += b.byteLength;
       try{ for(const k in window.__tsTaps){ const t = window.__tsTaps[k]; if(!t || !t.on || !t.directo || !this._ds || t.url !== this._ds.url) continue; const sk = Math.ceil(Math.max(0, t.pos - start) / 188) * 188; if(sk < b.byteLength) t.fn(new Uint8Array(ab.slice(sk))); t.pos = Math.max(t.pos, this._total); } }catch(e){}
       /* v476: débito real do ficheiro (Mbps) a cada 5 s, para saber se a rede chega para o vídeo */
       const now = Date.now(); if(!this._dt0){ this._dt0 = now; this._db0 = 0; } this._db0 += b.byteLength;
-      if(now - this._dt0 >= 5000){ try{ window.__dbgEv && window.__dbgEv(0, "filme .ts: débito", {mbps: Math.round(this._db0 * 8 / ((now - this._dt0) / 1000) / 1e5) / 10, bytes: this._db0, total: this._total}); }catch(e){} this._dt0 = now; this._db0 = 0; } if(this.onDataArrival) this.onDataArrival(ab, start, this._total); }
+      if(now - this._dt0 >= 5000){ try{ window.__dbgEv && window.__dbgEv(0, "filme .ts: débito", {mbps: Math.round(this._db0 * 8 / ((now - this._dt0) / 1000) / 1e5) / 10, bytes: this._db0, total: this._total}); }catch(e){} this._dt0 = now; this._db0 = 0; } if(this.onDataArrival) this.onDataArrival(ab, start - this._z, this._total - this._z); }
     _patch(b){ for(let o = 0; o + 188 <= b.length; o += 188){ if(b[o] !== 0x47) continue;
         const pid = ((b[o + 1] & 0x1f) << 8) | b[o + 2], pusi = !!(b[o + 1] & 0x40), afc = (b[o + 3] >> 4) & 3; if(!pusi || !(afc & 1)) continue;
         let p = o + 4; if(afc & 2) p += 1 + b[o + 4]; if(p >= o + 188) continue; const pe = o + 188;
@@ -20038,28 +20047,41 @@ try{ window.HW = HW; window.eac3Mode = eac3Mode; window.probeHardwareEac3 = prob
     try{ window.__tsSnd && window.__tsSnd[slot] && window.__tsSnd[slot].stop(); }catch(e){}
     window.__tsMovieSound(slot, a.url, track, a.playId, v.currentTime || 0);
   };
-  window.__tsSeekRestart = (slot, t) => {
-    const a = window.__tsMovieArgs && window.__tsMovieArgs[slot]; const v = $("vid" + slot);
-    if(!a || !v || !window.mpegts || !window.__TsPmtLoader) return;
-    const sz = window.__tsSizeBy && window.__tsSizeBy.url === a.url ? window.__tsSizeBy.size : 0, dur = (window.__tsDurMap || {})[a.url] || 0;
-    if(!sz || !(dur > 0)) return;
-    const off = Math.max(0, Math.floor(t / dur * sz / 188) * 188);
+  /* v875: o leitor de .ts vê o elemento de vídeo pelos seus próprios tempos (a app vê os do filme) */
+  window.__tsElem = v => new Proxy(v, {get:(o, k) => { if(k === "currentTime") return v.__ts ? v.__ts.ct() : v.currentTime; const x = o[k]; if(k === "buffered") return window.__tsBuf(v, x); return typeof x === "function" ? x.bind(o) : x; }, set:(o, k, x) => { if(k === "currentTime" && v.__ts) v.__ts.poe(x); else o[k] = x; return true; }});
+  window.__tsV = window.__tsV || [];
+  /* v875: ao suspender a descarga, a última imagem ficava com uma duração de 49 dias; o leitor julgava ter tudo e não voltava a descarregar: a imagem congelava ao fim de ~70 s.
+     O fim do que está descarregado passa a sair do próprio ficheiro (último PTS recebido) */
+  window.__tsBuf = (v, b) => { const V = window.__tsV[v.id === "vid1" ? 1 : 0]; if(!V || V.ult == null || !b || !b.length || b.end(b.length - 1) < 1e6) return b; let d = V.ult - (V.v0 || 0); if(d < -4294967296) d += 8589934592; const fim = Math.max(0, d / 90000 - (V.base || 0)); return {length:b.length, start:i => b.start(i), end:i => b.end(i) > 1e6 ? Math.max(b.start(i), fim) : b.end(i)}; };
+  window.__tsUlt = b => { for(let i = b.length - 188; i >= 0; i -= 188){ if(b[i] !== 0x47) return null; const afc = (b[i + 3] >> 4) & 3; if(!(afc & 1) || !(b[i + 1] & 0x40)) continue; let q = i + 4; if(afc & 2) q += 1 + b[i + 4]; if(q + 14 > i + 188 || b[q] || b[q + 1] || b[q + 2] !== 1 || (b[q + 3] & 0xF0) !== 0xE0 || !(b[q + 7] & 0x80)) continue; return (b[q + 9] & 0x0E) * 536870912 + b[q + 10] * 4194304 + (b[q + 11] & 0xFE) * 16384 + b[q + 12] * 128 + (b[q + 13] >> 1); } return null; };
+  window.__tsAbre = (slot, url, a, playId) => { window.__tsV[slot] = {pid:playId, url, a:a || null, base:0, zero:0, alvo:null, tok:0, dur:(window.__tsDurMap || {})[url] || 0, v0:(window.__tsV0 || {})[url]}; };
+  /* v875: salto rápido. Estima o byte pelo tempo, confirma lendo um pedaço pequeno (PTS da imagem) até ficar poucos segundos antes do ponto, e abre aí.
+     Antes o ficheiro voltava a ser lido desde o início e, pior, nada chamava esta função: os filmes .ts não tinham barra do tempo */
+  window.__tsSeekRestart = async (slot, t) => {
+    const V = window.__tsV[slot], v = $("vid" + slot); if(!V || V.pid !== playSeq[slot] || !v || !window.mpegts || !window.__TsPmtLoader) return;
+    const sz = window.__tsSizeBy && window.__tsSizeBy.url === V.url ? window.__tsSizeBy.size : 0, dur = V.dur, v0 = V.v0; if(!sz || !(dur > 0) || v0 == null) return;
+    const tok = ++V.tok, vivo = () => V.tok === tok && V.pid === playSeq[slot] && window.__tsV[slot] === V, t0 = Date.now(), log = (e, o) => { try{ window.__dbgEv && window.__dbgEv(slot, e, o); }catch(x){} }; V.alvo = t; clearInterval(V.iv);
     try{ window.__tsSnd && window.__tsSnd[slot] && window.__tsSnd[slot].stop(); }catch(e){}
-    try{ tsInst[slot] && tsInst[slot].destroy(); }catch(e){}
-    /* v471: o leitor recomeça no início do ficheiro e carrega até ao ponto; quando o buffer chega ao ponto, a imagem salta para lá */
-    window.__tsStartAt = 0;
-    try{ const tp = window.__tsTaps[slot], A = window.__anda(slot); if(tp) tp.pos = 0; if(A && A.tsFilme){ A.tsd = new TsVidDemux(); try{ A.decoder.reset(); }catch(e){} (A.q || []).forEach(f => { try{ f.close(); }catch(e){} }); A.q = []; A.wallBase = A.masterUs = t * 1e6; A.wallT0 = A.segura = performance.now(); } }catch(e){}
-    const p = mpegts.createPlayer({type:"mpegts", isLive:false, url:a.url, hasAudio:false}, Object.assign({enableWorker:true, lazyLoad:true, customLoader:window.__TsPmtLoader}, window.__anda(slot) ? {enableWorker:false, lazyLoadMaxDuration:60, lazyLoadRecoverDuration:30} : {}));
-    tsInst[slot] = p; p.__url = a.url; p.attachMediaElement(v); p.load(); v.play().catch(()=>{});
-    window.__tsBase[slot] = 0;
-    window.__tsMovieSound(slot, a.url, a.a, a.playId, t, off);
-    const pid = a.playId, t0 = Date.now(); clearInterval(window.__tsPend && window.__tsPend[slot]);
-    window.__tsPend = window.__tsPend || []; window.__tsPend[slot] = setInterval(() => {
-      if(pid !== playSeq[slot] || tsInst[slot] !== p || Date.now() - t0 > 900000){ clearInterval(window.__tsPend[slot]); return; }
-      let ok = false; for(let k = 0; k < v.buffered.length; k++){ if(v.buffered.start(k) <= t + 0.5 && v.buffered.end(k) >= t + 3) ok = true; }
-      if(ok){ clearInterval(window.__tsPend[slot]); try{ v.currentTime = t; }catch(e){} try{ window.__dbgEv && window.__dbgEv(slot, "barra: imagem no ponto", {para: Math.round(t), esperou_s: Math.round((Date.now() - t0) / 1000)}); }catch(e){} }
-    }, 500);
-    try{ window.__dbgEv && window.__dbgEv(slot, "barra: recarrega do início até ao ponto", {para: Math.round(t), byte: off}); }catch(e){}
+    const A0 = window.__anda(slot); if(A0 && A0.tsFilme){ A0.wallBase = A0.masterUs = t * 1e6; A0.wallT0 = A0.segura = performance.now(); }
+    const tp = window.__tsTaps[slot], tpOn = tp && tp.on; if(tp) tp.on = false;
+    try{ tsInst[slot] && tsInst[slot].destroy(); }catch(e){} tsInst[slot] = null; V.base = 0;
+    const real = p => { let d = p - v0; if(d < -4294967296) d += 8589934592; return d / 90000; }, arr = b => Math.max(0, Math.floor(b / 188) * 188), sono = ms => new Promise(r => setTimeout(r, ms));
+    const ve = async o => { for(let k = 0; k < 6 && vivo(); k++){ const c = new AbortController(), tm = setTimeout(() => c.abort(), 12000); try{ const r = await fetch(V.url, {headers:{Range:"bytes=" + o + "-" + (o + 600000)}, signal:c.signal}); if(r.status === 206){ const rd = r.body.getReader(); let b = new Uint8Array(0); while(b.length < 600000){ const x = await rd.read(); if(x.done) break; const m = new Uint8Array(b.length + x.value.length); m.set(b); m.set(x.value, b.length); b = m; } try{ rd.cancel(); }catch(e){} const p = window.__tsVPts(b); if(p) return real(p.pri); return null; } }catch(e){}finally{ clearTimeout(tm); } await sono(700 * (k + 1)); } return null; };
+    let lo = {b:0, t:0}, hi = {b:sz, t:dur}, off = 0, ini = 0, n = 0;
+    if(t > 12) for(; n < 5 && vivo(); n++){ const al = Math.max(0, t - 6), o = arr(lo.b + (hi.b - lo.b) * Math.max(.001, Math.min(.999, (al - lo.t) / Math.max(1, hi.t - lo.t)))); if(o <= lo.b + 188 || o >= hi.b - 188) break; const q = await ve(o); if(!vivo()) return; if(q == null) break; if(q > t - 1) hi = {b:o, t:q}; else { lo = {b:o, t:q}; off = o; ini = q; if(t - q < 14) break; } }
+    if(!vivo()) return; const A = window.__anda(slot);
+    if(A && A.tsFilme){ A.tsd = new TsVidDemux(); try{ A.decoder.reset(); }catch(e){} (A.q || []).forEach(f => { try{ f.close(); }catch(e){} }); A.q = []; A.ts0 = v0; A.wallBase = A.masterUs = t * 1e6; A.wallT0 = A.segura = performance.now(); }
+    if(tp){ tp.pos = off; tp.pre = []; tp.preN = 0; tp.on = tpOn; }
+    /* o leitor conta a partir da primeira imagem-chave que encontrar */
+    const dm = new TsVidDemux(); V.acha = b => { for(const x of dm.push(b)) if(x.key){ V.base = off ? Math.max(0, real(x.pts)) : 0; V.acha = null; return; } };
+    V.zero = off; window.__tsStartAt = 0;
+    const mc = {type:"mpegts", isLive:false, url:V.url}; if(V.a) mc.hasAudio = false;
+    const p = mpegts.createPlayer(mc, Object.assign({enableWorker:false, lazyLoad:true, customLoader:window.__TsPmtLoader}, window.__TESLA ? {autoCleanupSourceBuffer:true, autoCleanupMaxBackwardDuration:60, autoCleanupMinBackwardDuration:30, fixAudioTimestampGap:true} : {}, A ? {lazyLoadMaxDuration:60, lazyLoadRecoverDuration:30} : {}));
+    tsInst[slot] = p; p.__url = V.url; p.attachMediaElement(window.__tsElem(v)); p.load(); v.play().catch(() => {});
+    if(V.a) window.__tsMovieSound(slot, V.url, V.a, V.pid, off ? ini : 0, off);
+    log("barra: salto no .ts", {para:Math.round(t), abre_s:+ini.toFixed(1), leituras:n + 1, byte:off, procura_ms:Date.now() - t0});
+    V.iv = setInterval(() => { if(!vivo() || tsInst[slot] !== p || Date.now() - t0 > 120000){ clearInterval(V.iv); if(V.tok === tok) V.alvo = null; return; } if(V.acha) return;
+      const q = Math.max(0, t - V.base), an = window.__anda(slot); if(an ? !an.segura : v.__ts.tem(q)){ clearInterval(V.iv); if(!an) v.__ts.poe(q + .02); V.alvo = null; log("barra: imagem no ponto", {para:Math.round(t), esperou_s:+((Date.now() - t0) / 1000).toFixed(1)}); } }, 200);
   };
   window.__tsMovieSound = (slot, url, a, playId, startSec, offIn) => {
     const v = $("vid" + slot); if(!v) return;
@@ -20093,7 +20115,7 @@ try{ window.HW = HW; window.eac3Mode = eac3Mode; window.probeHardwareEac3 = prob
     const closePes = () => { const c = cur; cur = null; if(!c) return; let L = 0; c.forEach(x => L += x.length); const b = new Uint8Array(L); let k = 0; c.forEach(x => { b.set(x, k); k += x.length; });
       if(!(b.length > 14 && b[0] === 0 && b[1] === 0 && b[2] === 1 && (b[7] & 0x80))) return;
       const q = b.subarray(9, 14), pts = ((q[0] >> 1) & 7) * 1073741824 + q[1] * 4194304 + (q[2] >> 1) * 32768 + q[3] * 128 + (q[4] >> 1);
-      if(st.init == null) st.init = pts / 90000 - startSec;
+      if(st.init == null){ const A0 = window.__tsA0 = window.__tsA0 || {}, k = url + "|" + a.pid, v0 = (window.__tsV0 || {})[url]; if(!off) A0[k] = pts; const z = A0[k] != null ? A0[k] : v0; st.init = off && z != null ? z / 90000 : pts / 90000 - startSec; }
       st.q.push({pts, data:b.subarray(9 + b[8])}); if(st.q.length > 600) st.q.splice(0, st.q.length - 600); };
     const feedTs = d => { for(let o = 0; o + 188 <= d.length; o += 188){ if(d[o] !== 0x47) continue; const pid = ((d[o + 1] & 0x1f) << 8) | d[o + 2]; if(pid !== a.pid) continue;
         const afc = (d[o + 3] >> 4) & 3; if(!(afc & 1)) continue; let p = o + 4; if(afc & 2) p += 1 + d[o + 4]; if(p >= o + 188) continue;
@@ -29659,7 +29681,7 @@ body.ckPick #ckCol,body.ckPick #nvBanner,body.ckPick #nfAlerts,body.ckPick #wzAs
 #ckCol #ckFila,#ckCol #ckDir{position:static;transform:none;box-sizing:border-box}#ckCol #ckFila{width:100%}
 #ckAvi{display:none;align-items:center;gap:11px;padding:8px 14px 8px 8px;border-radius:16px;background:rgba(12,17,26,.95);border:1px solid #ffffff1f;color:#fff;box-shadow:0 10px 26px #0008;font:600 16px/1.2 system-ui}#ckAvi.on{display:flex}#ckAvi i{width:42px;height:42px;flex:none}#ckAvi i svg{width:100%;height:100%;display:block}#ckAvi small{display:block;color:#b9c5d6;font-size:13px;font-weight:500}
 #ckEv{display:flex;flex-wrap:wrap;gap:8px;margin:2px 0 4px}#ckEv button{min-height:44px;padding:0 14px;border-radius:999px;border:1px solid var(--line);background:var(--panel-2);color:var(--fg);font:600 14px system-ui;cursor:pointer}#ckEv button.on{background:var(--accent);color:var(--accent-ink,#04121c);border-color:var(--accent)}#ckEv span{width:100%;font-size:13px;color:var(--muted)}
-.fsdMk2.lomba{--c:#e08a1e}.fsdMk2.pn{--c:#d23b3b}.fsdMk2.escola{--c:#2f7df6}.fsdMk2.posto{--c:#e2562f}.fsdMk2.portagem{--c:#1a63d8}
+.fsdMk2.lomba{--c:#e08a1e}.fsdMk2.pn{--c:#d23b3b}.fsdMk2.escola{--c:#2f7df6}.fsdMk2.posto{--c:#e2562f}#edCart{position:absolute;left:50%;top:16px;transform:translateX(-50%);z-index:1250;display:none;flex-direction:column;gap:12px;width:min(420px,calc(100% - 32px));background:#0c111af5;color:#fff;border:1px solid #ffffff24;border-radius:20px;padding:16px;box-shadow:0 12px 34px #0009;box-sizing:border-box}#edCart.on{display:flex}#edCart b{font:700 18px/1.25 system-ui;padding-right:44px}#edCart button{min-height:52px;border:0;border-radius:14px;background:#ffffff1c;color:#fff;font:700 16px system-ui;cursor:pointer}#edCart .x{position:absolute;right:8px;top:8px;width:44px;min-height:44px;border-radius:50%;font-size:18px}#edCart .tp,#edCart .bs{display:flex;gap:8px}#edCart .tp button,#edCart .bs button{flex:1}#edCart .on{background:#2f7df6}#edCart .ps{display:flex;align-items:center;gap:12px}#edCart .ps button{width:64px;font-size:26px}#edCart .ps span{flex:1;text-align:center;font:700 20px system-ui}#edCart .g{background:#12a150}.fsdMk2.portagem{--c:#1a63d8}
 .nvWzR .pg{color:#ffb35c;font-weight:600}
 #nvRepMenu .larga{grid-column:1/-1;height:auto;min-height:50px;flex-direction:row}#nvRepMenu .on{background:var(--accent,#3d9bff);color:#04121c}#nvRepMenu h3{grid-column:1/-1;margin:0;font:700 17px system-ui;color:#fff}#nvRepMenu .lin{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;gap:8px;color:#fff;font:500 14px system-ui}#nvRepMenu .lin b{flex:1 1 100%;font-weight:600}#nvRepMenu .lin button{height:46px;min-width:46px;padding:0 12px;flex:1 1 auto}
 </style>
