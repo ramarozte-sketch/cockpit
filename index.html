@@ -3700,7 +3700,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v888";
+const APP_VERSION = "v889";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -28215,7 +28215,7 @@ body.fsdOn .navmapbox .leaflet-control-zoom{display:none}
         try{ const c = new AbortController(), tm = setTimeout(() => c.abort(), 25000); const r = await fetch(u, {signal:c.signal}); clearTimeout(tm); if(r.ok){ j = await r.json(); break; } errs.push(base.split("/")[2] + ":" + r.status); }catch(e){ errs.push(base.split("/")[2] + ":" + (e && e.name === "AbortError" ? "tempo" : "rede")); } } if(j) break; } }
       if(!j){ D.st = "fail"; try{ LZ.log("vista 3D: mapa falhou", {erros:errs.join(" ")}); }catch(e){} if(!D.fromCache) D.at = {lat:lat0, lon:lon0}; D.fail = (D.fail || 0) + 1; D.tf = Date.now(); return; }
       const {roads, bld, sig, trees, green, cross, lamps} = dd || parse(j);
-      D.roads = roads; D.bld = bld; D.sig = sig; D.trees = trees; D.green = green; D.cross = cross; D.lamps = lamps || []; D.at = {lat:lat0, lon:lon0}; D.t = D.tB = Date.now(); D.pend = 0; D.fromCache = 0; D.st = "ok";
+      D.roads = roads; D.bld = bld; D.sig = sig; D.trees = trees; D.green = green; D.cross = cross; D.lamps = lamps || []; D.at = {lat:lat0, lon:lon0}; D.t = D.tB = Date.now(); D.box = 1; D.pend = 0; D.fromCache = 0; D.st = "ok";
       IDB.put(key, {t:Date.now(), d:{roads, bld, sig, trees, green, cross}}).then(() => IDB.trim());
       try{ LZ.log("vista 3D: mapa", {ruas:roads.length, edificios:bld.length, sinais:sig.length, via:dd ? "box" : "direto"}); }catch(e){}
     }finally{ D.busy = false; D.hold = Date.now() + 1500; setTimeout(() => { try{ window.__fsdMergeAhead && window.__fsdMergeAhead(true); }catch(e){} }, 50); } };
@@ -30388,5 +30388,17 @@ body.nvOn #ckVM.on{display:block}body:not(.nvFull) #ckVM{bottom:90px}#ckVM.al{bo
 </script>
 <script>/* v887: mudança e velocidade em cada paragem do mapa (o carro pode parar o browser quando mostra a câmara traseira) */
 window.__ckMud = () => { try{ const d = (car && car.drive_state) || {}, g = RD.gps || {}; return {mudanca:d.shift_state || "", idadeMudanca_s:d.timestamp ? Math.round((Date.now() - d.timestamp) / 1000) : null, kmh:g.kmh == null ? null : Math.round(g.kmh), oculto:document.visibilityState !== "visible"}; }catch(e){ return {}; } };</script>
+<style>#ckTst{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:9500;width:min(460px,calc(100% - 28px));max-height:86vh;overflow:auto;box-sizing:border-box;padding:18px;border-radius:20px;background:#0c111afa;color:#fff;border:1px solid #ffffff2b;box-shadow:0 18px 50px #000c;font:500 15px/1.4 system-ui}#ckTst b.t{display:block;font:700 19px system-ui;margin-bottom:6px}#ckTst .l{display:flex;align-items:center;gap:10px;padding:6px 0;border-top:1px solid #ffffff17}#ckTst .l span{flex:1}#ckTst .l i{width:34%;height:7px;border-radius:9px;background:#ffffff1c;overflow:hidden}#ckTst .l u{display:block;height:100%;background:#3d9bff}#ckTst .l em{width:74px;white-space:nowrap;text-align:right;font:700 15px system-ui;font-variant-numeric:tabular-nums}#ckTst button{margin-top:14px;width:100%;min-height:50px;border:0;border-radius:14px;background:#12a150;color:#fff;font:700 16px system-ui;cursor:pointer}</style>
+<script>/* v889: teste de fluidez, com o carro parado: quanto custa cada parte do mapa 3D nesta placa gráfica */
+(function(){ try{
+  let c = null; const fecha = () => { if(c) c.remove(); c = null; }, mostra = h => { if(!c){ c = document.createElement("div"); c.id = "ckTst"; document.body.appendChild(c); } c.innerHTML = h; }, W = ms => new Promise(r => setTimeout(r, ms)); let a = 0;
+  const corre = window.__ckTesteFluidez = async () => { if(a) return; const p = rdPos(); if(p && p.kmh > 3){ toast("O teste só se faz com o carro parado."); return; } a = 1; try{ show("nav"); mostra('<b class="t">Teste de fluidez</b><div id="ckTstP">A preparar o mapa…</div>'); const t0 = Date.now(); while(!(window.__fsdMede && window.__fsdMede.pronto()) && Date.now() - t0 < 60000) await W(500);
+      if(!(window.__fsdMede && window.__fsdMede.pronto())){ mostra('<b class="t">Teste de fluidez</b>O mapa 3D não está visível. Escolhe o mapa 3D, espera que as casas apareçam e repete.<button type="button">Fechar</button>'); c.querySelector("button").onclick = fecha; return; }
+      const R = await window.__fsdMede.corre((k, n, t) => { const e = document.getElementById("ckTstP"); if(e) e.textContent = "A medir " + k + " de " + n + ": " + t; }), M = Math.max(...R.L.map(x => x.ms), 1), f = v => v.toFixed(1).replace(".", ",") + " ms";
+      mostra('<b class="t">Teste de fluidez</b>Cada imagem leva ' + f(R.total) + ": " + f(R.cpu) + " do processador e " + f(R.total - R.cpu) + " da placa gráfica." + '<div style="margin-top:10px">' + R.L.slice().sort((x, y) => y.ms - x.ms).map(x => '<div class="l"><span>' + x.n + "</span><i><u style=\"width:" + Math.max(0, x.ms / M * 100).toFixed(0) + '%"></u></i><em>' + f(Math.max(0, x.ms)) + "</em></div>").join("") + '</div><button type="button">Fechar</button>'); c.querySelector("button").onclick = fecha;
+      try{ LZ.log("teste de fluidez", {total_ms:+R.total.toFixed(1), cpu_ms:+R.cpu.toFixed(1), resolucao:R.res, partes:R.L.map(x => x.n + " " + x.ms.toFixed(1) + " (" + x.cpu.toFixed(1) + " cpu)").join("; "), desenhos:R.des, triangulos:R.tri}); }catch(e){} }catch(e){ fecha(); toast("O teste falhou."); try{ LZ.log("teste de fluidez: erro", {e:String(e).slice(0, 120)}); }catch(x){} }finally{ a = 0; } };
+  const alvo = [...document.querySelectorAll(".panel > h2")].find(h => h.textContent === "Ajudas à condução"); if(alvo){ const p = document.createElement("div"); p.className = "panel"; p.innerHTML = '<h2>Teste de fluidez</h2><p class="small muted">Com o carro parado, mede quanto custa cada parte do mapa 3D. Demora cerca de um minuto e o resultado fica no log.</p><div class="row"><button type="button" class="btn">Fazer o teste</button></div>'; p.querySelector("button").onclick = corre; alvo.parentNode.after(p); }
+}catch(e){} })();
+</script>
 </body>
 </html>
