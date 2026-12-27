@@ -3700,7 +3700,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v886";
+const APP_VERSION = "v887";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -27075,7 +27075,7 @@ body.layout-tesla .rail .nav[aria-current="page"] svg{color:var(--accent)}
 
     /* camada de trânsito e incidentes do TomTom no mapa (liga/desliga no botão «🚦 Trânsito») */
     function syncTiles(){
-      if(typeof nvMap === "undefined" || !nvMap || !window.L) return; const L = window.L, on = !!key() && cfg.trafficOn !== false;
+      if(typeof nvMap === "undefined" || !nvMap || !window.L) return; const L = window.L, on = !!key() && cfg.trafficOn !== false && !document.body.classList.contains("fsd3d");   /* v887: por baixo do mapa 3D não se pedem mosaicos de trânsito que ninguém vê */
       if(on && !TT.tiles){ const k = encodeURIComponent(key());
         TT.tiles = L.layerGroup([L.tileLayer(`https://api.tomtom.com/traffic/map/4/tile/flow/relative0/{z}/{x}/{y}.png?key=${k}&tileSize=256`, {opacity:.85, zIndex:420, maxZoom:20}),
           L.tileLayer(`https://api.tomtom.com/traffic/map/4/tile/incidents/s3/{z}/{x}/{y}.png?key=${k}&tileSize=256`, {zIndex:421, maxZoom:20})]).addTo(nvMap); }
@@ -27155,19 +27155,21 @@ body.dgFull #dgFullX:hover,body.dgFull #dgFullX:active{opacity:1}
     let TTN = {}; try{ TTN = JSON.parse(localStorage.getItem("ck_ttN") || "{}"); }catch(e){} const hj = () => { const d = new Date(); return d.getFullYear() + "-" + (d.getMonth() + 1) + "-" + d.getDate(); }, ckTT = () => { if(TTN.d !== hj()) TTN = {d:hj()}; return TTN; };
     const contaTT = l => { l.getEntries().forEach(e => { if(e.name.indexOf("https://api.tomtom.com/") !== 0) return; const p = e.name.slice(23).split("?")[0], k = /^search/.test(p) ? "pesquisa" : /reachable/i.test(p) ? "alcance" : /^routing/.test(p) ? "percursos" : /incidentDetails/.test(p) ? "incidentes" : /^traffic\/map|^map/.test(p) ? "mosaicos" : "outros", N = ckTT(); N[k] = (N[k] || 0) + 1; ckTT.s = 1; }); };
     try{ const o = new PerformanceObserver(contaTT); o.observe({type:"resource", buffered:true}); setInterval(() => { if(ckTT.s){ ckTT.s = 0; try{ localStorage.setItem("ck_ttN", JSON.stringify(TTN)); }catch(e){} } }, 20000); }catch(e){}
-    const PA = window.__ttPausa = {n:0, t:0};
+    const PA = window.__ttPausa = {n:0, t:0}; try{ PA.t = +localStorage.getItem("ck_ttP") || 0; }catch(e){}
+    /* v887: a TomTom passou a dar 2500 pedidos de incidentes por MÊS. Guarda-se cada zona 10 min e há um teto de 70 por dia em cada aparelho */
+    const ZC = []; const zona = b => { const n = Date.now(); while(ZC.length && n - ZC[0].t > 600000) ZC.shift(); const la = (b.s + b.n) / 2, lo = (b.w + b.e) / 2; return ZC.find(z => { const Z = z.b, h = Z.n - Z.s, w = Z.e - Z.w; return la > Z.s + h * .2 && la < Z.n - h * .2 && lo > Z.w + w * .2 && lo < Z.e - w * .2 && b.n - b.s < h * 1.7 && b.e - b.w < w * 1.7; }); };
     const get = async u => { if(Date.now() < PA.t) return null; for(const url of [u, (typeof HASPX === "function" && HASPX()) ? px(u) : null].filter(Boolean)){
         try{ const c = new AbortController(), tm = setTimeout(() => c.abort(), 12000); const r = await fetch(url, {signal:c.signal}); clearTimeout(tm);
           if(r.status === 401 || r.status === 403 || r.status === 429){ /* v885: pára de insistir (repetia de 5 em 5 s e gastava ainda mais pedidos): 5, 10, 20… até 60 min */
-            PA.n++; PA.t = Date.now() + Math.min(60, 5 * 2 ** (PA.n - 1)) * 60000; let m = ""; try{ m = (r.headers.get("x-error-detail-header") || r.headers.get("x-tomtom-error") || "") + " " + (await r.text()).replace(/<[^>]*>/g, " ").replace(/\s+/g, " "); }catch(e){}
-            const k = key(); try{ LZ.log("tomtom: incidentes recusados", {http:r.status, motivo:(k ? m.split(k).join("…") : m).trim().slice(0, 140), pausa_min:Math.round((PA.t - Date.now()) / 60000), pedidosHoje:JSON.stringify(ckTT())}); }catch(e){}
-            if(PA.n === 1) try{ toast("A TomTom deixou de responder aos incidentes (pode ser o limite diário grátis). Mantenho os que já tinha."); }catch(e){} return null; }
+            PA.n++; PA.t = Date.now() + Math.min(60, 5 * 2 ** (PA.n - 1)) * 60000; let m = "";   /* v887 */ try{ m = (r.headers.get("x-error-detail-header") || r.headers.get("x-tomtom-error") || "") + " " + (await r.text()).replace(/<[^>]*>/g, " ").replace(/\s+/g, " "); }catch(e){}
+            const mes = /InsufficientFunds|enough credits/i.test(m); if(mes){ PA.t = Date.now() + 12 * 36e5; try{ localStorage.setItem("ck_ttP", String(PA.t)); }catch(e){} } const k = key(); try{ LZ.log("tomtom: incidentes recusados", {http:r.status, motivo:(k ? m.split(k).join("…") : m).trim().slice(0, 140), pausa_min:Math.round((PA.t - Date.now()) / 60000), pedidosHoje:JSON.stringify(ckTT())}); }catch(e){}
+            if(PA.n === 1) try{ toast(mes ? "Os pedidos grátis de incidentes da TomTom acabaram este mês. As cores do trânsito no percurso continuam." : "A TomTom deixou de responder aos incidentes. Mantenho os que já tinha."); }catch(e){} return null; }
           if(r.ok){ PA.n = 0; return await r.json(); } }catch(e){} } return null; };
     /* uma caixa (s, n, w, e) → {A: alertas, J: filas} no formato dos avisos do Cockpit */
     const inc = window.__ttInc = async b => {
-      if(!key()) return null;
+      if(!key()) return null; const z0 = zona(b); if(z0) return z0.r; if((ckTT().inc || 0) >= 70) return null;
       const u = "https://api.tomtom.com/traffic/services/5/incidentDetails?" + new URLSearchParams({key:key(), bbox:[b.w, b.s, b.e, b.n].map(x => x.toFixed(5)).join(","), fields:FIELDS, language:"pt-PT", timeValidityFilter:"present"});
-      const j = await get(u); if(!j) return null;
+      if(Date.now() >= PA.t){ ckTT().inc = (TTN.inc || 0) + 1; ckTT.s = 1; } const j = await get(u); if(!j) return null;
       const A = [], J = [];
       (j.incidents || []).forEach(x => { const pr = x.properties || {}, g = x.geometry || {}; let c = g.coordinates || [];
         if(g.type === "Point") c = [c]; if(!c.length || !Array.isArray(c[0])) return;
@@ -27180,7 +27182,7 @@ body.dgFull #dgFullX:hover,body.dgFull #dgFullX:active{opacity:1}
           bad:pr.iconCategory === 1 || pr.iconCategory === 8 || mag >= 3, jam:pr.iconCategory === 6 ? 1 : 0, delay:dly, cat:pr.iconCategory, pts:c.map(q => [q[1], q[0]])});
         if(c.length > 1 && (pr.iconCategory === 6 || pr.iconCategory === 8 || pr.iconCategory === 7 || pr.iconCategory === 9))
           J.push({id:"tt" + pr.id, level:pr.iconCategory === 8 ? 5 : mag >= 3 ? 4 : mag === 2 ? 3 : 2, pts:c.map(q => [q[1], q[0]]), street:road || txt, delay:dly, speed:0}); });
-      return {A, J, src:"TomTom"}; };
+      const R = {A, J, src:"TomTom"}; ZC.push({t:Date.now(), b, r:R}); return R; };
 
     /* só os incidentes no teu sentido: se o fim do incidente fica para trás do início no percurso, é o outro sentido */
     const wrap = () => { if(!window.__trRoute || window.__trRoute._v738) return; const _f = window.__trRoute;
@@ -27205,9 +27207,9 @@ body.dgFull #dgFullX:hover,body.dgFull #dgFullX:active{opacity:1}
       if(!force && k === routeKey) return; busy = true; routeKey = k;
       try{ const A = [], J = [], seen = new Set(); let falhou = 0;
         /* v856: também as zonas dos percursos alternativos, para as barras de trânsito */
-        const B = boxes(R.pts), fora = q => !B.some(b => q[0] >= b.s && q[0] <= b.n && q[1] >= b.w && q[1] <= b.e);
-        if(window.__TT) for(const x of window.__TT.routes || []){ const P = x.pts.filter(fora); if(P.length && B.length < 14) B.push(...boxes(P)); }
-        for(const b of B.slice(0, 14)){ const r = await window.__ttInc(b); if(!r){ falhou = 1; continue; } r.A.forEach(a => { if(!seen.has(a.id)){ seen.add(a.id); A.push(a); } }); r.J.forEach(x => J.push(x)); }
+        const B = boxes(nv.active && nv.lastIdx > 0 ? R.pts.slice(Math.max(0, nv.lastIdx - 1)) : R.pts), fora = q => !B.some(b => q[0] >= b.s && q[0] <= b.n && q[1] >= b.w && q[1] <= b.e);
+        /* v887: só o percurso escolhido, e só o que falta dele (as barras dos outros usam o trânsito que vem com cada percurso) */
+        for(const b of B.slice(0, 5)){ const r = await window.__ttInc(b); if(!r){ falhou = 1; continue; } r.A.forEach(a => { if(!seen.has(a.id)){ seen.add(a.id); A.push(a); } }); r.J.forEach(x => J.push(x)); }
         if(falhou && !A.length && !J.length && (TR.rA || []).length + (TR.rJ || []).length){ busy = false; routeKey = ""; return; }   /* v885: sem resposta ficam os que já havia (o percurso perdia as cores do trânsito) */
         TR.rA = A; TR.rJ = J; if(!falhou) TR.rAt = Date.now(); TR.src = "TomTom"; window.__ttBarras && window.__ttBarras();
         const ids = new Set(TR.alerts.map(a => a.id)); TR.alerts = TR.alerts.concat(A.filter(a => !ids.has(a.id)));
@@ -27219,7 +27221,7 @@ body.dgFull #dgFullX:hover,body.dgFull #dgFullX:active{opacity:1}
     const known = new Set(); let lastAll = 0;
     setInterval(async () => { try{
       if(!key() || typeof nv === "undefined" || !nv.r || !nv.active && (typeof currentView === "undefined" || currentView !== "nav" || document.hidden)) return;
-      if(Date.now() - lastAll > 180000){ lastAll = Date.now(); await loadRoute(true); }
+      if(Date.now() - lastAll > 600000){ lastAll = Date.now(); await loadRoute(true); }
       if(!nv.active) return;
       const TR = window.__TR, p = rdPos ? rdPos() : null; if(!TR || !p || !window.__trRoute) return; const f = window.__trRoute(p); if(!f) return;
       for(const a of TR.alerts){ if(!/^tt/.test(String(a.id)) || known.has(a.id)) continue; const d = f(a); if(d == null) continue; known.add(a.id);
@@ -30327,7 +30329,7 @@ body.nvOn #ckVM.on{display:block}body:not(.nvFull) #ckVM{bottom:90px}#ckVM.al{bo
       /* e os que o próprio OpenStreetMap tiver marcados como controlo de velocidade média */
       els.filter(e => e.type === "relation").forEach(e => { const g = q => { const m = (e.members || []).find(m => m.role === q && isFinite(m.lat)); return m && {lat:m.lat, lon:m.lon}; }, A = g("from"), B = g("to"), lim = parseInt((e.tags || {}).maxspeed) || 0; if(!A || !B || !lim) return; const d = dist(A, B); if(d < 500 || d > 20000 || O.some(o => dist(o.A, A) < 900 && dist(o.B, B) < 900)) return; O.push({i:100 + e.id, r:"", A, B, um:1, lim, d:d * 1.03}); }); return O; };
     const procura = async () => { if(SX && Date.now() - SX.t < 45 * 864e5 || !navigator.onLine) return; const F = VM.map(([rf, , , , , la, lo]) => { const n = rf.replace("N ", "E?N ").replace(" ", " ?"), b = `${la - .16},${lo - .2},${la + .16},${lo + .2}`; return `make sep r="${rf.replace(" ", "")}";out;way["ref"~"(^|;) ?${n}($|;|-)"]["highway"](${b});node(around:30)["highway"="milestone"];out;`; }).join(""), q = `[out:json][timeout:90];relation["enforcement"="average_speed"](36.8,-9.6,42.3,-6.1);out geom;${F}`;
-      for(const u of ["https://overpass-api.de/api/interpreter", "https://overpass.private.coffee/api/interpreter", "https://overpass.kumi.systems/api/interpreter"]) try{ const c = new AbortController(), tm = setTimeout(() => c.abort(), 100000), r = await fetch(u, {method:"POST", body:new URLSearchParams({data:q}), signal:c.signal}); if(!r.ok){ clearTimeout(tm); continue; } const j = await r.json(); clearTimeout(tm); if(j.remark) continue; const V = resolve(j.elements || []); if(!V.length && !(j.elements || []).length) continue; SX = {t:Date.now(), V}; try{ localStorage.setItem("ck_vm1", JSON.stringify(SX)); }catch(e){} log("velocidade média: troços localizados", {oficiais:V.filter(o => o.i < 100).length, de:VM.length, doMapa:V.filter(o => o.i >= 100).length, faltam:VM.filter((x, i) => !V.some(o => o.i === i)).map(x => x[0] + " " + x[1]).join(", ").slice(0, 200)}); return; }catch(e){} log("velocidade média: sem resposta do mapa", {}); };
+      for(const u of ["https://overpass-api.de/api/interpreter", "https://overpass.private.coffee/api/interpreter", "https://overpass.kumi.systems/api/interpreter"]) try{ const c = new AbortController(), tm = setTimeout(() => c.abort(), 100000), r = await fetch(u, {method:"POST", body:new URLSearchParams({data:q}), signal:c.signal}); if(!r.ok){ clearTimeout(tm); continue; } const j = await r.json(); clearTimeout(tm); if(j.remark) continue; const V = resolve(j.elements || []); if(!V.length && !(j.elements || []).length) continue; SX = {t:Date.now(), V}; try{ localStorage.setItem("ck_vm1", JSON.stringify(SX)); }catch(e){} log("velocidade média: troços localizados", {oficiais:V.filter(o => o.i < 100).length, zonasComMapa:VM.filter(x => V.some(o => o.i >= 100 && dist(o.A, {lat:x[5], lon:x[6]}) < 14000 && Math.abs(o.d / 1000 - Math.abs(x[1] - x[2])) < 1)).length, de:VM.length, doMapa:V.filter(o => o.i >= 100).length, faltam:VM.filter((x, i) => !V.some(o => o.i === i)).map(x => x[0] + " " + x[1]).join(", ").slice(0, 200)}); return; }catch(e){} log("velocidade média: sem resposta do mapa", {}); };
     setTimeout(() => { procura(); setInterval(procura, 1800000); }, 45000);
     const D = cria("ckVM", box); let S = null, ult = null, av = {}; const rumo = (a, b) => (Math.atan2((b.lon - a.lon) * kx(a.lat), (b.lat - a.lat) * 110540) * 180 / Math.PI + 360) % 360, dif = (a, b) => Math.abs(((a - b + 540) % 360) - 180);
     const passo = (p, t) => { const u = ult; if(u && t - u.t < 400) return; const dm = u ? dist(p, u) : 0, dt = u ? (t - u.t) / 1000 : 0; if(u && (dt > 20 || dm > 90 * Math.max(1, dt))){ ult = {...p, t}; S = null; return; } const hd = u && dm > 2 ? rumo(u, p) : u ? u.hd : null; ult = {...p, t, hd};
@@ -30384,5 +30386,7 @@ body.nvOn #ckVM.on{display:block}body:not(.nvFull) #ckVM{bottom:90px}#ckVM.al{bo
       p.onchange = e => { const k = e.target.dataset.k, v = e.target.checked; if(!k) return; if(k === "vmed") cfg.avCam = Object.assign({}, cfg.avCam, {vmed:v}); else cfg[k] = !v; saveCfg(); }; p.querySelector("button").onclick = () => { window.__hab && window.__hab.apaga(); toast("Trajetos apagados deste aparelho."); }; alvo.parentNode.after(p); } }catch(e){}
 })();
 </script>
+<script>/* v887: mudança e velocidade em cada paragem do mapa (o carro pode parar o browser quando mostra a câmara traseira) */
+window.__ckMud = () => { try{ const d = (car && car.drive_state) || {}, g = RD.gps || {}; return {mudanca:d.shift_state || "", idadeMudanca_s:d.timestamp ? Math.round((Date.now() - d.timestamp) / 1000) : null, kmh:g.kmh == null ? null : Math.round(g.kmh), oculto:document.visibilityState !== "visible"}; }catch(e){ return {}; } };</script>
 </body>
 </html>
