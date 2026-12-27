@@ -11,12 +11,13 @@ Usa só a biblioteca padrão do Python. Configuração em /etc/cockpit-yt.conf:
     proxy=https://cockpit-proxy.<conta>.workers.dev
     chave=<a mesma chave do Cockpit; vazio = usa o endereço do proxy>
 """
+import html as _html
 import base64, collections, hashlib, hmac, json, math, os, random, re, socket, ssl, struct, sys, threading, time
 import urllib.error, urllib.parse, urllib.request
 try: import gzip
 except ImportError: gzip = None   # imagem sem python3-compression: o mapa fica só em memória
 
-VERSION = "1.47"
+VERSION = "1.48"
 CONF = os.environ.get("COCKPIT_YT_CONF", "/etc/cockpit-yt.conf")
 ALPH = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 MAXH = 480
@@ -2468,6 +2469,162 @@ def lisboa(h, q):
             except Exception as e: ylog("lisboa: %s" % type(e).__name__)
         return _json_out(h, 200, {"ok": True, "l": LXC["L"], "linhas": LXC["n"]})
 
+# ===== v1.48: carregadores de Portugal com lugares livres, em tempo quase real =====
+# Fonte: rede MOBI.E, pelo Ponto de Acesso Nacional (IMT), dados abertos em DATEX II. A lista dos postos tem ~185 MB (lê-se de 20 em 20 dias) e o
+# estado ~38 MB (só enquanto o carro pergunta, no máximo de 5 em 5 minutos). Lê-se aos bocados, num processo à parte com a prioridade mais baixa.
+EV_U = ["https://pgm.mobie.pt/integration/nap/", "https://ev-nap.mobie.pt/integration/nap/"]; EV = {"p": None, "t": 0, "m": 0, "d": None, "lk": threading.Lock()}
+EV_T = {"iec62196T2COMBO": "CCS", "chademo": "CHAdeMO", "iec62196T2": "Tipo 2", "teslaConnectorEurope": "Tesla", "domesticF": "Schuko", "iec62196T1COMBO": "CCS1"}
+def _ev_dir():
+    d = mapa_dir() or "/tmp"; return d
+def _ev_locais(nome, fim):
+    """vai buscar um dos ficheiros e devolve cada local (<...fim>) à medida que chega, sem guardar o ficheiro"""
+    F = re.compile(rb"</(?:[\w.\-]+:)?" + fim + rb"\s*>"); I = re.compile(rb"<(?:[\w.\-]+:)?" + fim + rb"[\s>]"); err = None
+    for u in EV_U:
+        n = 0
+        try:
+            with urllib.request.urlopen(urllib.request.Request(u + nome, headers={"User-Agent": "cockpit-box/" + VERSION, "Accept": "application/xml"}), timeout=120, context=CTX) as r:
+                b = b""; p = 0
+                while True:
+                    c = r.read(262144)
+                    if not c: break
+                    b += c
+                    while True:
+                        m = F.search(b, p)
+                        if not m: p = max(0, len(b) - 80); break
+                        i = I.search(b, 0, m.start())
+                        if i: n += 1; yield b[i.start():m.end()]
+                        b = b[m.end():]; p = 0
+                    if len(b) > 30000000: raise ValueError("formato")
+            if n: return
+        except GeneratorExit: raise
+        except Exception as e:
+            err = e
+            if n: raise   # cortado a meio: não se mistura com o outro endereço
+    raise IOError("mobie: %s" % type(err).__name__)
+
+def _ev_x(b, tag, i=0):
+    m = re.compile(rb"<(?:[\w.\-]+:)?" + tag + rb"(?:\s[^>]*)?>\s*([^<]*?)\s*<").search(b, i); return _html.unescape(m.group(1).decode("utf-8", "replace")) if m else ""
+def _ev_nome(b, tag):
+    m = re.compile(rb"<((?:[\w.\-]+:)?)" + tag + rb"(?:\s[^>]*)?>(.*?)</\1" + tag + rb">", re.S).search(b)
+    if not m: return ""
+    V = re.findall(rb"<(?:[\w.\-]+:)?value(\s[^>]*)?>([^<]+)<", m.group(2)); V = sorted(V, key=lambda v: b'"pt' not in v[0]); return " ".join(_html.unescape(V[0][1].decode("utf-8", "replace")).split()) if V else ""
+
+def _ev_infra():
+    """lista dos postos: {id: [nome, operador, lat, lon, morada, {ponto: [kW, fichas]}]}"""
+    O = {}; RP = re.compile(rb'<((?:[\w.\-]+:)?)refillPoint\s[^>]*?\bid="([^"]+)"[^>]*>(.*?)</\1refillPoint>', re.S); OP = re.compile(rb"<((?:[\w.\-]+:)?)operator[\s>].*?</\1operator>", re.S)
+    for s in _ev_locais("evChargingInfra", b"energyInfrastructureSite"):
+        try:
+            h = re.search(rb'\bid="([^"]+)"', s[:600]).group(1).decode(); la, lo = float(_ev_x(s, b"latitude")), float(_ev_x(s, b"longitude")); o = OP.search(s); q = {}
+            for m in RP.finditer(s):
+                c = m.group(3); kw = [float(v) for v in re.findall(rb"<(?:[\w.\-]+:)?maxPowerAtSocket>\s*([\d.]+)", c)] or [float(v) for v in re.findall(rb"<(?:[\w.\-]+:)?availableChargingPower>\s*([\d.]+)", c)]
+                q[m.group(2).decode()] = [round(max(kw or [0]) / 1000, 1), "/".join(dict.fromkeys(EV_T.get(t.decode(), "outra") for t in re.findall(rb"<(?:[\w.\-]+:)?connectorType>\s*(\w+)", c)))]
+            if not q or not (29 < la < 43 and -32 < lo < -6): continue
+            so = o.group(0) if o else b""; cab = s[:s.find(b"energyInfrastructureStation")].replace(so, b"") if so else s
+            O[h] = [_ev_nome(cab, b"name")[:80], _ev_nome(so, b"name")[:60], round(la, 6), round(lo, 6), ", ".join(x for x in (_ev_nome(cab, b"addressLine"), _ev_nome(cab, b"city")) if x)[:120], q]
+        except Exception: continue
+    if len(O) < 100: raise IOError("lista incompleta")
+    return O
+
+def _ev_estado():
+    """estado de cada ponto: {local: {ponto: estado}}"""
+    O = {}; R = re.compile(rb'<(?:[\w.\-]+:)?reference\s[^>]*?\bid="([^"]+)"'); P = re.compile(rb"<((?:[\w.\-]+:)?)refillPointStatus[\s>].*?</\1refillPointStatus>", re.S)
+    for s in _ev_locais("evActualStatus", b"energyInfrastructureSiteStatus"):
+        L = P.findall(s) and list(P.finditer(s)); m = R.search(s)
+        if not L or not m or m.start() > L[0].start(): continue
+        q = O.setdefault(m.group(1).decode(), {})
+        for x in L:
+            r = R.search(x.group(0))
+            if r: q[r.group(1).decode()] = _ev_x(x.group(0), b"status")
+    if len(O) < 100: raise IOError("estado incompleto")
+    return O
+
+def _ev_junta(I, E):
+    """[nome, operador, lat, lon, morada, [[kW, ficha, total, livres, ocupados, avariados], ...]] por local"""
+    L = []
+    for k, (n, o, la, lo, m, q) in I.items():
+        e = E.get(k, {}); G = {}
+        for p, (kw, f) in q.items():
+            s = e.get(p, "")
+            if s in ("planned", "removed"): continue
+            g = G.setdefault((kw, f), [0, 0, 0, 0]); g[0] += 1
+            if s == "available": g[1] += 1
+            elif s in ("charging", "reserved"): g[2] += 1
+            elif s in ("outOfOrder", "inoperative", "blocked"): g[3] += 1
+        if G: L.append([n, o, la, lo, m, [[a, b] + v for (a, b), v in sorted(G.items(), key=lambda x: -x[0][0])]])
+    return L
+
+def carregadores_processo():
+    try: os.nice(17)
+    except Exception: pass
+    d = _ev_dir(); fi, fe = os.path.join(d, "ev-postos.json"), os.path.join(d, "ev-estado.json"); I = None
+    def poe(fp, o):
+        with open(fp + ".n", "w", encoding="utf-8") as f: json.dump(o, f, ensure_ascii=False, separators=(",", ":"))
+        os.replace(fp + ".n", fp)
+    try:
+        with open(fi, encoding="utf-8") as f: v = json.load(f)
+        I = v["l"]; velha = time.time() - v["t"] > 20 * 86400
+    except Exception: velha = True
+    if velha:
+        try: I = _ev_infra(); poe(fi, {"t": time.time(), "l": I})
+        except Exception:
+            if not I: raise
+    t = time.time(); poe(fe, {"t": t, "l": _ev_junta(I, _ev_estado())})
+
+def _ev_pede():
+    with EV["lk"]:
+        p = EV["p"]
+        if p is not None and p.poll() is None: return True
+        if time.time() - EV["t"] < 290: return False
+        EV["t"] = time.time()
+        try:
+            import subprocess
+            EV["p"] = subprocess.Popen([sys.executable, os.path.abspath(__file__), "carregadores"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True); return True
+        except Exception as e: ylog("carregadores: %s" % type(e).__name__); return False
+
+def carga(h, q):
+    """/carga (POST {"pts":[[lat,lon],...], "r":km}): postos perto destes sítios, com os lugares livres"""
+    try:
+        o, P = _ler_pts(h, 60); r = max(.2, min(40.0, float(o.get("r") or 15))) * 1000; a = _ev_pede(); fp = os.path.join(_ev_dir(), "ev-estado.json")
+        try:
+            m = os.path.getmtime(fp)
+            with EV["lk"]:
+                if m != EV["m"]:
+                    with open(fp, encoding="utf-8") as f: EV["d"] = json.load(f)
+                    EV["m"] = m
+        except OSError: pass
+        d = EV["d"]
+        if not d: return _json_out(h, 200, {"ok": True, "prep": 1, "l": []})
+        O = []
+        for x in d["l"]:
+            D = min((_metros((x[2], x[3]), p) for p in P if abs(p[0] - x[2]) * 110540 < r), default=1e9)
+            if D < r: O.append((D - (6000 if len(P) > 1 and x[5][0][0] >= 50 else 0), x))   # numa viagem, os rápidos primeiro
+        O.sort(key=lambda v: v[0]); return _json_out(h, 200, {"ok": True, "t": int(d["t"]), "l": [x for _, x in O[:220]], "atualiza": 1 if a else 0})
+    except Exception as e: h.close_connection = True; return _json_out(h, 500, {"ok": False, "motivo": type(e).__name__})
+
+# onde o carro ficou estacionado (só o último sítio, só para os aparelhos com a tua chave)
+CARRO_LK = threading.Lock()
+def carro_sitio(h, q):
+    fp = os.path.join(mapa_dir() or LUG_DIR, "carro.json")
+    try:
+        n = int(h.headers.get("Content-Length") or 0); o = json.loads(h.rfile.read(n).decode()) if 0 < n < 4000 else {}
+        with CARRO_LK:
+            if o.get("apaga"):
+                try: os.remove(fp)
+                except OSError: pass
+            elif "lat" in o:
+                S = lambda x: {"lat": _num(x["lat"], -90, 90), "lon": _num(x["lon"], -180, 180), "nome": str(x.get("nome") or "")[:120]}
+                v = dict(S(o), t=int(o["t"])); v["dest"] = S(o["dest"]) if o.get("dest") else None
+                if v["lat"] is None or v["lon"] is None: raise ValueError
+                os.makedirs(os.path.dirname(fp), exist_ok=True)
+                with open(fp + ".n", "w", encoding="utf-8") as f: json.dump(v, f)
+                os.replace(fp + ".n", fp)
+            try:
+                with open(fp, encoding="utf-8") as f: v = json.load(f)
+                if time.time() * 1000 - v["t"] > 14 * 86400000: v = None
+            except Exception: v = None
+        return _json_out(h, 200, {"ok": True, "c": v})
+    except Exception: h.close_connection = True; return _json_out(h, 400, {"ok": False})
+
 def radio_logo(h, q, head=False):
     c = read_conf(); chave = c.get("chave", "").strip()
     def out(code, body, ctype):
@@ -2767,10 +2924,10 @@ def lan_server(c):
                 ch = c.get("chave", "").strip()
                 if not ch or not hmac.compare_digest(q.get("k", "").encode(), ch.encode()): return self._j({"ok": False, "motivo": "chave errada"}, 403)
                 return relatos(self, q)
-            if u.path in ("/telhados", "/lisboa", "/estac"):
+            if u.path in ("/telhados", "/lisboa", "/estac", "/carga", "/carro"):
                 ch = c.get("chave", "").strip()
                 if not ch or not hmac.compare_digest(q.get("k", "").encode(), ch.encode()): self.close_connection = True; return self._j({"ok": False, "motivo": "chave errada"}, 403)
-                return estac(self, q) if u.path == "/estac" else telhados(self, q) if u.path == "/telhados" else lisboa(self, q)
+                return estac(self, q) if u.path == "/estac" else carga(self, q) if u.path == "/carga" else carro_sitio(self, q) if u.path == "/carro" else telhados(self, q) if u.path == "/telhados" else lisboa(self, q)
             if u.path == "/locais":
                 return locais(self, q, head)
             if u.path == "/osm3d":
@@ -3296,6 +3453,7 @@ if __name__ == "__main__":
     if len(sys.argv) > 1 and sys.argv[1] == "transcodificacao":
         url = sys.argv[2] if len(sys.argv) > 2 and sys.argv[2] != "ultimo" else canal_atual()
         print(json.dumps(transcode_test(url), ensure_ascii=False, indent=1)); sys.exit(0)
+    if len(sys.argv) > 1 and sys.argv[1] == "carregadores": carregadores_processo(); os._exit(0)
     if len(sys.argv) > 1 and sys.argv[1] == "telhados": telhados_processo(); os._exit(0)
     if len(sys.argv) > 1 and sys.argv[1] == "teste":
         vid = sys.argv[2] if len(sys.argv) > 2 else "aqz-KE-bpKQ"
