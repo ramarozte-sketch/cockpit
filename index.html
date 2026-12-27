@@ -3700,7 +3700,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v901";
+const APP_VERSION = "v902";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -28280,7 +28280,7 @@ body.fsdOn .navmapbox .leaflet-control-zoom{display:none}
     }catch(e){}finally{ MA.busy = false; D.hold = 0; } };
   window.__fsdMergeAhead = mergeAhead;
   const far = (a, b) => { const dl = (a.lat - b.lat) * 111000, dn = (a.lon - b.lon) * 111000 * Math.cos(a.lat * Math.PI / 180); return Math.hypot(dl, dn); };
-  setInterval(() => { try{ if((cfg.nvMapSrc || "osm") !== "fsd" || typeof nv === "undefined" || !(nv.r || window.__ckPas) || !nvCarMk) return; const p = nvCarMk.getLatLng(); if(!p) return; const gl = cfg.fsdEngine !== "three" && !window.__fsdGLFail; prefetch().then(() => mergeAhead()).catch(() => {}); if(D.pend && !D.hold && !D.busy && Date.now() - (D.tB || 0) > 25000){ D.pend = 0; D.t = D.tB = Date.now(); }   /* v827: também com o mapa vetorial (era só no motor antigo) */
+  setInterval(() => { try{ if((cfg.nvMapSrc || "osm") !== "fsd" || typeof nv === "undefined" || !(nv.r || window.__ckPas) || !nvCarMk) return; const LV = window.__ckLiv, p = LV && LV.on ? LV.ll() : nvCarMk.getLatLng(); if(!p) return; const gl = cfg.fsdEngine !== "three" && !window.__fsdGLFail; prefetch().then(() => mergeAhead()).catch(() => {}); if(D.pend && !D.hold && !D.busy && Date.now() - (D.tB || 0) > 25000){ D.pend = 0; D.t = D.tB = Date.now(); }   /* v827: também com o mapa vetorial (era só no motor antigo) */
     /* v774: com o mapa vetorial só se usam daqui os semáforos, sinais, passadeiras, árvores e rotundas — recarrega menos vezes */
     const c = {lat:p.lat, lon:p.lng}; if(!D.at || far(c, D.at) > (gl ? 450 : 280) || (D.fail && !D.roads.length && Date.now() - (D.tf || 0) > 20000)) load(c.lat, c.lon); }catch(e){} }, 3000);
 
@@ -30426,7 +30426,7 @@ window.__ckMud = () => { try{ const d = (car && car.drive_state) || {}, g = RD.g
     zoom:["Zoom automático", "Afasta a câmara com a velocidade e aproxima antes de virar.", D("fsdAutoZoom", true)],
     intro:["Ver o trajeto todo ao iniciar", "Mostra o percurso inteiro visto de cima e desce até ao carro.", N("introOff")],
     livre:["Mapa 3D sem viagem", "Mostra o 3D à volta do carro mesmo sem percurso. É o botão «3D» do mapa.", {le:() => cfg.mapa3dLivre == null ? !window.__FONE : !!cfg.mapa3dLivre, poe:v => { cfg.mapa3dLivre = v; }}],
-    mon:["Monumentos", "Castelo de Silves, Torre de Belém, Clérigos, Cristo Rei e outros, quando passas perto.", A("mon", true)],
+    mon:["Monumentos e estádios", "Castelo de Silves, Torre de Belém, Cristo Rei, Estádio da Luz e outros, quando passas perto.", A("mon", true)],
     flora:["Vegetação junto à estrada", "Searas, vinhas, mato, erva e bosque, onde o mapa diz que existem.", A("flora", true)],
     baixa:["Baixar os prédios que tapam a estrada", "Desligado de origem: os prédios à frente encolhem até passares, o que se nota.", A("baixa", false)],
     traf:["Carros a circular", "Desligado de origem, porque pesa. São inventados, só para dar vida às ruas.", A("traf", false)],
@@ -30531,5 +30531,11 @@ window.__ckMud = () => { try{ const d = (car && car.drive_state) || {}, g = RD.g
   setInterval(() => { fone().catch(() => { busy = 0; }); }, 4000);
   window.__carroE = {guarda, ver:() => P, dest:d => { dest = d; dT = Date.now(); }, fone, apaga:() => { P = null; try{ localStorage.removeItem("ck_carro"); }catch(e){} fecha(); box({apaga:1}); }};
 }catch(e){ console.log("v901 carro", e); } })();</script>
+<style>/* v902: explorar o mapa 3D */
+#fsdZoomUi button[data-lv]{display:none}body.nvPas #fsdZoomUi button[data-lv]{display:block}body.ckLivre #fsdZoomUi button[data-lv]{background:#2f7df6}body.nvPas #fsdZoomUi button[data-pi]{display:none}
+#ckLv{display:none;position:absolute;left:50%;bottom:84px;transform:translateX(-50%);z-index:970;width:max-content;max-width:calc(100% - 24px);box-sizing:border-box;padding:10px 12px;border-radius:20px;background:#0c111aee;border:1px solid #ffffff26;box-shadow:0 14px 36px #000a;color:#fff;font:600 15px/1.3 system-ui;text-align:center}body.nvFull #ckLv{bottom:22px}body.ckLivre.fsd3d #ckLv{display:block}#ckLv b{display:block;margin:0 0 8px;font-size:16px}#ckLv div{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}#ckLv button{min-height:46px;padding:0 15px;border:0;border-radius:14px;background:#ffffff1c;color:#fff;font:650 15px system-ui;cursor:pointer}#ckLv .r{width:48px;padding:0;font-size:22px}#ckLv .p{background:#2f7df6}
+#ckLvL{display:none;position:absolute;left:12px;top:12px;bottom:84px;width:min(330px,calc(100% - 24px));z-index:980;box-sizing:border-box;padding:14px;overflow:auto;border-radius:20px;background:#0c111af7;border:1px solid #ffffff26;color:#fff;font:600 15px system-ui}body.ckLivre #ckLvL.on{display:block}#ckLvL b{display:block;margin:12px 0 6px;color:#9fb0c6;font-size:14px}#ckLvL button{display:block;width:100%;min-height:46px;margin:0 0 6px;padding:8px 14px;border:0;border-radius:12px;background:#ffffff12;color:#fff;font:600 15px/1.3 system-ui;text-align:left;cursor:pointer}#ckLvL .x{position:sticky;top:0;float:right;width:44px;padding:0;text-align:center;background:#2a3342}
+@media(max-width:700px){#ckLv{padding:7px 8px;bottom:74px}body:not(.nvFull) #ckLv b{display:none}#ckLv div{gap:6px}#ckLv button{min-height:40px;padding:0 11px;font-size:13.5px}#ckLv .r{width:42px;font-size:19px}body.ckLivre:not(.nvFull) #fsdZoomUi button:is([data-rl],[data-ph],[data-th],[data-z="0"]){display:none}body.ckLivre:not(.nvFull) #fsdZoomUi{top:8px;transform:none}}
+body.ckLivre #spdW,body.ckLivre #ckPe{display:none !important}.ckAqui{display:flex;flex-direction:column-reverse;align-items:center;pointer-events:none}.ckAqui i{width:14px;height:14px;border-radius:50%;background:#2f7df6;border:3px solid #fff;box-shadow:0 2px 8px #0009}.ckAqui span{margin-bottom:4px;padding:2px 9px;border-radius:9px;background:#0c111ae6;color:#fff;font:700 13px system-ui}</style>
 </body>
 </html>
