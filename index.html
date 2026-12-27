@@ -3700,7 +3700,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v884";
+const APP_VERSION = "v885";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -10853,8 +10853,25 @@ const PT_BOX = "-31.6,29.8,-6.1,42.2";   /* continente, Açores e Madeira */
 const nvGeoCache = new Map(); let nvNomT = 0;
 const kmTo = (p, a) => { const R = 6371, d1 = (a.lat - p.lat) * Math.PI / 180, d2 = (a.lon - p.lon) * Math.PI / 180, x = Math.sin(d1 / 2) ** 2 + Math.cos(p.lat * Math.PI / 180) * Math.cos(a.lat * Math.PI / 180) * Math.sin(d2 / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(x)); };
 const fmtKm = k => k < 1 ? Math.round(k * 1000 / 10) * 10 + " m" : (k < 10 ? k.toFixed(1).replace(".", ",") : Math.round(k)) + " km";
+/* v885: moradas portuguesas «rua, freguesia, concelho». Separa a rua e o número dos sítios escritos a seguir; a freguesia e o concelho pedidos mandam mais do que a distância */
+const semAc = s => String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
+const VIA_RX = /^(rua|avenida|largo|praca|praceta|travessa|estrada|calcada|alameda|beco|caminho|urbanizacao|quinta|bairro|rotunda|via|azinhaga|ladeira|escadas?|escadinhas|viela|impasse|sitio|lugar|n\d+|ic\d+)\b/;
+function moradaPartes(t){
+  const lim = s => s.replace(/\b(?:uni[aã]o d[ae]s freguesias|junta de freguesia|freguesia|concelho|munic[ií]pio|distrito|localidade)\s+(?:de |do |da |dos |das )?/gi, "").replace(/\s{2,}/g, " ").trim();
+  let P = t.replace(/\b(freguesia|concelho|munic[ií]pio|distrito)\s+(?=d[eoa]s?\s)/gi, (m, a, i) => (i && !/,\s*$/.test(t.slice(0, i)) ? ", " : "") + m).split(/\s*,\s*/).map(lim).filter(Boolean); if(!P.length) P = [t];
+  const cp = P.map(s => s.replace(/\b\d{4}-\d{3}\b/g, "").trim()), rua = VIA_RX.test(semAc(P[0])) ? P[0] : ""; let num = "", S = cp.slice(1).filter(Boolean);
+  if(rua && S.length && /^(n\.?\s*º?\s*)?\d{1,4}\s*[a-z]?$/i.test(S[0])) num = S.shift().replace(/^n\.?\s*º?\s*/i, ""); const m = rua && !num && /^(.*\D)\s+(\d{1,4}\s?[a-z]?)$/i.exec(rua); if(m && !/^(n|ic|estrada nacional|en)$/i.test(m[1].trim())) num = m[2];
+  /* «Rua da Liberdade 12 Silves»: número a meio e o sítio a seguir (mas «Rua 25 de Abril» é tudo nome) */
+  const m2 = rua && !num && !S.length && /^(\S+(?:\s+\S+)+)\s+(\d{1,4}[a-z]?)\s+([^\d,]{3,})$/i.exec(rua); if(m2 && !/^(de|do|da|dos|das|e)\s/i.test(m2[3]) && !/\s(de|do|da|dos|das|n)$/i.test(m2[1])) return {q:m2[1] + " " + m2[2] + ", " + m2[3], rua:m2[1], num:m2[2], sitios:[m2[3].trim()]};
+  return {q:P.join(", "), rua:rua && m ? m[1].trim() : rua, num, sitios:rua ? S.filter(s => !/^portugal$/i.test(s)).map(s => s.replace(/\s*\d+$/, "")) : []};
+}
+/* zona de uma freguesia, localidade ou concelho; e as ruas com esse nome dentro dela */
+const zonaCache = new Map();
+async function moradaZona(n){ const k = semAc(n); if(zonaCache.has(k)) return zonaCache.get(k); const j = await fetchJsonCors(`https://photon.komoot.io/api/?q=${encodeURIComponent(n)}&limit=6&bbox=${PT_BOX}`); if(!j) return null; let z = null;
+  for(const f of j.features || []){ const p = f.properties || {}; if(p.countrycode !== "PT" || !/^(city|district|locality|county|other)$/.test(p.type || "") || semAc(p.name) !== k && !(" " + semAc(p.name) + " ").includes(" " + k + " ")) continue; const c = f.geometry.coordinates, e = p.extent; z = {lat:c[1], lon:c[0], nome:p.name, cx:e && e.length === 4 ? [Math.min(e[0], e[2]) - .01, Math.min(e[1], e[3]) - .01, Math.max(e[0], e[2]) + .01, Math.max(e[1], e[3]) + .01] : [c[0] - .07, c[1] - .05, c[0] + .07, c[1] + .05]}; break; } zonaCache.set(k, z); return z; }
+async function moradaNaZona(rua, num, z, extra){ const b = z.cx.map(x => x.toFixed(4)).join(","), j = await fetchJsonCors(`https://photon.komoot.io/api/?q=${encodeURIComponent(rua + (num ? " " + num : ""))}&limit=10&bbox=${b}`); return ((j && j.features) || []).filter(f => { const c = f.geometry.coordinates; return c[0] >= z.cx[0] && c[0] <= z.cx[2] && c[1] >= z.cx[1] && c[1] <= z.cx[3]; }).map(f => { (f.properties = f.properties || {})._z = extra; return f; }); }
 async function nvFind(q, final){
-  const g0 = RD.gps, p = nv.pos || (g0 && isFinite(g0.lat) && Date.now() - (g0.t || 0) < 6e5 ? {lat:+g0.lat, lon:+g0.lon, z:15} : carPos()), near = p === nv.pos || p.z > 7 /* v883: com a posição do GPS dava «falso» e os resultados não eram os mais perto */, Q = ptNorm(q), key = Q.toLowerCase() + (final ? "#f" : "") + (near ? "@" + p.lat.toFixed(1) + "," + p.lon.toFixed(1) : "");
+  const g0 = RD.gps, p = nv.pos || (g0 && isFinite(g0.lat) && Date.now() - (g0.t || 0) < 6e5 ? {lat:+g0.lat, lon:+g0.lon, z:15} : carPos()), near = p === nv.pos || p.z > 7 /* v883: com a posição do GPS dava «falso» e os resultados não eram os mais perto */, MP = moradaPartes(ptNorm(q)), Q = MP.q, key = Q.toLowerCase() + (final ? "#f" : "") + (near ? "@" + p.lat.toFixed(1) + "," + p.lon.toFixed(1) : "");
   if(nvGeoCache.has(key)) return nvGeoCache.get(key);
   /* coordenadas escritas à mão */
   const mc = /^\s*(-?\d{1,2}[.,]\d+)\s*[,; ]\s*(-?\d{1,3}[.,]\d+)\s*$/.exec(q);
@@ -10864,14 +10881,14 @@ async function nvFind(q, final){
   const add = (o, src) => { if(!isFinite(o.lat) || !isFinite(o.lon)) return; o.src = src; o.km = near ? kmTo(p, o) : null; out.push(o); };
   const fromPhoton = j => (j?.features || []).forEach(f => { const pr = f.properties || {}, street = [pr.street, pr.housenumber].filter(Boolean).join(" ");
     const name = pr.name ? pr.name + (pr.housenumber && !pr.street ? " " + pr.housenumber : "") : street || pr.city || q;
-    const loc = [pr.postcode, pr.locality || pr.district || pr.city].filter(Boolean).join(" "), conc = pr.county && pr.county !== pr.city ? pr.county : "";
+    const loc = [pr.postcode, pr.locality || pr.district || pr.city].filter(Boolean).join(" "), L1 = pr.locality || pr.district, conc = [L1 && pr.city && pr.city !== L1 ? pr.city : "", pr.county && pr.county !== pr.city && pr.county !== L1 ? pr.county : ""].filter(Boolean).join(", ");
     add({name, sub:[pr.name && street, loc, conc, pr.countrycode && pr.countrycode !== "PT" ? pr.country : ""].filter(Boolean).join(", "), lat:f.geometry.coordinates[1], lon:f.geometry.coordinates[0],
-      pt:pr.countrycode === "PT", kind:pr.type || pr.osm_value || "", num:!!pr.housenumber}, "photon"); });
+      pt:pr.countrycode === "PT", kind:pr.type || pr.osm_value || "", num:!!pr.housenumber, nr:pr.housenumber || "", via:pr.type === "street" ? pr.name : pr.street || "", adm:[pr.district, pr.locality, pr.city, pr.county, pr.state, pr._z].filter(Boolean).join(" , ")}, "photon"); });
   const fromNom = j => (Array.isArray(j) ? j : []).forEach(r => { const a = r.address || {}, road = a.road || a.pedestrian || a.footway || "", street = [road, a.house_number].filter(Boolean).join(" ");
     const place = a.amenity || a.shop || a.tourism || a.building || a.leisure || a.office || "", name = (r.name && r.name !== road ? r.name : "") || street || r.display_name.split(",")[0];
-    const loc = [a.postcode, a.village || a.suburb || a.town || a.city || a.hamlet].filter(Boolean).join(" "), conc = a.municipality || a.county || "";
+    const loc = [a.postcode, a.village || a.suburb || a.town || a.city || a.hamlet || a.city_district].filter(Boolean).join(" "), conc = a.municipality || a.county || "";
     add({name, sub:[name !== street && street, loc, conc !== a.city && conc !== a.town ? conc : ""].filter(Boolean).join(", "), lat:+r.lat, lon:+r.lon, pt:(a.country_code || "") === "pt",
-      kind:r.addresstype || r.type || "", num:!!a.house_number, imp:+r.importance || 0}, "nominatim"); void place; });
+      kind:r.addresstype || r.type || "", num:!!a.house_number, nr:a.house_number || "", via:road, adm:["hamlet", "village", "suburb", "quarter", "neighbourhood", "city_district", "town", "city", "municipality", "county", "state"].map(k => a[k]).filter(Boolean).join(" , "), imp:+r.importance || 0}, "nominatim"); void place; });
   const bias = near ? `&lat=${p.lat}&lon=${p.lon}&location_bias_scale=0.4&zoom=12` : "&lat=39.4&lon=-8.2";
   const jobs = [fetchJsonCors(`https://photon.komoot.io/api/?q=${encodeURIComponent(Q)}&limit=8${bias}`).then(fromPhoton),
                 fetchJsonCors(`https://photon.komoot.io/api/?q=${encodeURIComponent(Q)}&limit=6&bbox=${PT_BOX}${bias}`).then(fromPhoton)];
@@ -10885,16 +10902,22 @@ async function nvFind(q, final){
     const u = cp ? `https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&countrycodes=pt&limit=6&accept-language=pt-PT&postalcode=${cp[0]}${Q.replace(cp[0], "").trim() ? "&street=" + encodeURIComponent(Q.replace(cp[0], "").replace(/[,]/g, " ").trim()) : ""}`
                  : `https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&countrycodes=pt&limit=6&accept-language=pt-PT${vb}&q=${encodeURIComponent(Q)}`;
     jobs.push(fetchJsonCors(u).then(j => { fromNom(j); if(cp && (!j || !j.length)) return fetchJsonCors(`https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&countrycodes=pt&limit=3&postalcode=${cp[0]}`).then(fromNom); })); }
+  if(MP.rua && MP.sitios.length) jobs.push((async () => { const N = MP.sitios.slice(0, 2), Z = await Promise.all(N.map(moradaZona)); const z = Z.find(Boolean); if(z) fromPhoton({features:await moradaNaZona(MP.rua, MP.num, z, N[Z.indexOf(z)])}); })());
   await Promise.all(jobs.map(j => j.catch(() => {})));
+  if(MP.rua && MP.sitios.length && !out.length) try{ fromPhoton(await fetchJsonCors(`https://photon.komoot.io/api/?q=${encodeURIComponent(MP.rua)}&limit=10&bbox=${PT_BOX}${bias}`)); }catch(e){}
+  /* «Rua X Silves» sem vírgula: se nada juntou a rua e o sítio, experimenta as últimas palavras como freguesia ou concelho */
+  if(MP.rua && !MP.sitios.length){ const W = MP.rua.split(/\s+/), tem = out.some(o => { const n = " " + semAc([o.name, o.sub, o.adm, o.via].join(" ")) + " "; return semAc(MP.rua).split(" ").every(w => w.length < 3 || n.includes(" " + w + " ")); }); if(!tem) for(let k = 1; k <= Math.min(4, W.length - 2); k++){ const s = W.slice(-k).join(" "); if(/^(de|do|da|dos|das|e)$/i.test(W[W.length - k])) continue; let z = null; try{ z = await moradaZona(s); }catch(e){} if(!z || semAc(z.nome) !== semAc(s)) continue; const rua = W.slice(0, -k).join(" ").replace(/\s+(em|no|na)$/i, ""); try{ const F = await moradaNaZona(rua, MP.num, z, s); if(F.length){ fromPhoton({features:F}); MP.rua = rua; MP.sitios = [s]; break; } }catch(e){} } }
   /* pontuação e duplicados */
   const words = Q.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").split(/[\s,]+/).filter(w => w.length > 2);
   const score = o => { let sc = 0; const nm = (o.name + " " + o.sub).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
     if(o.pt) sc += 4; words.forEach(w => { if(nm.includes(w)) sc += 1.2; });
     if(hasNum && o.num) sc += 3; if(/^(house|building|street|road|residential|amenity|shop|tourism|poi)$/.test(o.kind) || o.num) sc += 1; if(/^(state|country|region|county)$/.test(o.kind)) sc -= 2;
-    if(o.km != null) sc -= Math.log10(1 + o.km) * 1.4; if(o.src === "nominatim") sc += .3 + (o.imp || 0); if(o.poi){ sc += .8; const n0 = o.name.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, ""); if(words.length && words.every(w => n0.includes(w))) sc += 1.4; } return sc; };
+    if(o.km != null) sc -= Math.log10(1 + o.km) * (MP.sitios.length ? .5 : 1.4); if(MP.rua){ const A = " " + semAc([o.adm, o.sub, o.full].join(" ")) + " ", v = " " + semAc(o.via || o.name) + " ", R = semAc(MP.rua).split(" ").filter(w => w.length > 2), h = R.filter(w => v.includes(" " + w + " ")).length; MP.sitios.forEach(s => { sc += A.includes(" " + semAc(s) + " ") ? 3 : -3; }); if(R.length) sc += h === R.length ? 2.5 : h / R.length - 1; if(MP.num && o.nr && semAc(o.nr) === semAc(MP.num)) sc += 2; } if(o.src === "nominatim") sc += .3 + (o.imp || 0); if(o.poi){ sc += .8; const n0 = o.name.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, ""); if(words.length && words.every(w => n0.includes(w))) sc += 1.4; } return sc; };
   out.forEach(o => o.sc = score(o)); out.sort((a, b) => b.sc - a.sc);
   const list = [];
-  for(const o of out){ if(list.some(x => kmTo(x, o) < .15 && x.name.toLowerCase() === o.name.toLowerCase()) || list.some(x => kmTo(x, o) < .03 && (!x.poi || !o.poi || !o.name || x.name.toLowerCase().slice(0, 5) === o.name.toLowerCase().slice(0, 5)))) continue;   /* v883: duas lojas lado a lado não são a mesma */
+  const NK = {street:"Rua", road:"Rua", house:"Morada", building:"Edifício", city:"Cidade", town:"Vila", village:"Aldeia", hamlet:"Lugar", locality:"Localidade", district:"Freguesia ou bairro", suburb:"Freguesia ou bairro", municipality:"Concelho", county:"", postcode:"Código postal"};
+  for(const o of out){ if(MP.rua && list.length && o.sc < list[0].sc - 7) continue; if(!o.poi && !o._n){ o._n = 1; const L = new Set(semAc(o.name + " , " + o.sub).split(" , ")), ad = (o.adm || "").split(" , ").filter(a => a && !semAc(o.name + " " + o.sub).includes(semAc(a)) && !L.has(semAc(a)) && L.add(semAc(a))).slice(0, 3); o.sub = [NK[o.kind] || "", [o.sub, ...ad].filter(Boolean).join(", "), MP.num && !o.nr && /^(street|road|residential)$/.test(o.kind) ? "sem o n.º " + MP.num + " no mapa, leva-te à rua" : ""].filter(Boolean).join(" · "); }
+    if(list.some(x => kmTo(x, o) < .15 && x.name.toLowerCase() === o.name.toLowerCase()) || list.some(x => kmTo(x, o) < .03 && (!x.poi || !o.poi || !o.name || x.name.toLowerCase().slice(0, 5) === o.name.toLowerCase().slice(0, 5)))) continue;   /* v883: duas lojas lado a lado não são a mesma */
     o.sub = [o.sub, o.km != null ? fmtKm(o.km) : ""].filter(Boolean).join(" · "); o.full = [o.name, o.sub.replace(/ · [\d,]+ k?m$/, "")].filter(Boolean).join(", "); list.push(o); if(list.length >= 9) break; }
   if(!list.length){ const g = await geocode(Q, true); if(g) list.push({name:q, sub:g.name, full:g.name, lat:g.lat, lon:g.lon}); }
   if(list.length) nvGeoCache.set(key, list);
@@ -25109,6 +25132,7 @@ dialog[open],.epgdlg:not([hidden]),.trkdlg:not([hidden]){animation:ckIn .18s eas
       try{ const d = span || .14; let r = null;
         /* v738: com chave do TomTom, os incidentes vêm do TomTom (o Waze fechou este serviço) */
         if(window.__ttInc && (cfg.ttKey || "").trim()) r = await window.__ttInc({s:p.lat - d, n:p.lat + d, w:p.lon - d * 1.3, e:p.lon + d * 1.3});
+        if(!r && (cfg.ttKey || "").trim()){ TR.busy = false; return; }
         if(!r){ const u = `https://www.waze.com/live-map/api/georss?top=${(p.lat + d).toFixed(4)}&bottom=${(p.lat - d).toFixed(4)}&left=${(p.lon - d * 1.3).toFixed(4)}&right=${(p.lon + d * 1.3).toFixed(4)}&env=row&types=alerts,traffic`;
           const j = await getJ(u, {direct:false, ref:"https://www.waze.com/live-map/"});
           if(j){ const A = (j.alerts || []).filter(a => a.location && TYP[a.type] && (a.type !== "POLICE" || cfg.trPolice !== false)).map(a => { const s = SUB[a.subtype] || TYP[a.type]; return {id:a.uuid || a.id, lat:a.location.y, lon:a.location.x, ico:s[0], txt:s[1], street:a.street || "", bad:a.type === "ACCIDENT" || a.type === "ROAD_CLOSED"}; });
@@ -27127,10 +27151,18 @@ body.dgFull #dgFullX:hover,body.dgFull #dgFullX:active{opacity:1}
     const key = () => (cfg.ttKey || "").trim();
     const CAT = {0:["⚠️","Incidente"], 1:["💥","Acidente"], 2:["🌫️","Nevoeiro"], 3:["⚠️","Perigo na estrada"], 4:["🌧️","Chuva forte"], 5:["🧊","Gelo na estrada"], 6:["🚗","Fila"], 7:["🚧","Faixa cortada"], 8:["⛔","Estrada cortada"], 9:["🚧","Obras"], 10:["💨","Vento forte"], 11:["🌊","Inundação"], 14:["🚙","Veículo avariado"]};
     const FIELDS = "{incidents{type,geometry{type,coordinates},properties{id,iconCategory,magnitudeOfDelay,events{description,code},from,to,length,delay,roadNumbers}}}";
-    const get = async u => { for(const url of [u, (typeof HASPX === "function" && HASPX()) ? px(u) : null].filter(Boolean)){
+    /* v885: pedidos de hoje à TomTom, por tipo, para se perceber quem gasta o limite grátis */
+    let TTN = {}; try{ TTN = JSON.parse(localStorage.getItem("ck_ttN") || "{}"); }catch(e){} const hj = () => { const d = new Date(); return d.getFullYear() + "-" + (d.getMonth() + 1) + "-" + d.getDate(); }, ckTT = () => { if(TTN.d !== hj()) TTN = {d:hj()}; return TTN; };
+    const contaTT = l => { l.getEntries().forEach(e => { if(e.name.indexOf("https://api.tomtom.com/") !== 0) return; const p = e.name.slice(23).split("?")[0], k = /^search/.test(p) ? "pesquisa" : /reachable/i.test(p) ? "alcance" : /^routing/.test(p) ? "percursos" : /incidentDetails/.test(p) ? "incidentes" : /^traffic\/map|^map/.test(p) ? "mosaicos" : "outros", N = ckTT(); N[k] = (N[k] || 0) + 1; ckTT.s = 1; }); };
+    try{ const o = new PerformanceObserver(contaTT); o.observe({type:"resource", buffered:true}); setInterval(() => { if(ckTT.s){ ckTT.s = 0; try{ localStorage.setItem("ck_ttN", JSON.stringify(TTN)); }catch(e){} } }, 20000); }catch(e){}
+    const PA = window.__ttPausa = {n:0, t:0};
+    const get = async u => { if(Date.now() < PA.t) return null; for(const url of [u, (typeof HASPX === "function" && HASPX()) ? px(u) : null].filter(Boolean)){
         try{ const c = new AbortController(), tm = setTimeout(() => c.abort(), 12000); const r = await fetch(url, {signal:c.signal}); clearTimeout(tm);
-          if(r.status === 401 || r.status === 403 || r.status === 429){ try{ LZ.log("tomtom: incidentes recusados", {http:r.status}); }catch(e){} return null; }
-          if(r.ok) return await r.json(); }catch(e){} } return null; };
+          if(r.status === 401 || r.status === 403 || r.status === 429){ /* v885: pára de insistir (repetia de 5 em 5 s e gastava ainda mais pedidos): 5, 10, 20… até 60 min */
+            PA.n++; PA.t = Date.now() + Math.min(60, 5 * 2 ** (PA.n - 1)) * 60000; let m = ""; try{ m = (r.headers.get("x-error-detail-header") || r.headers.get("x-tomtom-error") || "") + " " + (await r.text()).replace(/<[^>]*>/g, " ").replace(/\s+/g, " "); }catch(e){}
+            const k = key(); try{ LZ.log("tomtom: incidentes recusados", {http:r.status, motivo:(k ? m.split(k).join("…") : m).trim().slice(0, 140), pausa_min:Math.round((PA.t - Date.now()) / 60000), pedidosHoje:JSON.stringify(ckTT())}); }catch(e){}
+            if(PA.n === 1) try{ toast("A TomTom deixou de responder aos incidentes (pode ser o limite diário grátis). Mantenho os que já tinha."); }catch(e){} return null; }
+          if(r.ok){ PA.n = 0; return await r.json(); } }catch(e){} } return null; };
     /* uma caixa (s, n, w, e) → {A: alertas, J: filas} no formato dos avisos do Cockpit */
     const inc = window.__ttInc = async b => {
       if(!key()) return null;
@@ -27176,6 +27208,7 @@ body.dgFull #dgFullX:hover,body.dgFull #dgFullX:active{opacity:1}
         const B = boxes(R.pts), fora = q => !B.some(b => q[0] >= b.s && q[0] <= b.n && q[1] >= b.w && q[1] <= b.e);
         if(window.__TT) for(const x of window.__TT.routes || []){ const P = x.pts.filter(fora); if(P.length && B.length < 14) B.push(...boxes(P)); }
         for(const b of B.slice(0, 14)){ const r = await window.__ttInc(b); if(!r){ falhou = 1; continue; } r.A.forEach(a => { if(!seen.has(a.id)){ seen.add(a.id); A.push(a); } }); r.J.forEach(x => J.push(x)); }
+        if(falhou && !A.length && !J.length && (TR.rA || []).length + (TR.rJ || []).length){ busy = false; routeKey = ""; return; }   /* v885: sem resposta ficam os que já havia (o percurso perdia as cores do trânsito) */
         TR.rA = A; TR.rJ = J; if(!falhou) TR.rAt = Date.now(); TR.src = "TomTom"; window.__ttBarras && window.__ttBarras();
         const ids = new Set(TR.alerts.map(a => a.id)); TR.alerts = TR.alerts.concat(A.filter(a => !ids.has(a.id)));
         const jd = new Set(TR.jams.map(x => x.id)); TR.jams = TR.jams.concat(J.filter(x => !jd.has(x.id)));
@@ -27388,7 +27421,7 @@ body.layout-tesla .view.navview{height:calc(100vh - 160px)}
   // incidentes do TomTom: 90 s de cache para não repetir pedidos iguais
   setTimeout(() => { const _inc = window.__ttInc; if(!_inc) return; const memo = new Map();
     window.__ttInc = async b => { const k = [b.s, b.n, b.w, b.e].map(x => x.toFixed(3)).join("|"), m = memo.get(k);
-      if(m && Date.now() - m.t < 90000) return m.r; const r = await _inc(b); memo.set(k, {t:Date.now(), r}); if(memo.size > 60) memo.delete(memo.keys().next().value); return r; };
+      if(m && Date.now() - m.t < 90000) return m.r; const r = await _inc(b); memo.set(k, {t:Date.now(), r}); if(!r) memo.delete(k); if(memo.size > 60) memo.delete(memo.keys().next().value); return r; };
   }, 4000);
 })();
 </script>
@@ -27504,6 +27537,7 @@ body.nvFull .nvmapbtns{z-index:1000}
     acidente:'<path d="M12 2.500l2 5 5-2.200-2.200 5 5 1.700-5 2 2.200 5-5-2.200-2 5-2-5-5 2.200 2.200-5-5-2 5-1.700-2.200-5 5 2.200z"/>',
     corte:'<circle cx="12" cy="12" r="9"/><path d="M7 12h10" stroke-width="3.400"/>',
     fila:'<path d="M4.500 13.500l1.600-4.800A2.500 2.500 0 0 1 8.500 7h7a2.500 2.500 0 0 1 2.400 1.700l1.600 4.800v4.500h-15z"/><path d="M5 13h14M7 18v1.500M17 18v1.500"/>',
+    cubo:'<path d="M12 2.800l8 4.600v9.200l-8 4.600-8-4.600V7.400z"/><path d="M4 7.400l8 4.600 8-4.600M12 12v9.200"/>', casa:'<path d="M3.500 11.500L12 4l8.500 7.500M6 9.800V20h12V9.800M10 20v-5.500h4V20"/>',
     cesto:'<path d="M2.500 4h2.700l2.300 10.500h10l2.200-7.500H6"/><circle cx="9" cy="18.800" r="1.600" fill="currentColor"/><circle cx="16.500" cy="18.800" r="1.600" fill="currentColor"/>',
     talheres:'<path d="M5 3v5a2.800 2.800 0 0 0 5.600 0V3M7.800 3v18M17.500 21v-7.500M17.500 13.500h-3c0-6 1-9.500 3-10.500z"/>', chavena:'<path d="M4 9h12v6a4.500 4.500 0 0 1-4.500 4.500h-3A4.500 4.500 0 0 1 4 15zM16 10.500h1.800a2.700 2.700 0 0 1 0 5.400H16M8 3v2.500M12 3v2.500"/>',
     bomba:'<path d="M4 20.500V5a2 2 0 0 1 2-2h5a2 2 0 0 1 2 2v15.500M3 20.500h11M6.500 6.500h4v3.500h-4zM13 12.500h2v4.300a1.700 1.700 0 0 0 3.400 0V9L15.500 6"/>', cruz:'<path d="M9 3.500h6V9h5.500v6H15v5.500H9V15H3.500V9H9z"/>', hospital:'<rect x="3.500" y="3.500" width="17" height="17" rx="3"/><path d="M9 7.500v9M15 7.500v9M9 12h6"/>',
@@ -27513,7 +27547,7 @@ body.nvFull .nvmapbtns{z-index:1000}
   window.__ico = k => P[k] ? S(k) : "";
   const AL = {"📷":"radar", "🚧":"obra", "💥":"acidente", "⛔":"corte", "🚫":"corte", "🚗":"fila", "🚙":"fila", "🚦":"fila", "⚠️":"perigo", "⚠":"perigo", "👮":"policia", "🚓":"policia", "🚔":"policia"};
   window.__icoAl = e => AL[String(e || "").trim()] ? S(AL[String(e).trim()]) : null;
-  const u = k => 'url("data:image/svg+xml,' + encodeURIComponent(S(k).replace(/currentColor/g, "#000")) + '")', B = [["#nvRecenter", "centrar"], ["#nvSound", "som"], ['#nvSound[aria-label*="deslig" i]', "somoff"], ["#nvVolBtn", "volume"], ["#nvTraffic", "transito"], ["#nvMapSrc", "mapa"], ["#nvReport", "perigo"], ["#nvCarg", "raio"], ["#nvLug", "cesto"], ["#nvHeadBtn", "bussola"], ['#nvHeadBtn[aria-label*="norte" i]', "norte"], ["#nvFullBtn", "ecra"], ["body.nvFull #nvFullBtn", "sair"]];
+  const u = k => 'url("data:image/svg+xml,' + encodeURIComponent(S(k).replace(/currentColor/g, "#000")) + '")', B = [["#nvRecenter", "centrar"], ["#nvSound", "som"], ['#nvSound[aria-label*="deslig" i]', "somoff"], ["#nvVolBtn", "volume"], ["#nvTraffic", "transito"], ["#nvMapSrc", "mapa"], ["#nvReport", "perigo"], ["#nvCarg", "raio"], ["#nvLug", "cesto"], ["#nv3D", "cubo"], ["#nvHeadBtn", "bussola"], ['#nvHeadBtn[aria-label*="norte" i]', "norte"], ["#nvFullBtn", "ecra"], ["body.nvFull #nvFullBtn", "sair"]];
   const st = document.createElement("style"), pre = s => s.startsWith("body") ? s.replace(" #", " .navmapbox .nvmapbtns #") : ".navmapbox .nvmapbtns " + s;
   st.textContent = B.map(([s, k]) => { const q = pre(s), m = u(k); return q + "::before{content:\"\";display:block;flex:none;width:26px;height:26px;background:currentColor;-webkit-mask:" + m + " center/contain no-repeat;mask:" + m + " center/contain no-repeat}" + q + "{font-size:0 !important}" + q + " .nfI," + q + " i.ic," + q + " b{display:none !important}"; }).join("\n");
   document.head.appendChild(st);
@@ -27530,7 +27564,7 @@ body.nvFull .nvmapbtns{z-index:1000}
     const fit = () => { try{ nvMap && nvMap.invalidateSize(); }catch(e){} setTimeout(() => { try{ nvMap && nvMap.invalidateSize(); }catch(e){} }, 300); };
     /* v864: ecrã total também sem viagem. Sem percurso (ou com o anterior já terminado), o mapa segue o carro; com um percurso ainda por iniciar, vê-se o percurso inteiro */
     let foi = false, R0 = null; const navega = () => typeof nv !== "undefined" && !!nv.active;
-    const passeio = on => { if(on === !!window.__ckPas) return; if(on){ const p = nv.pos || carPos(); if(!nv.pos && !(p.z > 7) && !(RD.gps && isFinite(RD.gps.lat))) return; if(nv.r){ R0 = nv.r; nv.r = null; } window.__ckPas = true; nv.follow = true; nvTrack(); try{ keepAwake(true); }catch(e){} const q = nv.pos || (RD.gps && isFinite(RD.gps.lat) ? RD.gps : p); nvOnPos(q.lat, q.lon, "ini"); }
+    const passeio = on => { if(on === !!window.__ckPas) return; if(on){ const p = nv.pos || carPos(); if(!nv.pos && !(p.z > 7) && !(RD.gps && isFinite(RD.gps.lat))) return; if(nv.r){ R0 = nv.r; nv.r = null; } window.__ckPas = true; nv.follow = true; nvTrack(); if(document.body.classList.contains("nvFull")) try{ keepAwake(true); }catch(e){} const q = nv.pos || (RD.gps && isFinite(RD.gps.lat) ? RD.gps : p); nvOnPos(q.lat, q.lon, "ini"); }
       else { window.__ckPas = false; if(!navega()){ nvUntrack(); if(R0 && !nv.r) nv.r = R0; try{ nvOnPos(nv.pos.lat, nv.pos.lon, "ini"); }catch(e){} } R0 = null; }
       document.body.classList.toggle("nvPas", on); try{ LZ.log("mapa: a passear sem percurso", {ligado:on}); }catch(e){} };
     const _pStop = nvStop; nvStop = function(){ const x = _pStop.apply(this, arguments); nv.fimR = nv.r; return x; }; $("nvEnd").onclick = () => nvStop();
@@ -27538,6 +27572,9 @@ body.nvFull .nvmapbtns{z-index:1000}
       try{ if(on && (navega() || window.__ckPas) && nv.pos && nvMap) nvMap.setView([nv.pos.lat, nv.pos.lon], Math.max(nvMap.getZoom(), 16)); }catch(e){}
       try{ LZ.log("mapa: ecrã total", {on}); }catch(e){} };
     b.onclick = e => { e.preventDefault(); set(!document.body.classList.contains("nvFull")); };
+    /* v885: botão «3D» sem viagem. No carro e no computador vem ligado quando o mapa escolhido é a Vista 3D; no telemóvel vem desligado */
+    const livre3D = () => (cfg.nvMapSrc || "osm") === "fsd" && (cfg.mapa3dLivre == null ? !window.__FONE : !!cfg.mapa3dLivre), b3 = document.createElement("button"); b3.className = "btn"; b3.id = "nv3D"; b3.type = "button"; b3.textContent = "🧊 3D"; b.after(b3);
+    b3.onclick = e => { e.preventDefault(); const v = !livre3D(); cfg.mapa3dLivre = v; saveCfg(); if(v && (cfg.nvMapSrc || "osm") !== "fsd" && window.__nvMapSet) window.__nvMapSet("fsd"); if(v && !nv.pos && !(carPos().z > 7) && !(RD.gps && isFinite(RD.gps.lat))) toast("O mapa 3D aparece quando souber onde está o carro."); try{ LZ.log("mapa: 3D sem viagem", {ligado:v}); }catch(x){} };
     document.addEventListener("keydown", e => { if(e.key === "Escape" && document.body.classList.contains("nvFull")) set(false); });
     const T = id => (document.getElementById(id) || {}).textContent || "--";
     setInterval(() => { try{
@@ -27545,6 +27582,9 @@ body.nvFull .nvmapbtns{z-index:1000}
       const cheio = document.body.classList.contains("nvFull"); document.body.classList.toggle("nvOn", act || cheio);
       const wz = (cfg.nvMapSrc || "osm") === "waze"; document.body.classList.toggle("nvWzFull", wz);
       if(cheio){ if(act){ foi = true; if(window.__ckPas) passeio(false); } if((foi && !act && !wz) || !view) set(false); else if(!act){ if(window.__ckPas && nv.r) passeio(false); else if(!window.__ckPas && !nv.r) passeio(true); if(window.__ckPas && RD.gps && Date.now() - (nv.lastGps || 0) > 3000 && Date.now() - (RD.gps.t || 0) < 5000) nvOnPos(+RD.gps.lat, +RD.gps.lon, "radar"); } }
+      /* v885: vista 3D também sem viagem e fora do ecrã total. Dá lugar ao mapa normal quando há um percurso à vista ou resultados de uma pesquisa marcados */
+      else { const pins = !!(window.__LOC && window.__LOC.pins()), lv = !act && view && !nv.r && !pins && !document.hidden && livre3D(); if(lv && !window.__ckPas) passeio(true); else if(!lv && window.__ckPas) passeio(false); if(window.__ckPas && RD.gps && Date.now() - (nv.lastGps || 0) > 3000 && Date.now() - (RD.gps.t || 0) < 5000) nvOnPos(+RD.gps.lat, +RD.gps.lon, "radar"); }
+      { const s = livre3D(), h = act || !!nv.r || cheio; if(b3.hidden !== h) b3.hidden = h; if(b3._s !== s){ b3._s = s; b3.classList.toggle("on", s); b3.setAttribute("aria-pressed", String(s)); b3.title = s ? "Voltar ao mapa normal" : "Ver o mapa em 3D sem viagem"; b3.setAttribute("aria-label", b3.title); } }
       if(document.body.classList.contains("nvFull")){ $("nfEta").textContent = T("nvEta"); $("nfDist").textContent = T("nvDist"); $("nfTime").textContent = T("nvTime"); }
     }catch(e){} }, 1000);
   }catch(e){ console.log("v745 ecrã total", e); }
@@ -27968,7 +28008,7 @@ body:not(.nvFull) .navmapbox{min-height:386px}
       if(b.id === "nvSound") lab = /deslig/i.test(t) ? "Silêncio" : /alertas/i.test(t) ? "Só alertas" : "Som";
       if(b.id === "nvHeadBtn") lab = /norte/i.test(t) ? "Norte" : "Em frente";
       if(b.id === "nvFullBtn"){ ic = "⛶"; lab = /sair/i.test(t) ? "Sair" : "Ampliar"; }
-      if(b.id === "nvCarg") lab = "Carga"; if(b.id === "nvLug") lab = "Lugares";
+      if(b.id === "nvCarg") lab = "Carga"; if(b.id === "nvLug") lab = "Lugares"; if(b.id === "nv3D") lab = "3D";
       if(b.querySelector("i.ic")){ const sp = b.querySelector("span"); if(sp) sp.textContent = lab || sp.textContent; b._v752 = b.textContent.trim(); return; }
       if(!b.title) b.title = t; b.setAttribute("aria-label", t);
       b.innerHTML = '<b class="nfI" style="font-weight:400">' + ic + '</b><span class="nfL">' + lab + "</span>"; b._v752 = b.textContent.trim();
@@ -29793,7 +29833,7 @@ body.ckPick #ckCol,body.ckPick #nvBanner,body.ckPick #nfAlerts,body.ckPick #wzAs
 .cgMk b{position:absolute;top:30px;left:50%;transform:translateX(-50%);background:#0c111af0;color:#fff;border-radius:8px;padding:2px 6px;font:700 11px/1.2 system-ui;white-space:nowrap}
 .fsdMk2.carga{--c:#6f8aa8;pointer-events:auto;cursor:pointer}.fsdMk2.carga.rap{--c:#19b45c}.fsdMk2 .kw{font:800 14px/1 system-ui;color:#fff;white-space:nowrap}
 body:not(.nvOn) #nvCarg{order:-1}
-#nvCarg.on,#nvLug.on{color:#3ddc84 !important}
+#nvCarg.on,#nvLug.on,#nv3D.on{color:#3ddc84 !important}#nv3D[hidden]{display:none !important}body:not(.nvOn) #nv3D{order:-2}
 #cgCart{position:absolute;left:50%;top:16px;transform:translateX(-50%);z-index:1200;display:none;flex-direction:column;gap:6px;width:min(420px,calc(100% - 32px));background:#0c111af5;color:#fff;border:1px solid #ffffff24;border-radius:20px;padding:14px 16px;box-shadow:0 12px 34px #0009;box-sizing:border-box}
 #cgCart.on{display:flex}#cgCart b{font:700 18px/1.25 system-ui;padding-right:44px}#cgCart span{font:500 14px/1.35 system-ui;color:#c9d6e6}
 #cgCart .bs{display:flex;gap:8px;margin-top:6px}#cgCart .bs button{flex:1;min-height:48px;border:0;border-radius:14px;font:700 15px system-ui;background:#ffffff1c;color:#fff;cursor:pointer}#cgCart .bs .p{background:#12a150}
@@ -30075,6 +30115,7 @@ body.nvFull #spdW{bottom:84px !important}body.nvFull #ckRua{bottom:150px}
 #poiChips button{display:flex;align-items:center;gap:7px;min-height:44px;padding:0 13px 0 10px;border-radius:999px;border:1px solid var(--line);background:var(--panel-2);color:var(--fg);font:600 14px system-ui;cursor:pointer}
 #poiChips button svg{width:19px;height:19px;color:var(--c)}
 #poiChips button.on{background:var(--c);border-color:var(--c);color:#fff}#poiChips button.on svg{color:#fff}
+#poiChips:has(+ #moForm:not([hidden])) button:not([data-k=w]){display:none}#moForm{display:flex;flex-direction:column;gap:10px;margin:12px 0 0}#moForm[hidden],.navside.plano:not(.junta) #moForm{display:none}#moForm label{display:flex;flex-direction:column;gap:4px;font:600 13px system-ui;color:var(--muted)}
 .nvsug.poi{display:grid;grid-template-columns:38px 1fr auto;column-gap:11px;align-items:center}
 .nvsug.poi .pi{grid-row:1/3;width:38px;height:38px;border-radius:50%;background:var(--c);color:#fff;display:grid;place-items:center}.nvsug.poi .pi svg{width:21px;height:21px}
 .nvsug.poi b,.nvsug.poi .ps{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
@@ -30108,6 +30149,7 @@ body.nvFull #spdW{bottom:84px !important}body.nvFull #ckRua{bottom:150px}
       h:["Hospital", "hospital", "#d23b3b", /^(hospital|hospitais|urgencias?|centros? de saude|clinicas?)\b/, "hospital"],
       m:["Multibanco", "nota", "#3b6fd6", /^(multibancos?|atms?|bancos?|levantar dinheiro|dinheiro)\b/, "cash dispenser"],
       d:["Hotel", "cama", "#6b5bd2", /^(hoteis|hotel|alojamentos?|dormir|pensao|pensoes)\b/, "hotel"],
+      w:["Morada", "casa", "#7a8aa0", /^\b$/, ""],
       e:["Estacionamento", "estac", "#2f7df6", /^(estacionamentos?|estacionar|parques? de estacionamento|parking|parques?)\b/, "parking garage"]};
     /* cozinha: palavra pedida → etiqueta cuisine do mapa */
     const COZ = [[/\bpizz/, /pizza|italian/], [/\bitalian/, /italian|pizza|pasta/], [/\bsushi|\bjapon/, /sushi|japanese/], [/\bhambur|\bburg/, /burger/], [/\bchin(es|a)/, /chinese|asian/], [/\bindian/, /indian|nepal/], [/\bfrango|\bchurrasq|\bgrelhad/, /chicken|grill|barbecue|bbq/], [/\bmarisq|\bmarisco|\bpeixe/, /seafood|fish/], [/\bvegetarian|\bvegan/, /vegetarian|vegan/], [/\bkebab/, /kebab|turkish/], [/\bportugues|\btasca|\btradicion/, /portuguese|regional/], [/\bbife|\bcarne/, /steak|grill|barbecue/], [/\bfast|\brapid/, /burger|fast|kebab|sandwich|chicken/]];
@@ -30161,7 +30203,7 @@ body.nvFull #spdW{bottom:84px !important}body.nvFull #ckRua{bottom:150px}
     const ttAb = h => { try{ const R = h && h.timeRanges; if(!R || !R.length) return null; const n = new Date(), P = q => { const [y, m, d] = q.date.split("-").map(Number); return new Date(y, m - 1, d, q.hour, q.minute); }; for(const x of R){ const a = P(x.startTime), b = P(x.endTime); if(n >= a && n < b) return {a:true, t:b - a > 86e6 ? "Aberto 24 h" : "Aberto até " + hm(b.getHours() * 60 + b.getMinutes())}; } const f = R.map(x => P(x.startTime)).filter(a => a > n && a.toDateString() === n.toDateString())[0]; return {a:false, t:f ? "Abre às " + hm(f.getHours() * 60 + f.getMinutes()) : "Fechado"}; }catch(e){ return null; } };
     const TC = {7332:"s", 7315:"r", 9376:"k", 7311:"f", 7309:"c", 7326:"p", 7321:"h", 7397:"m", 7328:"m", 7314:"d", 7369:"e", 7313:"e"};
     const deTT = (r, p, kF) => { const a = r.address || {}, P = r.poi, la = r.position && r.position.lat, lo = r.position && r.position.lon; if(!isFinite(la) || !isFinite(lo)) return null; const id = P && P.categorySet && P.categorySet[0] ? String(P.categorySet[0].id) : "", k = kF || TC[id.slice(0, 4)] || "", km = p ? dist({lat:la, lon:lo}, p) / 1000 : null, nm = P ? P.name : (a.streetName ? a.streetName + (a.streetNumber ? " " + a.streetNumber : "") : a.freeformAddress || ""); if(!nm) return null;
-      return {name:nm, sub:[k ? CAT[k][0] : P && P.categories && P.categories[0] || "", P || a.streetName ? a.freeformAddress : ""].filter(Boolean).join(" · "), full:[nm, a.freeformAddress].filter(Boolean).join(", "), lat:la, lon:lo, poi:k || (P ? "x" : ""), ab:P ? ttAb(P.openingHours) : null, km, pt:a.countryCode === "PT", kind:P ? "poi" : r.type === "Geography" ? "region" : "street", num:!!a.streetNumber, src:"tomtom", ds:km != null ? fmtKm(km) : ""}; };
+      return {name:nm, sub:[k ? CAT[k][0] : P && P.categories && P.categories[0] || "", P || a.streetName ? a.freeformAddress : ""].filter(Boolean).join(" · "), full:[nm, a.freeformAddress].filter(Boolean).join(", "), lat:la, lon:lo, poi:k || (P ? "x" : ""), ab:P ? ttAb(P.openingHours) : null, km, pt:a.countryCode === "PT", kind:P ? "poi" : r.type === "Geography" ? "region" : a.streetNumber ? "house" : "street", num:!!a.streetNumber, nr:a.streetNumber || "", via:a.streetName || "", adm:[a.municipalitySubdivision, a.municipality, a.countrySecondarySubdivision, a.countrySubdivision].filter(Boolean).join(" , "), src:"tomtom", ds:km != null ? fmtKm(km) : ""}; };
 
     /* ---------- pesquisa ---------- */
     const LIXO = /\b(aqui|perto de mim|mais perto|mais proximos?|mais proximas?|proximos?|proximas?|perto|abertos?|abertas?|agora|o|a|os|as|um|uma|de|do|da)\b/g;
@@ -30189,11 +30231,15 @@ body.nvFull #spdW{bottom:84px !important}body.nvFull #ckRua{bottom:150px}
     let lgR = null; const tiraR = () => { if(lgR){ lgR.remove(); lgR = null; } }, marcaR = L => { tiraR(); if(!window.L || !nvMap || !L.length || nv.active) return; const M = window.L; lgR = M.layerGroup().addTo(nvMap); L.forEach((g, i) => M.marker([g.lat, g.lon], {zIndexOffset:500 - i, icon:M.divIcon({className:"", iconSize:[38, 38], iconAnchor:[19, 19], html:'<div class="lgMk rs" style="--c:' + (CAT[g.poi] || CAT.s)[2] + '">' + (i + 1) + "</div>"})}).on("click", () => abre(g)).addTo(lgR)); const p = pos(), B = L.slice(0, 8).map(g => [g.lat, g.lon]); if(p && dist(p, L[0]) < 30000) B.push([p.lat, p.lon]); try{ nv.follow = false; nvMap.fitBounds(B, {padding:[50, 50], maxZoom:16, animate:false}); }catch(e){} };
     const _sugg = nvRenderSugg; nvRenderSugg = function(list){ _sugg.apply(this, arguments); try{ const tp = list.length && list.every(g => g.poi && CAT[g.poi]) && new Set(list.map(g => g.poi)).size === 1 && list.length > 1; if(tp) marcaR(list); else tiraR(); if(!tp) chip("");
         document.querySelectorAll("#nvSugg [data-sg]").forEach(b => { const g = list[+b.dataset.sg]; if(!g || !g.poi) return; const c = CAT[g.poi] || ["", "sitio", "#5b7088"]; b.classList.add("poi"); b.style.setProperty("--c", c[2]); const ds = g.ds || (g.km != null ? fmtKm(g.km) : ""); b.innerHTML = '<span class="pi">' + ic(c[1]) + "</span><b>" + (tp ? (+b.dataset.sg + 1) + ". " : "") + esc(g.name) + '</b><span class="pk">' + esc(ds) + '</span><span class="ps">' + esc(g.sub.replace(/ · [\d,]+ k?m$/, "").replace(tp ? c[0] : "\n", "").replace(/^ · /, "") + (g.dv != null && g.dv > 60 ? " · fora do caminho " + fmtKm(g.dv / 1000) : "")) + '</span><span class="po' + (g.ab && g.ab.a ? " a" : "") + '">' + (g.ab ? g.ab.t : "") + "</span>"; }); }catch(e){} };
-    const CH = document.createElement("div"); CH.id = "poiChips"; CH.innerHTML = [["s", "Supermercados"], ["r", "Restaurantes"], ["k", "Cafés"], ["f", "Gasolina"], ["c", "Carregadores"], ["p", "Farmácias"], ["m", "Multibanco"], ["e", "Estacionar"]].map(([k, t]) => '<button type="button" data-k="' + k + '" style="--c:' + CAT[k][2] + '">' + ic(CAT[k][1]) + t + "</button>").join(""); $("nvForm").after(CH);
+    const CH = document.createElement("div"); CH.id = "poiChips"; CH.innerHTML = [["s", "Supermercados"], ["r", "Restaurantes"], ["k", "Cafés"], ["f", "Gasolina"], ["c", "Carregadores"], ["p", "Farmácias"], ["m", "Multibanco"], ["e", "Estacionar"], ["w", "Morada"]].map(([k, t]) => '<button type="button" data-k="' + k + '" style="--c:' + CAT[k][2] + '">' + ic(CAT[k][1]) + t + "</button>").join(""); $("nvForm").after(CH);
     const chip = k => CH.querySelectorAll("button").forEach(b => { b.classList.toggle("on", b.dataset.k === k); b.setAttribute("aria-pressed", String(b.dataset.k === k)); });
     /* «restaurantes» + Ir mostra a lista para escolher, em vez de arrancar logo para o primeiro */
     const _sub = $("nvForm").onsubmit; $("nvForm").onsubmit = async function(e){ const q = $("nvDest").value.trim(), P = q && pedido(q); if(!P) return _sub.apply(this, arguments); e.preventDefault(); $("nvInfo").textContent = "A procurar…"; const L = await nvFind(q, true); $("nvInfo").textContent = L.length ? "" : "Não encontrei " + q + "."; nvRenderSugg(L); $("nvDest").blur(); };
-    let cN = 0; CH.onclick = async e => { const b = e.target.closest("button"); if(!b) return; const k = b.dataset.k, n = ++cN; if(b.classList.contains("on")){ chip(""); nvRenderSugg([]); $("nvInfo").textContent = ""; return; } chip(k); const p = pos(); if(!p){ $("nvInfo").textContent = "Ainda não sei onde está o carro."; chip(""); return; } $("nvInfo").textContent = "A procurar…"; const q = porTipo({k}, p, true); q.then(L => { if(n === cN && L && L.length){ nvRenderSugg(L); chip(k); } });
+    /* v885: morada em três campos. Basta a rua e um dos outros dois */
+    const MO = document.createElement("form"); MO.id = "moForm"; MO.hidden = true; MO.innerHTML = '<label>Rua e número<input type="text" name="r" autocomplete="off" placeholder="Rua da Liberdade 12"></label><label>Freguesia ou localidade<input type="text" name="f" autocomplete="off" placeholder="São Bartolomeu de Messines"></label><label>Concelho<input type="text" name="c" autocomplete="off" placeholder="Silves"></label><button class="btn primary">Procurar morada</button>'; CH.after(MO);
+    let mT = 0, mN = 0; const moQ = () => ["r", "f", "c"].map(k => MO.elements[k].value.trim().replace(/,/g, " ")).filter(Boolean).join(", "), moVai = async fim => { const q = moQ(), n = ++mN; if(q.length < 4) return; if(fim) $("nvInfo").textContent = "A procurar…"; const L = await nvFind(q, fim).catch(() => []); if(n !== mN || MO.hidden) return; $("nvInfo").textContent = L.length ? "" : fim ? "Não encontrei essa morada. Tenta sem o número, ou só com a freguesia." : ""; nvRenderSugg(L); if(fim && L.length) try{ $("nvSugg").scrollIntoView({block:"nearest"}); }catch(e){} CH.querySelector('[data-k="w"]').classList.add("on"); if(fim) log("pesquisa: morada", {n:L.length, campos:["r", "f", "c"].filter(k => MO.elements[k].value.trim()).join("")}); };
+    MO.oninput = () => { clearTimeout(mT); if(MO.elements.r.value.trim().length < 4 || !(MO.elements.f.value.trim().length > 2 || MO.elements.c.value.trim().length > 2)) return; mT = setTimeout(() => moVai(false), 600); }; MO.onsubmit = e => { e.preventDefault(); clearTimeout(mT); moVai(true); document.activeElement && document.activeElement.blur(); };
+    let cN = 0; CH.onclick = async e => { const b = e.target.closest("button"); if(!b) return; const k = b.dataset.k, n = ++cN; if(k === "w"){ const v = MO.hidden; MO.hidden = !v; b.classList.toggle("on", v); b.setAttribute("aria-pressed", String(v)); if(v){ nvRenderSugg([]); b.classList.add("on"); MO.querySelector("input").focus(); } return; } MO.hidden = true; if(b.classList.contains("on")){ chip(""); nvRenderSugg([]); $("nvInfo").textContent = ""; return; } chip(k); const p = pos(); if(!p){ $("nvInfo").textContent = "Ainda não sei onde está o carro."; chip(""); return; } $("nvInfo").textContent = "A procurar…"; const q = porTipo({k}, p, true); q.then(L => { if(n === cN && L && L.length){ nvRenderSugg(L); chip(k); } });
       const L = await porTipo({k}, p).catch(() => []); if(n !== cN) return; $("nvInfo").textContent = L.length ? nv.r && nv.junta ? "Por ordem, ao longo do percurso." : "" : "Não encontrei " + b.textContent.toLowerCase() + " por perto. A lista ainda pode estar a ser descarregada."; nvRenderSugg(L); chip(k); log("sítios: atalho", {tipo:CAT[k][0], n:L.length, guardados:X.n}); };
 
     /* ---------- cartão ---------- */
@@ -30210,7 +30256,7 @@ body.nvFull #spdW{bottom:84px !important}body.nvFull #ckRua{bottom:150px}
     let lg = null, sig = ""; const des2D = () => { const M = window.L; if(!M || typeof nvMap === "undefined" || !nvMap) return; const z = nvMap.getZoom(), v = !(window.__fsd3dOK && !window.__fsd3dPre) && !lgR, B = nvMap.getBounds().pad(.05), c = nvMap.getCenter(), T = !v ? "" : (liga("s") && z >= 13 ? "s" : "") + (liga("r") && z >= 15 ? "r" : ""), P = [], A = []; if(T) for(const [, x] of perto(c, Math.min(9000, c.distanceTo(B.getNorthEast())), T)){ if(P.length >= 60) break; if(!B.contains([x.lat, x.lon])) continue; const q = nvMap.project([x.lat, x.lon], z); if(A.some(a => Math.abs(a.x - q.x) < 34 && Math.abs(a.y - q.y) < 34)) continue; A.push(q); P.push(x); }
       const k = P.map(x => x.lat + "," + x.lon).sort().join() + (z >= 16); if(k === sig) return; sig = k; if(lg) lg.remove(); lg = M.layerGroup().addTo(nvMap); P.forEach(x => M.marker([x.lat, x.lon], {icon:M.divIcon({className:"", iconSize:[32, 32], iconAnchor:[16, 16], html:'<div class="lgMk" style="--c:' + CAT[x.k][2] + '">' + ic(CAT[x.k][1]) + (z >= 16 ? "<b>" + esc(x.n) + "</b>" : "") + "</div>"})}).on("click", () => abre(x)).addTo(lg)); };
     setInterval(() => { try{ if(!document.hidden && currentView === "nav") des2D(); }catch(e){} }, 1200); pinta();
-    window.__LOC = {perto:(c, n) => { const T = T3(); if(!T || !c) return []; return (liga("s") ? perto(c, 1500, "s", 5) : []).concat(liga("r") ? perto(c, 600, "r", 8) : []).slice(0, n || 13).map(q => q[1]); }, abre, junta:L => { if(F.some(f => f && f.m)) return 0; return junta(L.map(x => ({k:tipo(x[0], x[1], ""), lat:x[2], lon:x[3], n:String(x[4] || "").slice(0, 60), cu:"", oh:"", m:""})).filter(x => x.k && x.n), -1); }, X, G, F, le, aberto, pedido, porTipo, porNome, passo, _j:junta};
+    window.__LOC = {pins:() => !!lgR, perto:(c, n) => { const T = T3(); if(!T || !c) return []; return (liga("s") ? perto(c, 1500, "s", 5) : []).concat(liga("r") ? perto(c, 600, "r", 8) : []).slice(0, n || 13).map(q => q[1]); }, abre, junta:L => { if(F.some(f => f && f.m)) return 0; return junta(L.map(x => ({k:tipo(x[0], x[1], ""), lat:x[2], lon:x[3], n:String(x[4] || "").slice(0, 60), cu:"", oh:"", m:""})).filter(x => x.k && x.n), -1); }, X, G, F, le, aberto, pedido, porTipo, porNome, passo, _j:junta};
   }catch(e){ console.log("v883 sítios", e); try{ LZ.log("sítios: erro ao arrancar", {e:String(e).slice(0, 140)}); }catch(x){} }
 })();
 </script>
