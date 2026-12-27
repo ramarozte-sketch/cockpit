@@ -74,7 +74,7 @@
       /* v844: jardins (relva), pátios e entradas (calçada) à volta das casas */
       {id:"jardG", type:"fill", source:"gx", minzoom:15, filter:["==", ["get", "g"], "jardG"], paint:{"fill-pattern":"grass"}},
       {id:"jardP", type:"fill", source:"gx", minzoom:15, filter:["==", ["get", "g"], "jardP"], paint:{"fill-pattern":"calcP"}},
-      {id:"orto", type:"raster", source:"orto", minzoom:13, layout:{visibility:"none"}, paint:{"raster-opacity":0, "raster-fade-duration":0, "raster-opacity-transition":{duration:0}, "raster-saturation":th === "night" ? -.45 : .06, "raster-brightness-max":th === "night" ? .2 : .96, "raster-contrast":th === "night" ? 0 : .06}},
+      {id:"orto", type:"raster", source:"orto", minzoom:13, layout:{visibility:"none"}, paint:{"raster-opacity":0, "raster-fade-duration":0, "raster-opacity-transition":{duration:0}, "raster-saturation":th === "night" ? -.6 : .06, "raster-brightness-max":th === "night" ? .15 : .96, "raster-contrast":th === "night" ? 0 : .06}},
       {id:"water", type:"fill", source:"omt", "source-layer":"water", paint:{"fill-pattern":"agua"}},
       {id:"walk", type:"line", source:"omt", "source-layer":"transportation", filter:["all", ["==", ["get", "class"], "path"], ["!=", ["get", "brunnel"], "tunnel"]], layout:{"line-cap":"round", "line-join":"round"}, paint:{"line-pattern":"calc", "line-width":W(2.2)}},
       {id:"islG", type:"fill", source:"gx", filter:["==", ["get", "g"], "isl"], paint:{"fill-pattern":"grass"}},
@@ -720,7 +720,7 @@
   map.on("zoomend", e => { if(e.originalEvent){ cfg.fsdGlZoom = +map.getZoom().toFixed(2); try{ saveCfg(); }catch(x){} } });
 
   const setTheme = () => { const n = themeName(); if(n === th || !ready) return; th = n;
-    try{ const s = styleFor(th); s.layers.forEach(L => { Object.entries(L.paint || {}).forEach(([k, v]) => { if(/color/.test(k)) map.setPaintProperty(L.id, k, v); }); });
+    try{ const s = styleFor(th); s.layers.forEach(L => { Object.entries(L.paint || {}).forEach(([k, v]) => { if(/color/.test(k) || (L.id === "orto" && /^raster-(sat|bri|con)/.test(k)) || (L.id === "aoC" && k === "line-opacity")) map.setPaintProperty(L.id, k, v); }); });
       map.setSky(s.sky); map.setLight(s.light); putImgs(th, 1); setGx.j = ""; setGx("x", []); wetOn = null; ASP.img = null; carKey = ""; propKey = ""; }catch(e){} skyFx.key = ""; };
   window.__fsdSimples = () => { document.body.classList.toggle("fsdSimp", !!cfg.fsdSimples); if(!ready) return; const v = cfg.fsdSimples; cfg.fsdSimples = !v; const A = styleFor(th).layers; cfg.fsdSimples = v; const B = styleFor(th).layers;
     B.forEach((L, i) => { const a = A[i].paint || {}, b = L.paint || {}; new Set([...Object.keys(a), ...Object.keys(b)]).forEach(k => { if(JSON.stringify(a[k]) !== JSON.stringify(b[k])) try{ map.setPaintProperty(L.id, k, b[k]); }catch(e){ log("vista 3D: estilo", {camada:L.id, k, e:String(e).slice(0, 60)}); } }); }); propKey = ""; frame.k = ""; bZoff = 0; ["bld", "bldT", "roof"].forEach(l => { try{ map.setLayoutProperty(l, "visibility", "visible"); }catch(e){} }); log("vista 3D: estilo simples", {ligado:!!v}); };
