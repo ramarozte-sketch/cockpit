@@ -16,7 +16,7 @@ import urllib.error, urllib.parse, urllib.request
 try: import gzip
 except ImportError: gzip = None   # imagem sem python3-compression: o mapa fica só em memória
 
-VERSION = "1.44"
+VERSION = "1.45"
 CONF = os.environ.get("COCKPIT_YT_CONF", "/etc/cockpit-yt.conf")
 ALPH = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 MAXH = 480
@@ -2108,6 +2108,38 @@ if(v.pos){if(!k)k=L.marker(v.pos,{icon:L.divIcon({className:"",html:'<div class=
 T=setTimeout(ve,document.hidden?60000:10000)}).catch(function(){$("a").textContent="Sem ligação. A tentar outra vez…";T=setTimeout(ve,15000)})}
 document.addEventListener("visibilitychange",function(){if(!document.hidden){clearTimeout(T);ve()}});ve()})();</script></body></html>"""
 
+# v1.45: relatos de cada aparelho (acidente, polícia…), partilhados entre os que têm a mesma chave
+REL_LK = threading.Lock(); REL = {"d": None}
+def relatos(h, q):
+    fp = os.path.join(mapa_dir() or LUG_DIR, "relatos.json"); agora = time.time() * 1000
+    ln = int(h.headers.get("Content-Length") or 0)
+    if h.command != "POST" or not 0 < ln <= 60000: return h._j({"ok": False, "motivo": "pedido inválido"}, 400)
+    try:
+        o = json.loads(h.rfile.read(ln).decode("utf-8")); dev = str(o["d"]); M = []
+        if not re.match(r"^[a-z0-9]{4,16}$", dev): raise ValueError
+        for r in list(o["m"])[:40]:
+            x = {"k": str(r["k"])[:12], "sub": str(r.get("sub") or "")[:40], "lat": float(r["lat"]), "lon": float(r["lon"]), "t": int(r["t"]), "h": min(336.0, float(r["h"])), "hd": None if r.get("hd") is None else int(r["hd"]) % 360}
+            if re.match(r"^[a-z]+$", x["k"]) and abs(x["lat"]) <= 90 and abs(x["lon"]) <= 180 and x["t"] <= agora + 600000: M.append(x)
+    except Exception: return h._j({"ok": False, "motivo": "pedido inválido"}, 400)
+    with REL_LK:
+        if REL["d"] is None:
+            try:
+                with open(fp, encoding="utf-8") as f: REL["d"] = json.load(f)
+            except Exception: REL["d"] = {}
+        D = REL["d"]; antes = json.dumps(D, sort_keys=True); D[dev] = M
+        for k in list(D):
+            D[k] = [r for r in D[k] if agora - r["t"] < r["h"] * 3600000]
+            if not D[k]: del D[k]
+        for k in list(D)[:-20]: del D[k]
+        if json.dumps(D, sort_keys=True) != antes:
+            try:
+                os.makedirs(os.path.dirname(fp), exist_ok=True)
+                with open(fp + ".n", "w", encoding="utf-8") as f: json.dump(D, f)
+                os.replace(fp + ".n", fp)
+            except Exception: pass
+        out = [dict(r, d=k) for k, L in D.items() if k != dev for r in L]
+    return h._j({"ok": True, "o": out})
+
 # ===== v1.44: a box atualiza-se a pedido do Cockpit, de qualquer lado =====
 # Só instala o que está publicado no repositório oficial (o pedido não traz endereços nem comandos). Antes de mexer em nada descarrega
 # tudo e confirma que o Python o aceita; depois um processo à parte guarda a versão atual, instala, e se a nova não responder repõe a anterior.
@@ -2250,6 +2282,10 @@ def lan_server(c):
                 ch = c.get("chave", "").strip()
                 if not ch or not hmac.compare_digest(q.get("k", "").encode(), ch.encode()): time.sleep(1); return self._j({"ok": False, "motivo": "chave errada"}, 403)
                 return atualizar(self, q, port)
+            if u.path == "/relatos":
+                ch = c.get("chave", "").strip()
+                if not ch or not hmac.compare_digest(q.get("k", "").encode(), ch.encode()): return self._j({"ok": False, "motivo": "chave errada"}, 403)
+                return relatos(self, q)
             if u.path == "/locais":
                 return locais(self, q, head)
             if u.path == "/osm3d":
