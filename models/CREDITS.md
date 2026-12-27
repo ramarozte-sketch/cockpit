@@ -20,3 +20,12 @@ juniper-leve.glb: versão simplificada do juniper.glb feita pelo Cockpit para a 
 menos triângulos: 307 mil → 42 mil; na app, a cor da pintura é a escolhida nas definições). Mesmo autor e mesma licença (CC BY-NC 4.0).
 
 tex/*.webp: texturas geradas por código para o Cockpit (sem imagens de terceiros).
+
+# Model Y 2023 com jantes pretas (models/modely2023.glb)
+
+- Autor do modelo: tonielpro520 (Sketchfab)
+- Original: «2021 Tesla Model Y» — https://sketchfab.com/3d-models/2021-tesla-model-y-59e2ead369984b1a85c800ff6cf6789d
+- Licença: Creative Commons Atribuição 4.0 (CC BY 4.0) — https://creativecommons.org/licenses/by/4.0/
+- Partiu da versão preparada em https://github.com/unclestev/explorer3D (medidas acertadas, emblemas retirados).
+- Alterações do Cockpit: sem interior nem travões, menos triângulos (132 mil → 46 mil), frente virada para −Z, peças com os nomes
+  do outro modelo, jantes pretas e materiais mudados ao desenhar. «Tesla» e o desenho do veículo pertencem aos respetivos donos.
