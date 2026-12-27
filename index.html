@@ -3700,7 +3700,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v879";
+const APP_VERSION = "v880";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -29829,7 +29829,8 @@ body:not(.nvOn) #nvCarg{order:-1}
     const prepara = async r => { const d = nv.dest, k = d ? (+d.lat).toFixed(3) + "," + (+d.lon).toFixed(3) : "" + r.pts.length; if(S.k === k && Date.now() - S.t < 600000 || r.total < 1500 || r.total > 850000) return; if(S.k === k && S.r === r) return; S.k = k; S.r = r; S.t = Date.now();
       const m = Math.max(120, r.total / 2500), P = []; for(let s = nv.s || 0; s < r.total; s += m) P.push(em(r, s).map(v => +v.toFixed(5))); P.push(r.pts[r.pts.length - 1].map(v => +(+v).toFixed(5))); if(P.length < 2) return;
       try{ const j = await pede("/mapa", {pts:P}, 20000); S.falhas = 0; log("mapa: a box está a preparar a viagem", {km:Math.round(r.total / 1000), disco:!!j.disco}); }
-      catch(e){ const x = String(e && e.message || e); if(/HTTP 40[45]/.test(x)){ S.velha = 1; log("mapa: a box tem uma versão antiga (precisa da 1.42)"); } else { S.off = Date.now() + 120000; S.t = 0; S.k = ""; log("mapa: a box não respondeu", {e:x.slice(0, 60)}); } } };
+      catch(e){ const x = String(e && e.message || e); let vb = ""; if(/HTTP 40[345]/.test(x)) try{ const q = await fetch(castBoxBase() + "/saude", {signal:AbortSignal.timeout ? AbortSignal.timeout(8000) : undefined}); vb = String((await q.json()).versao || ""); }catch(y){}
+        const [va, vm] = vb.split(".").map(Number); if(vb && (va < 1 || (va === 1 && vm < 42))){ S.velha = 1; log("mapa: a box tem uma versão antiga (precisa da 1.42)", {versao:vb}); toast("Atualiza a box (tem a " + vb + ", precisa da 1.42) para ela preparar o mapa das viagens."); } else { S.off = Date.now() + 120000; S.t = 0; S.k = ""; log("mapa: a box não respondeu", {e:x.slice(0, 60)}); } } };
     /* blocos dos próximos quilómetros, num só pedido */
     const faltam = async (r, c, g) => { const s0 = nv.s || 0, L = [], kmh = (() => { try{ return +RD.gps.kmh || 0; }catch(e){ return 0; } })(), fim = Math.min(r.total, s0 + (kmh > 90 ? 40000 : 25000)), por = new Set(), D = [[0, 0], [.0055, 0], [-.0055, 0], [0, .007], [0, -.007]];
       for(let s = s0; s <= fim && L.length < 48; s += 400){ const p = em(r, s), Q = []; [12, 13].forEach(z => Q.push("v/" + z + "/" + mz(p[0], p[1], z).join("/"))); D.forEach(d => { const q = mz(p[0] + d[0], p[1] + d[1], 14).join("/"); Q.push("v/14/" + q, "t/14/" + q); });
