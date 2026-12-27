@@ -16,7 +16,7 @@ import urllib.error, urllib.parse, urllib.request
 try: import gzip
 except ImportError: gzip = None   # imagem sem python3-compression: o mapa fica só em memória
 
-VERSION = "1.46"
+VERSION = "1.47"
 CONF = os.environ.get("COCKPIT_YT_CONF", "/etc/cockpit-yt.conf")
 ALPH = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 MAXH = 480
@@ -1923,9 +1923,11 @@ def _prepara(P, vez):
         for t in T:   # primeiro o que é rápido: mosaicos e relevo da viagem toda
             if MAPA["rota"] != vez: return
             E["blocos"] += sum(1 for v in _blocos(_blocos_rota(t[::5] + [t[-1]]), 4).values() if v is not None)
+        QE = list(collections.OrderedDict(("%d,%d" % (math.floor(a / .02), math.floor(b / .02)), 1) for a, b in Q))
         for t in T:
             if MAPA["rota"] != vez: return
             if len(t) < 2: continue
+            if QE: _est(QE.pop(0))   # v1.47
             res, errs, tinha = _osm_corredor([[round(a, 5), round(b, 5)] for a, b in t], False); E["troços"] += 1
             _tel_pede([k for k in _tel_rota(t) if not _tel_le(k)])   # v1.46: telhados e alturas pela fotografia aérea, já com as casas deste troço
             if res is None: E["falhas"] += 1; time.sleep(20)
@@ -2053,6 +2055,46 @@ def telhados(h, q):
         if F: _tel_pede(F, True)
         return _json_out(h, 200, {"ok": True, "r": R, "f": [k for k in F if k not in R]})
     except Exception as e: h.close_connection = True; return _json_out(h, 500, {"ok": False, "motivo": type(e).__name__})
+
+# ===== v1.47: zonas de estacionamento do OpenStreetMap, em quadrados de 0,02 graus (guardadas 45 dias) =====
+EST_T = re.compile(r"^-?\d{2,5},-?\d{1,5}$"); EST_LK = threading.Lock()
+def _est_parse(j):
+    O = []; P = lambda g: [[round(p["lat"], 6), round(p["lon"], 6)] for p in g or [] if p]
+    for e in j.get("elements", []):
+        t = e.get("tags") or {}; k = e.get("type", "w")[0] + str(e.get("id")); am = t.get("amenity")
+        if am in ("parking", "parking_space"):
+            if re.match("underground|multi-storey|rooftop|sheds|carports|garage", t.get("parking", "")) or t.get("building", "no") != "no": continue
+            for i, g in enumerate([P(e.get("geometry"))] if e.get("type") == "way" else [P(m.get("geometry")) for m in e.get("members") or [] if m.get("role") == "outer"]):
+                if len(g) > 3 and g[0] == g[-1]: O.append({"k": k + ("" if not i else "." + str(i)), "R": g, "s": t.get("parking", ""), "o": t.get("orientation", ""), "e": 1 if am == "parking_space" else 0, "n": _int0(t.get("capacity"))})
+        elif t.get("highway"):
+            g = P(e.get("geometry"))
+            for sd, L in ((1, "right"), (-1, "left")):
+                s = t.get("parking:" + L) or t.get("parking:both"); o = t.get("parking:%s:orientation" % L) or t.get("parking:both:orientation") or ""; v = t.get("parking:lane:" + L) or t.get("parking:lane:both")
+                if not s and v in ("parallel", "diagonal", "perpendicular"): s, o = "lane", v
+                if s in ("lane", "street_side", "on_kerb", "half_on_kerb") and len(g) > 1:
+                    O.append({"k": k + L[0], "L": g, "sd": sd, "s": s, "o": o, "hw": t["highway"], "lanes": _int0(t.get("lanes")), "ow": 1 if t.get("oneway") == "yes" else 0})
+    return O
+
+def _est(c, dias=45):
+    """zonas de um quadrado, ou None se o OpenStreetMap não responder"""
+    a, o = [int(v) for v in c.split(",")]; d = mapa_dir(); fp = d and os.path.join(d, "h", "e%d_%d.json" % (a, o)); velho = None
+    try:
+        with open(fp, encoding="utf-8") as f: velho = json.load(f)
+        if time.time() - velho["t"] < dias * 86400: return velho["l"]
+    except Exception: pass
+    with EST_LK:   # um pedido de cada vez
+        w = '["highway"]["parking%s:%s"~"^(%s)$"]'; bb = "%.3f,%.3f,%.3f,%.3f" % (a * .02, o * .02, a * .02 + .02, o * .02 + .02)
+        q = "[out:json][timeout:50][bbox:%s];(way[amenity=parking];rel[amenity=parking];way[amenity=parking_space];%s);out geom qt;" % (bb, "".join("way" + w % (l, s, v) + ";" for l, v in (("", "lane|street_side|on_kerb|half_on_kerb"), (":lane", "parallel|diagonal|perpendicular")) for s in ("both", "left", "right")))
+        j, _ = _osm_fetch(q, 60)
+    if j is None or j.get("remark"): return velho["l"] if velho else None
+    L = _est_parse(j)[:4000]
+    if d: _guarda(fp, json.dumps({"t": time.time(), "l": L}, separators=(",", ":")).encode())
+    return L
+
+def estac(h, q):
+    c = q.get("c", "")
+    if not EST_T.match(c): return _json_out(h, 400, {"ok": False})
+    L = _est(c); return _json_out(h, 502 if L is None else 200, {"ok": L is not None, "l": L})
 
 def _png(b):
     """PNG RGB de 8 bits -> pixels (só se não houver ffmpeg)"""
@@ -2725,10 +2767,10 @@ def lan_server(c):
                 ch = c.get("chave", "").strip()
                 if not ch or not hmac.compare_digest(q.get("k", "").encode(), ch.encode()): return self._j({"ok": False, "motivo": "chave errada"}, 403)
                 return relatos(self, q)
-            if u.path in ("/telhados", "/lisboa"):
+            if u.path in ("/telhados", "/lisboa", "/estac"):
                 ch = c.get("chave", "").strip()
                 if not ch or not hmac.compare_digest(q.get("k", "").encode(), ch.encode()): self.close_connection = True; return self._j({"ok": False, "motivo": "chave errada"}, 403)
-                return telhados(self, q) if u.path == "/telhados" else lisboa(self, q)
+                return estac(self, q) if u.path == "/estac" else telhados(self, q) if u.path == "/telhados" else lisboa(self, q)
             if u.path == "/locais":
                 return locais(self, q, head)
             if u.path == "/osm3d":
