@@ -16,7 +16,7 @@ import urllib.error, urllib.parse, urllib.request
 try: import gzip
 except ImportError: gzip = None   # imagem sem python3-compression: o mapa fica só em memória
 
-VERSION = "1.42"
+VERSION = "1.43"
 CONF = os.environ.get("COCKPIT_YT_CONF", "/etc/cockpit-yt.conf")
 ALPH = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 MAXH = 480
@@ -1784,6 +1784,46 @@ def lugares(h, q, head=False):
             except Exception: continue
         return out(200, old) if old else out(502, b"sem resposta")
 
+# v1.43: supermercados, restaurantes, cafés, farmácias, hospitais, multibancos e hotéis, pelas mesmas 5 faixas
+LOC_LK = [threading.Lock() for _ in range(5)]
+def locais(h, q, head=False):
+    c = read_conf(); chave = c.get("chave", "").strip()
+    def out(code, b):
+        gz = code == 200 and len(b) > 2000 and "gzip" in (h.headers.get("Accept-Encoding") or "")
+        if gz:
+            import gzip as _gz
+            b = _gz.compress(b, 5)
+        h.send_response(code); h.send_header("Content-Type", "text/tab-separated-values; charset=utf-8"); h.send_header("Content-Length", str(len(b)))
+        if gz: h.send_header("Content-Encoding", "gzip")
+        h.send_header("Access-Control-Allow-Origin", "*"); h.send_header("Cache-Control", "no-store"); h.end_headers()
+        if not head: h.wfile.write(b)
+    if not chave or q.get("k", "") != chave: return out(403, b"chave")
+    try: i = int(q.get("b", "x"))
+    except Exception: return out(400, b"faixa")
+    if not 0 <= i < 5: return out(400, b"faixa")
+    dl = mapa_dir() or LUG_DIR; fp = os.path.join(dl, "loc%d.tsv" % i)
+    with LOC_LK[i]:
+        old = b""
+        try:
+            with open(fp, "rb") as f: old = f.read()
+            if time.time() - os.path.getmtime(fp) < 30 * 86400: return out(200, old)
+        except Exception: pass
+        Q = ('[out:csv(::lat,::lon,"shop","amenity","tourism","brand","name","cuisine","opening_hours","addr:street","addr:housenumber","addr:city";false;"\t")]'
+             '[timeout:90][bbox:%s,-9.6,%s,-6.15];(nwr["shop"~"^(supermarket|bakery|pastry)$"];nwr["amenity"~"^(restaurant|fast_food|cafe|pharmacy|hospital|clinic|atm|bank)$"];nwr["tourism"~"^(hotel|guest_house|hostel|motel)$"];);out center;' % (LUG_F[i], LUG_F[i + 1]))
+        for u in OVP:
+            try:
+                rq = urllib.request.Request(u, data=urllib.parse.urlencode({"data": Q}).encode(), headers={"User-Agent": "cockpit-box/" + VERSION})
+                with urllib.request.urlopen(rq, timeout=60, context=CTX) as r: d = r.read()
+                if d.count(b"\n") < 5 or d.lstrip()[:1] == b"<": continue
+                try:
+                    os.makedirs(dl, exist_ok=True)
+                    with open(fp + ".n", "wb") as f: f.write(d)
+                    os.replace(fp + ".n", fp)
+                except Exception: pass
+                return out(200, d)
+            except Exception: continue
+        return out(200, old) if old else out(502, b"sem resposta")
+
 # ===== v1.42: a box prepara o mapa das viagens =====
 # /mapa (POST {"pts":[[lat,lon],...]}): prepara a viagem inteira em segundo plano (ruas e edifícios, mosaicos e relevo)
 # /pacote (POST {"b":["v/14/x/y","t/14/x/y",...]}): até 80 blocos num só pedido; o que faltar vai buscar em paralelo
@@ -2109,6 +2149,8 @@ def lan_server(c):
                 return radio_logo(self, q, head)
             if u.path == "/lugares":
                 return lugares(self, q, head)
+            if u.path == "/locais":
+                return locais(self, q, head)
             if u.path == "/osm3d":
                 return osm3d(self, q)
             if u.path in ("/mapa", "/pacote", "/estradas"):
