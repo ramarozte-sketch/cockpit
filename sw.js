@@ -7,8 +7,8 @@
    - Nunca guarda: outros sites (mapas, APIs, rádio, TV, YouTube), pedidos com Range, vídeo/áudio, jogos e emuladores.
    - Abrir a página com ?nosw desliga e apaga tudo. */
 "use strict";
-const VER = "v878";
-const PAGE = "cockpit-page-" + VER, LIB = "cockpit-lib", ASSET = "cockpit-asset", MAPA = "cockpit-mapa";
+const VER = "v879";
+const PAGE = "cockpit-page-" + VER, LIB = "cockpit-lib", ASSET = "cockpit-asset", MAPA = "cockpit-mapa", ROTA = "cockpit-rota";
 const SKIP = /\/(emu|games|musica|sons|decoder|voz|proxy|relay|box|tools)\//;
 const ASSET_EXT = /\.(png|svg|jpg|jpeg|webp|ico|woff2?|ttf|glb|webmanifest)$/i;
 const LIB_EXT = /\.(js|css|wasm)$/i;
@@ -16,7 +16,7 @@ const LIB_EXT = /\.(js|css|wasm)$/i;
 self.addEventListener("install", e => { self.skipWaiting(); });
 self.addEventListener("activate", e => {
   e.waitUntil((async () => {
-    const keep = new Set([PAGE, LIB, ASSET, MAPA]);
+    const keep = new Set([PAGE, LIB, ASSET, MAPA, ROTA]);
     for(const k of await caches.keys()) if(k.startsWith("cockpit-") && !keep.has(k)) await caches.delete(k);
     await trimLib();
     await self.clients.claim();
@@ -34,11 +34,12 @@ self.addEventListener("fetch", e => {
   const u = new URL(r.url);
   /* v859: mapa dos percursos guardados — os blocos guardados servem-se daqui, com ou sem internet; o resto vem da rede como sempre */
   if(u.hostname === "tiles.openfreemap.org" && u.pathname.startsWith("/planet") || u.hostname === "s3.amazonaws.com" && u.pathname.includes("/terrarium/")){ e.respondWith((async () => {
-      if(!await caches.has(MAPA)) return fetch(r);
-      const c = await caches.open(MAPA);
+      const tm = await caches.has(MAPA), tr = await caches.has(ROTA); if(!tm && !tr) return fetch(r);
+      const c = tm ? await caches.open(MAPA) : {match:async () => null};
       if(u.pathname === "/planet"){ try{ const n = await timeout(fetch(r), 5000); if(n.ok) return n; }catch(x){} return (await c.match(u.href)) || fetch(r); }
       const m = /\/(\d+)\/(\d+)\/(\d+)\.pbf$/.exec(u.pathname), hit = await c.match(m ? `https://mapa.guardado/${m[1]}/${m[2]}/${m[3]}` : u.href);
-      return hit || fetch(r); })()); return; }
+      if(hit) return hit; if(tr){ const h2 = await (await caches.open(ROTA)).match(m ? `https://mapa.guardado/${m[1]}/${m[2]}/${m[3]}` : u.href); if(h2) return h2; }
+      return fetch(r); })()); return; }
   if(u.origin !== self.location.origin) return;
   if(SKIP.test(u.pathname)) return;
 

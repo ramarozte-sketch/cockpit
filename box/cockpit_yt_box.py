@@ -13,8 +13,10 @@ Usa só a biblioteca padrão do Python. Configuração em /etc/cockpit-yt.conf:
 """
 import base64, collections, hashlib, json, math, os, random, re, socket, ssl, struct, sys, threading, time
 import urllib.error, urllib.parse, urllib.request
+try: import gzip
+except ImportError: gzip = None   # imagem sem python3-compression: o mapa fica só em memória
 
-VERSION = "1.41"
+VERSION = "1.42"
 CONF = os.environ.get("COCKPIT_YT_CONF", "/etc/cockpit-yt.conf")
 ALPH = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 MAXH = 480
@@ -1606,20 +1608,123 @@ def _osm_split(A, key):
             "sig": [x for x in A["sig"] if near([x["lat"], x["lon"]], 650)], "trees": [p for p in A["trees"] if near(p, 320)],
             "green": [x for x in A["green"] if any(near(p, 480) for p in x)], "cross": [p for p in A["cross"] if near(p, 500)], "lamps": [p for p in A.get("lamps", []) if near(p, 400)]}
 
-def _osm_put(key, d, pre):
+# ===== v1.42: armazém do mapa em disco (disco da box, se houver; senão /tmp com pouco espaço) =====
+MAPA_CELL = re.compile(r"^-?\d{1,2}\.\d{3},-?\d{1,3}\.\d{3}$"); MAPA_T = re.compile(r"^([vt])/(\d{1,2})/(\d{1,6})/(\d{1,6})$"); MAPA = {"dir": None, "max": 0, "rota": 0, "est": {}, "tj": None, "tjt": 0}
+def mapa_dir():
+    if gzip is None: return None
+    d = MAPA["dir"]
+    if d and os.path.isdir(d): return d
+    pas = read_conf().get("pasta", "").strip() or "/media/hdd/Transferencias"; m = "/".join(pas.split("/")[:3]); cand = []
+    if m.startswith("/media/") and os.path.ismount(m): cand.append((m + "/cockpit-mapa", 1500))
+    cand.append(("/tmp/cockpit-mapa", 25))
+    for d, mb in cand:
+        try:
+            for x in ("z", "m"): os.makedirs(os.path.join(d, x), exist_ok=True)
+            t = os.path.join(d, ".w")
+            with open(t, "w") as f: f.write("1")
+            os.remove(t); MAPA["dir"], MAPA["max"] = d, mb * 1048576; MAPA["usado"] = sum(e.stat().st_size for x in ("z", "m") for e in os.scandir(os.path.join(d, x))); return d
+        except Exception: continue
+    return None
+
+def _guarda(fp, b):
+    if MAPA.get("usado", 0) + len(b) > MAPA["max"]:   # cheio: liberta espaço; sem disco isto protege a memória da box
+        with LIMPA_LK:
+            if MAPA["usado"] + len(b) > MAPA["max"]: mapa_limpa()
+    MAPA["usado"] = MAPA.get("usado", 0) + len(b)
+    try:
+        t = "%s.%d.n" % (fp, threading.get_ident())
+        with open(t, "wb") as f: f.write(b)
+        os.replace(t, fp); return True
+    except Exception: return False
+
+LIMPA_LK = threading.Lock()
+def mapa_limpa():
+    """apaga o que não é usado há mais tempo, até ficar a 80 % do limite"""
+    d = mapa_dir()
+    if not d: return
+    L = []
+    for x in ("z", "m"):
+        for e in os.scandir(os.path.join(d, x)):
+            try: st = e.stat(); L.append((max(st.st_mtime, st.st_atime), st.st_size, e.path))
+            except OSError: pass
+    tot = sum(x[1] for x in L)
+    if tot > MAPA["max"] * .95:
+        for _, n, p in sorted(L):
+            try: os.remove(p); tot -= n
+            except OSError: pass
+            if tot < MAPA["max"] * .8: break
+    MAPA["usado"] = tot
+
+def _osm_le(key, dias=30):
+    """zona guardada: memória primeiro, depois disco. Devolve {"t","pre","d"} ou None"""
     with OSM3D_LOCK:
-        old = OSM3D.get(key)
-        if pre and old and not old["pre"] and time.time() - old["t"] < 7 * 86400: return
-        OSM3D[key] = {"t": time.time(), "pre": pre, "d": d}; OSM3D.move_to_end(key)
+        v = OSM3D.get(key)
+        if v: OSM3D.move_to_end(key)
+    if not v:
+        d = mapa_dir()
+        if not d or not MAPA_CELL.match(key): return None
+        try:
+            with open(os.path.join(d, "z", key + ".gz"), "rb") as f: v = json.loads(gzip.decompress(f.read()).decode())
+        except Exception: return None
+        with OSM3D_LOCK:
+            OSM3D[key] = v
+            while len(OSM3D) > OSM3D_MAX: OSM3D.popitem(last=False)
+    return v if time.time() - v["t"] < dias * 86400 else None
+
+def _json_out(h, code, o):
+    """resposta JSON comprimida: uma zona passa de centenas de KB para dezenas"""
+    b = json.dumps(o, ensure_ascii=False, separators=(",", ":")).encode(); gz = gzip and len(b) > 1500 and "gzip" in (h.headers.get("Accept-Encoding") or "")
+    if gz: b = gzip.compress(b, 5)
+    h.send_response(code); h.send_header("Content-Type", "application/json; charset=utf-8")
+    if gz: h.send_header("Content-Encoding", "gzip")
+    h.send_header("Content-Length", str(len(b))); h.send_header("Access-Control-Allow-Origin", "*"); h.send_header("Cache-Control", "no-store"); h.end_headers()
+    if h.command != "HEAD": h.wfile.write(b)
+
+def _corredor(pts):
+    cells = []
+    for i in range(1, len(pts)):
+        for k in range(4):
+            t = k / 4.0; kk = _osm_cell(pts[i - 1][0] + (pts[i][0] - pts[i - 1][0]) * t, pts[i - 1][1] + (pts[i][1] - pts[i - 1][1]) * t)
+            if kk not in cells: cells.append(kk)
+    kk = _osm_cell(pts[-1][0], pts[-1][1])
+    if kk not in cells: cells.append(kk)
+    return cells
+
+CORR_LK = threading.Lock()
+def _osm_corredor(pts, devolve=True):
+    """zonas ao longo de um troço; só pergunta ao OpenStreetMap se faltar alguma"""
+    cells = _corredor(pts)
+    def ja():
+        R = {}
+        for kk in cells:
+            v = _osm_le(kk)
+            if not v: return None
+            R[kk] = v["d"] if devolve else 1
+        return R
+    res = ja()
+    if res is not None: return res, [], True
+    with CORR_LK:   # um pedido de cada vez ao OpenStreetMap
+        res = ja()
+        if res is not None: return res, [], True
+        j, errs = _osm_fetch(_osm_query(",".join("%.5f,%.5f" % (a, b) for a, b in pts), [350, 220, 300, 150, 250, 250], 60), 75)
+        if j is None or j.get("remark"): return None, errs or ["incompleto"], False
+        A = _osm_parse(j); res = {}
+        for kk in cells:
+            d = _osm_split(A, kk); _osm_put(kk, d, True); res[kk] = d
+    return res, [], False
+
+def _osm_put(key, d, pre):
+    old = _osm_le(key, 7)
+    if pre and old and not old["pre"]: return
+    v = {"t": time.time(), "pre": pre, "d": d}; dd = mapa_dir()
+    if dd and MAPA_CELL.match(key): _guarda(os.path.join(dd, "z", key + ".gz"), gzip.compress(json.dumps(v, ensure_ascii=False, separators=(",", ":")).encode(), 5))
+    with OSM3D_LOCK:
+        OSM3D[key] = v; OSM3D.move_to_end(key)
         while len(OSM3D) > OSM3D_MAX: OSM3D.popitem(last=False)
 
 def osm3d(h, q):
     c = read_conf(); chave = c.get("chave", "").strip()
-    def out(code, o):
-        b = json.dumps(o, ensure_ascii=False, separators=(",", ":")).encode()
-        h.send_response(code); h.send_header("Content-Type", "application/json; charset=utf-8"); h.send_header("Content-Length", str(len(b)))
-        h.send_header("Access-Control-Allow-Origin", "*"); h.send_header("Cache-Control", "no-store"); h.end_headers()
-        if h.command != "HEAD": h.wfile.write(b)
+    def out(code, o): _json_out(h, code, o)
     if not chave or q.get("k", "") != chave: return out(403, {"ok": False, "motivo": "chave errada"})
     try:
         if h.command == "POST":
@@ -1628,23 +1733,12 @@ def osm3d(h, q):
             if not 0 < ln <= 100000: return out(413, {"ok": False})
             pts = [[float(a), float(b)] for a, b in json.loads(h.rfile.read(ln).decode()).get("pts", [])[:60]]
             if len(pts) < 2: return out(400, {"ok": False})
-            cells = []
-            for i in range(1, len(pts)):
-                for k in range(4):
-                    t = k / 4.0; kk = _osm_cell(pts[i - 1][0] + (pts[i][0] - pts[i - 1][0]) * t, pts[i - 1][1] + (pts[i][1] - pts[i - 1][1]) * t)
-                    if kk not in cells: cells.append(kk)
-            kk = _osm_cell(pts[-1][0], pts[-1][1])
-            if kk not in cells: cells.append(kk)
-            L = ",".join("%.5f,%.5f" % (a, b) for a, b in pts)
-            j, errs = _osm_fetch(_osm_query(L, [350, 220, 300, 150, 250, 250], 60), 75)
-            if j is None: return out(502, {"ok": False, "erros": " ".join(errs)})
-            A = _osm_parse(j); res = {}
-            for kk in cells:
-                d = _osm_split(A, kk); _osm_put(kk, d, True); res[kk] = d
-            return out(200, {"ok": True, "cells": res})
+            res, errs, tinha = _osm_corredor(pts)
+            if res is None: return out(502, {"ok": False, "erros": " ".join(errs)})
+            return out(200, {"ok": True, "cells": res, "cache": 1 if tinha else 0})
         la, lo = float(q.get("lat", "x")), float(q.get("lon", "x")); key = _osm_cell(la, lo)
-        with OSM3D_LOCK: v = OSM3D.get(key)
-        if v and not v["pre"] and time.time() - v["t"] < 7 * 86400: return out(200, {"ok": True, "key": key, "d": v["d"], "cache": 1})
+        v = _osm_le(key, 90); _uso(key)
+        if v and not v["pre"] and time.time() - v["t"] < 21 * 86400: return out(200, {"ok": True, "key": key, "d": v["d"], "cache": 1})
         clat, clon = [float(x) for x in key.split(",")]
         for f in (1, .55):
             r = [int(x * f) for x in (700, 320, 600, 260, 450, 400)]
@@ -1670,7 +1764,7 @@ def lugares(h, q, head=False):
     try: i = int(q.get("b", "x"))
     except Exception: return out(400, b"faixa")
     if not 0 <= i < 5: return out(400, b"faixa")
-    fp = os.path.join(LUG_DIR, "f%d.tsv" % i)
+    dl = mapa_dir() or LUG_DIR; fp = os.path.join(dl, "f%d.tsv" % i)
     with LUG_LK:
         old = b""
         try:
@@ -1684,11 +1778,174 @@ def lugares(h, q, head=False):
                 rq = urllib.request.Request(u, data=urllib.parse.urlencode({"data": Q}).encode(), headers={"User-Agent": "cockpit-box/" + VERSION})
                 with urllib.request.urlopen(rq, timeout=45, context=CTX) as r: d = r.read()
                 if d.count(b"\n") < 5 or d.lstrip()[:1] == b"<": continue
-                os.makedirs(LUG_DIR, exist_ok=True)
+                os.makedirs(dl, exist_ok=True)
                 with open(fp + ".n", "wb") as f: f.write(d)
                 os.replace(fp + ".n", fp); return out(200, d)
             except Exception: continue
         return out(200, old) if old else out(502, b"sem resposta")
+
+# ===== v1.42: a box prepara o mapa das viagens =====
+# /mapa (POST {"pts":[[lat,lon],...]}): prepara a viagem inteira em segundo plano (ruas e edifícios, mosaicos e relevo)
+# /pacote (POST {"b":["v/14/x/y","t/14/x/y",...]}): até 80 blocos num só pedido; o que faltar vai buscar em paralelo
+# /estradas (POST {"pts":[...]}): autoestradas por onde se passou, para calcular as portagens
+def _usos():
+    U = MAPA.get("uso")
+    if U is None:
+        try:
+            with open(os.path.join(mapa_dir(), "uso.json")) as f: U = json.load(f)
+        except Exception: U = {}
+        MAPA["uso"] = U
+    return U
+
+def _uso(key):
+    """conta as zonas onde o carro anda, para as renovar de noite"""
+    try:
+        U = _usos(); x = U.setdefault(key, [0, 0])
+        if time.time() - x[1] > 6 * 3600:
+            x[0] += 1; x[1] = int(time.time())
+            if len(U) > 3000:
+                for k in sorted(U, key=lambda k: U[k][1])[:500]: U.pop(k, None)
+            _guarda(os.path.join(mapa_dir(), "uso.json"), json.dumps(U).encode())
+    except Exception: pass
+
+def _tj():
+    """endereço atual dos mosaicos (muda quando o mapa é atualizado)"""
+    if MAPA["tj"] and time.time() - MAPA["tjt"] < 86400: return MAPA["tj"]
+    with urllib.request.urlopen(urllib.request.Request("https://tiles.openfreemap.org/planet", headers={"User-Agent": "cockpit-box/" + VERSION}), timeout=15, context=CTX) as r: u = json.loads(r.read().decode())["tiles"][0]
+    if not u.startswith("https://tiles.openfreemap.org/"): raise ValueError("mosaicos")
+    MAPA["tj"], MAPA["tjt"] = u, time.time(); return u
+
+def _bloco(n, dias=30):
+    """um bloco do mapa (v = mosaico vetorial, comprimido; t = relevo): do disco ou da internet. b"" = não existe"""
+    m = MAPA_T.match(n); d = mapa_dir()
+    if not m or not d: return None
+    k, z, x, y = m.group(1), int(m.group(2)), int(m.group(3)), int(m.group(4))
+    if z > 14 or x >= 1 << z or y >= 1 << z: return None
+    fp = os.path.join(d, "m", "%s-%d-%d-%d" % (k, z, x, y)); velho = None
+    try:
+        with open(fp, "rb") as f: velho = f.read()
+        if k == "t" or time.time() - os.path.getmtime(fp) < dias * 86400: return velho
+    except OSError: pass
+    try:
+        u = _tj().replace("{z}", str(z)).replace("{x}", str(x)).replace("{y}", str(y)) if k == "v" else "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/%d/%d/%d.png" % (z, x, y)
+        with urllib.request.urlopen(urllib.request.Request(u, headers={"User-Agent": "cockpit-box/" + VERSION, "Accept-Encoding": "gzip"}), timeout=15, context=CTX) as r:
+            b = r.read(3000000) if r.status == 200 else b""
+        if k == "v" and b and b[:2] != b"\x1f\x8b": b = gzip.compress(b, 5)
+        _guarda(fp, b); return b
+    except urllib.error.HTTPError as e:
+        if e.code == 404: _guarda(fp, b""); return b""
+    except Exception: pass
+    return velho
+
+def _blocos(L, fios=6):
+    O = {}; F = list(L); lk = threading.Lock()
+    def um():
+        while True:
+            with lk:
+                if not F: return
+                n = F.pop()
+            O[n] = _bloco(n)
+    T = [threading.Thread(target=um, daemon=True) for _ in range(min(fios, max(1, len(F))))]
+    for t in T: t.start()
+    for t in T: t.join(60)
+    return O
+
+def _mz(la, lo, z):
+    n = 2 ** z; a = math.radians(la); return int((lo + 180) / 360 * n), int((1 - math.asinh(math.tan(a)) / math.pi) / 2 * n)
+
+def _blocos_rota(pts):
+    S = collections.OrderedDict()
+    for la, lo in pts:
+        for z in (10, 12, 13): S["v/%d/%d/%d" % ((z,) + _mz(la, lo, z))] = 1
+        x, y = _mz(la, lo, 14)
+        for a in (-1, 0, 1):
+            for b in (-1, 0, 1): S["v/14/%d/%d" % (x + a, y + b)] = S["t/14/%d/%d" % (x + a, y + b)] = 1
+    return list(S)
+
+def _metros(a, b):
+    return math.hypot((a[0] - b[0]) * 110540, (a[1] - b[1]) * 111320 * math.cos(math.radians(a[0])))
+
+def _passos(P, m):
+    """pontos de m em m metros ao longo do percurso"""
+    O = [P[0]]; falta = m
+    for i in range(1, len(P)):
+        a, b = P[i - 1], P[i]; d = _metros(a, b); f = 0.0
+        while d - f >= falta:
+            f += falta; falta = m; t = f / d; O.append([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t])
+        falta -= d - f
+    if _metros(O[-1], P[-1]) > 20: O.append(P[-1])
+    return O
+
+def _prepara(P, vez):
+    E = MAPA["est"] = {"km": 0, "blocos": 0, "troços": 0, "falhas": 0, "fim": False}
+    try:
+        Q = _passos(P, 150.0); E["km"] = round(len(Q) * .15, 1); N = 27; T = [Q[i:i + N + 1] for i in range(0, len(Q), N)]
+        for t in T:   # primeiro o que é rápido: mosaicos e relevo da viagem toda
+            if MAPA["rota"] != vez: return
+            E["blocos"] += sum(1 for v in _blocos(_blocos_rota(t[::5] + [t[-1]]), 4).values() if v is not None)
+        for t in T:
+            if MAPA["rota"] != vez: return
+            if len(t) < 2: continue
+            res, errs, tinha = _osm_corredor([[round(a, 5), round(b, 5)] for a, b in t], False); E["troços"] += 1
+            if res is None: E["falhas"] += 1; time.sleep(20)
+            elif not tinha: time.sleep(4)   # sem pressa: o OpenStreetMap é um serviço gratuito
+        mapa_limpa()
+    except Exception as e: E["erro"] = type(e).__name__
+    E["fim"] = True
+
+def _mapa_noite():
+    """de madrugada renova as zonas onde o carro passa mais vezes"""
+    while True:
+        time.sleep(1500)
+        try:
+            h = time.localtime()
+            if h.tm_hour not in (3, 4) or MAPA.get("noite") == h.tm_yday: continue
+            MAPA["noite"] = h.tm_yday
+            n = 0
+            for k, x in sorted(list(_usos().items()), key=lambda q: -q[1][0]):
+                if x[0] < 3 or n >= 40: break
+                v = _osm_le(k, 14)
+                if v and not v["pre"]: continue
+                la, lo = [float(c) for c in k.split(",")]; j, _ = _osm_fetch(_osm_query("%.5f,%.5f" % (la, lo), [700, 320, 600, 260, 450, 400], 25), 40); n += 1
+                if j is not None and not j.get("remark"): _osm_put(k, _osm_parse(j), False)
+                _blocos(_blocos_rota([[la, lo]]), 2); time.sleep(15)
+            mapa_limpa()
+        except Exception: pass
+
+def _ler_pts(h, maximo):
+    ln = int(h.headers.get("Content-Length") or 0)
+    if not 0 < ln <= 200000: raise ValueError("tamanho")
+    o = json.loads(h.rfile.read(ln).decode()); P = [[float(a), float(b)] for a, b in (o.get("pts") or [])[:maximo]]
+    if any(not (-85 < a < 85 and -180 <= b <= 180) for a, b in P): raise ValueError("pontos")
+    return o, P
+
+def mapa(h, path, q):
+    c = read_conf(); chave = c.get("chave", "").strip()
+    if not chave or q.get("k", "") != chave: h.close_connection = True; return _json_out(h, 403, {"ok": False, "motivo": "chave errada"})
+    try:
+        if path == "/mapa":
+            if h.command != "POST": return _json_out(h, 200, dict(MAPA["est"], ok=True, disco=bool(mapa_dir() and mapa_dir().startswith("/media/"))))
+            _, P = _ler_pts(h, 3000)
+            if len(P) < 2: return _json_out(h, 400, {"ok": False})
+            if sum(_metros(P[i - 1], P[i]) for i in range(1, len(P))) > 900000: return _json_out(h, 413, {"ok": False, "motivo": "comprido"})
+            MAPA["rota"] = vez = time.time(); threading.Thread(target=_prepara, args=(P, vez), daemon=True).start()
+            return _json_out(h, 200, {"ok": True, "disco": bool(mapa_dir() and mapa_dir().startswith("/media/"))})
+        if h.command != "POST": return _json_out(h, 405, {"ok": False})
+        if path == "/pacote":
+            o, _ = _ler_pts(h, 0); L = [n for n in dict.fromkeys(o.get("b") or []) if isinstance(n, str) and MAPA_T.match(n)][:80]; O = _blocos(L, 8)
+            I = [[n, len(O[n])] for n in L if O.get(n) is not None]; cab = json.dumps(I, separators=(",", ":")).encode()
+            h.send_response(200); h.send_header("Content-Type", "application/octet-stream"); h.send_header("Content-Length", str(4 + len(cab) + sum(x[1] for x in I)))
+            h.send_header("Access-Control-Allow-Origin", "*"); h.send_header("Cache-Control", "no-store"); h.end_headers(); h.wfile.write(struct.pack(">I", len(cab)) + cab)
+            for n, _ in I: h.wfile.write(O[n])
+            return
+        if path == "/estradas":
+            _, P = _ler_pts(h, 200)
+            if len(P) < 2: return _json_out(h, 400, {"ok": False})
+            j, errs = _osm_fetch('[out:json][timeout:50];way["highway"="motorway"](around:70,%s);out tags geom;' % ",".join("%.5f,%.5f" % (a, b) for a, b in P), 60)
+            if j is None or j.get("remark"): return _json_out(h, 502, {"ok": False, "erros": " ".join(errs)})
+            return _json_out(h, 200, {"ok": True, "w": [{"r": (e.get("tags") or {}).get("ref", ""), "t": (e.get("tags") or {}).get("toll", ""), "p": [[round(g["lat"], 5), round(g["lon"], 5)] for g in e.get("geometry") or [] if g]} for e in j.get("elements", []) if e.get("type") == "way"]})
+    except Exception as e: h.close_connection = True; return _json_out(h, 500, {"ok": False, "motivo": type(e).__name__})
+    return _json_out(h, 404, {"ok": False})
 
 def radio_logo(h, q, head=False):
     c = read_conf(); chave = c.get("chave", "").strip()
@@ -1854,6 +2111,8 @@ def lan_server(c):
                 return lugares(self, q, head)
             if u.path == "/osm3d":
                 return osm3d(self, q)
+            if u.path in ("/mapa", "/pacote", "/estradas"):
+                return mapa(self, u.path, q)
             if u.path == "/viagem" or u.path.startswith("/v/"):
                 return viagem(self, u.path, q)
             if u.path in ("/sync", "/turn"):
@@ -2286,6 +2545,7 @@ def start_box_disk():
     threading.Thread(target=rec_worker, args=(c,), daemon=True).start()
     threading.Thread(target=lan_server, args=(c,), daemon=True).start()
     threading.Thread(target=vigia_avisos, args=(c,), daemon=True).start()
+    threading.Thread(target=_mapa_noite, daemon=True).start()
     if c.get("turn", "1") != "0" and c.get("chave", "").strip() and c.get("dominio", "").strip():
         try:
             import turn_box
