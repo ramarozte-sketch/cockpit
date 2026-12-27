@@ -16,7 +16,7 @@ import urllib.error, urllib.parse, urllib.request
 try: import gzip
 except ImportError: gzip = None   # imagem sem python3-compression: o mapa fica só em memória
 
-VERSION = "1.45"
+VERSION = "1.46"
 CONF = os.environ.get("COCKPIT_YT_CONF", "/etc/cockpit-yt.conf")
 ALPH = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 MAXH = 480
@@ -1619,10 +1619,10 @@ def mapa_dir():
     cand.append(("/tmp/cockpit-mapa", 25))
     for d, mb in cand:
         try:
-            for x in ("z", "m"): os.makedirs(os.path.join(d, x), exist_ok=True)
+            for x in ("z", "m", "h"): os.makedirs(os.path.join(d, x), exist_ok=True)
             t = os.path.join(d, ".w")
             with open(t, "w") as f: f.write("1")
-            os.remove(t); MAPA["dir"], MAPA["max"] = d, mb * 1048576; MAPA["usado"] = sum(e.stat().st_size for x in ("z", "m") for e in os.scandir(os.path.join(d, x))); return d
+            os.remove(t); MAPA["dir"], MAPA["max"] = d, mb * 1048576; MAPA["usado"] = sum(e.stat().st_size for x in ("z", "m", "h") for e in os.scandir(os.path.join(d, x))); return d
         except Exception: continue
     return None
 
@@ -1643,7 +1643,7 @@ def mapa_limpa():
     d = mapa_dir()
     if not d: return
     L = []
-    for x in ("z", "m"):
+    for x in ("z", "m", "h"):
         for e in os.scandir(os.path.join(d, x)):
             try: st = e.stat(); L.append((max(st.st_mtime, st.st_atime), st.st_size, e.path))
             except OSError: pass
@@ -1927,6 +1927,7 @@ def _prepara(P, vez):
             if MAPA["rota"] != vez: return
             if len(t) < 2: continue
             res, errs, tinha = _osm_corredor([[round(a, 5), round(b, 5)] for a, b in t], False); E["troços"] += 1
+            _tel_pede([k for k in _tel_rota(t) if not _tel_le(k)])   # v1.46: telhados e alturas pela fotografia aérea, já com as casas deste troço
             if res is None: E["falhas"] += 1; time.sleep(20)
             elif not tinha: time.sleep(4)   # sem pressa: o OpenStreetMap é um serviço gratuito
         mapa_limpa()
@@ -1948,7 +1949,7 @@ def _mapa_noite():
                 if v and not v["pre"]: continue
                 la, lo = [float(c) for c in k.split(",")]; j, _ = _osm_fetch(_osm_query("%.5f,%.5f" % (la, lo), [700, 320, 600, 260, 450, 400], 25), 40); n += 1
                 if j is not None and not j.get("remark"): _osm_put(k, _osm_parse(j), False)
-                _blocos(_blocos_rota([[la, lo]]), 2); time.sleep(15)
+                _blocos(_blocos_rota([[la, lo]]), 2); _tel_pede([k for k in _tel_rota([[la, lo]]) if not _tel_le(k)]); time.sleep(15)
             mapa_limpa()
         except Exception: pass
 
@@ -1986,6 +1987,444 @@ def mapa(h, path, q):
             return _json_out(h, 200, {"ok": True, "w": [{"r": (e.get("tags") or {}).get("ref", ""), "t": (e.get("tags") or {}).get("toll", ""), "p": [[round(g["lat"], 5), round(g["lon"], 5)] for g in e.get("geometry") or [] if g]} for e in j.get("elements", []) if e.get("type") == "way"]})
     except Exception as e: h.close_connection = True; return _json_out(h, 500, {"ok": False, "motivo": type(e).__name__})
     return _json_out(h, 404, {"ok": False})
+
+# ===== v1.46: a box lê a fotografia aérea (telhados, cor e altura das casas) em vez do carro =====
+# /telhados (POST {"t":["x/y",...]}, quadrados de zoom 16): devolve o que já está feito e põe o resto na fila.
+# As contas correm num processo à parte, com prioridade mínima, para não atrapalhar o vídeo. São as mesmas do Cockpit (fsdgl.js, «FA»).
+TEL_N = 768; TEL_T = re.compile(r"^(\d{1,5})/(\d{1,5})$"); TEL = {"p": None, "lk": threading.Lock(), "fila": {}}
+TEL_S = [("https://cartografia.dgterritorio.gov.pt/wms/ortos2025?", "Ortos2025-RGB"), ("https://geo.dgterritorio.gov.pt/wms/ortos2025?", "Ortos2025-RGB"), ("https://cartografia.dgterritorio.gov.pt/wms/ortos2018?", "Ortos2018-RGB")]
+def _b36(n):
+    s = ""; a = abs(n)
+    while True:
+        a, r = divmod(a, 36); s = "0123456789abcdefghijklmnopqrstuvwxyz"[r] + s
+        if not a: return ("-" if n < 0 else "") + s
+def _jr(v): return math.floor(v + .5)   # Math.round do JavaScript
+def _tx(lo): return (lo + 180) / 360 * 65536
+def _ty(la): a = math.radians(la); return (1 - math.log(math.tan(a) + 1 / math.cos(a)) / math.pi) / 2 * 65536
+def _tel_dentro(la, lo): return 36.7 < la < 42.3 and -9.7 < lo < -6.1
+
+def _tel_pasta():
+    d = mapa_dir()
+    if not d: return None
+    h = os.path.join(d, "h"); os.makedirs(h, exist_ok=True); return h
+
+def _tel_le(k):
+    """resultado guardado de um quadrado, ou None"""
+    d = _tel_pasta(); m = TEL_T.match(k)
+    if not d or not m: return None
+    try:
+        with open(os.path.join(d, "%s-%s.json" % m.groups()), encoding="utf-8") as f: v = json.load(f)
+        return v if time.time() - v["t"] < 200 * 86400 else None
+    except Exception: return None
+
+def _tel_pede(L, urgente=False):
+    """manda quadrados para o processo que faz as contas (arranca-o se preciso)"""
+    with TEL["lk"]:
+        ag = time.time(); F = TEL["fila"]
+        for k in [k for k, t in F.items() if ag - t > 1800]: F.pop(k, None)
+        L = [k for k in L if TEL_T.match(k) and (urgente or k not in F)]
+        if not L: return
+        p = TEL["p"]
+        try:
+            if p is None or p.poll() is not None:
+                import subprocess
+                p = TEL["p"] = subprocess.Popen([sys.executable, os.path.abspath(__file__), "telhados"], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True)
+            for k in L: F[k] = ag; p.stdin.write((("!" if urgente else "") + k + "\n").encode())
+            p.stdin.flush()
+        except Exception as e:
+            TEL["p"] = None; ylog("telhados: %s" % type(e).__name__)
+
+def _tel_rota(P):
+    """quadrados à volta do percurso (o carro mostra casas até ~430 m)"""
+    S = collections.OrderedDict()
+    for la, lo in P:
+        if not _tel_dentro(la, lo): continue
+        x, y = _tx(lo), _ty(la); S["%d/%d" % (x, y)] = 1
+        for a, b in ((.45, 0), (-.45, 0), (0, .45), (0, -.45)): S["%d/%d" % (x + a, y + b)] = 1
+    return list(S)
+
+def telhados(h, q):
+    try:
+        o, _ = _ler_pts(h, 0); L = [k for k in dict.fromkeys(o.get("t") or []) if isinstance(k, str) and TEL_T.match(k)][:80]; R = {}; F = []
+        for k in L:
+            v = _tel_le(k)
+            if v: R[k] = v["r"]
+            if not v or not v.get("z") and time.time() - v["t"] > 3600: F.append(k)
+        if F: _tel_pede(F, True)
+        return _json_out(h, 200, {"ok": True, "r": R, "f": [k for k in F if k not in R]})
+    except Exception as e: h.close_connection = True; return _json_out(h, 500, {"ok": False, "motivo": type(e).__name__})
+
+def _png(b):
+    """PNG RGB de 8 bits -> pixels (só se não houver ffmpeg)"""
+    import zlib
+    w, hh, bits, cor = struct.unpack(">IIBB", b[16:26]); i = 8; Z = b""
+    if bits != 8 or cor not in (2, 6): return None
+    while i < len(b):
+        n = struct.unpack(">I", b[i:i + 4])[0]
+        if b[i + 4:i + 8] == b"IDAT": Z += b[i + 8:i + 8 + n]
+        i += 12 + n
+    D = zlib.decompress(Z); c = 3 if cor == 2 else 4; s = w * c; ant = bytearray(s); O = bytearray()
+    for y in range(hh):
+        f = D[y * (s + 1)]; L = bytearray(D[y * (s + 1) + 1:(y + 1) * (s + 1)])
+        if f == 1:
+            for i in range(c, s): L[i] = (L[i] + L[i - c]) & 255
+        elif f == 2:
+            for i in range(s): L[i] = (L[i] + ant[i]) & 255
+        elif f == 3:
+            for i in range(s): L[i] = (L[i] + (((L[i - c] if i >= c else 0) + ant[i]) >> 1)) & 255
+        elif f == 4:
+            for i in range(s):
+                a = L[i - c] if i >= c else 0; u = ant[i]; d = ant[i - c] if i >= c else 0; pa, pb, pc = abs(u - d), abs(a - d), abs(a + u - 2 * d)
+                L[i] = (L[i] + (a if pa <= pb and pa <= pc else u if pb <= pc else d)) & 255
+        ant = L
+        if c == 3: O += L
+        else:
+            R = bytearray(w * 3); R[0::3], R[1::3], R[2::3] = L[0::4], L[1::4], L[2::4]; O += R
+    return bytes(O)
+
+def _mvt_casas(b, z, x, y):
+    """plantas dos edifícios de um mosaico vetorial, com as mesmas coordenadas que o carro vê"""
+    if b[:2] == b"\x1f\x8b": b = gzip.decompress(b)
+    def var(b, i):
+        r = s = 0
+        while True:
+            c = b[i]; i += 1; r |= (c & 127) << s; s += 7
+            if c < 128: return r, i
+    def campos(b):
+        i = 0; n = len(b)
+        while i < n:
+            t, i = var(b, i); w = t & 7
+            if w == 0: v, i = var(b, i)
+            elif w == 2: l, i = var(b, i); v = b[i:i + l]; i += l
+            elif w == 5: v = b[i:i + 4]; i += 4
+            elif w == 1: v = b[i:i + 8]; i += 8
+            else: return
+            yield t >> 3, v
+    O = []
+    for f, L in campos(b):
+        if f != 3: continue
+        C = list(campos(L)); nome = next((v for k, v in C if k == 1), b"")
+        if nome != b"building": continue
+        ext = next((v for k, v in C if k == 5), 4096); K = [v.decode("utf-8", "replace") for k, v in C if k == 3]; V = []
+        for v in [v for k, v in C if k == 4]:
+            n = 0
+            for a, w in campos(v):
+                if a in (4, 5): n = w
+                elif a == 6: n = (w >> 1) ^ -(w & 1)
+                elif a == 3: n = struct.unpack("<d", w)[0]
+                elif a == 2: n = struct.unpack("<f", w)[0]
+            V.append(n)
+        size = ext * 2 ** z
+        def proj(px, py): return [360 / math.pi * math.atan(math.exp((1 - (py + ext * y) * 2 / size) * math.pi)) - 90, (px + ext * x) * 360 / size - 180]
+        for f2 in [v for k, v in C if k == 2]:
+            G = T = b""; tp = 0
+            for a, w in campos(f2):
+                if a == 4: G = w
+                elif a == 2: T = w
+                elif a == 3: tp = w
+            if tp != 3: continue
+            tg = []; i = 0
+            while i < len(T): v, i = var(T, i); tg.append(v)
+            hh = 0
+            for a in range(0, len(tg) - 1, 2):
+                if K[tg[a]] == "render_height": hh = V[tg[a + 1]] or 0
+            R = []; P = None; i = cx = cy = 0
+            while i < len(G):
+                c, i = var(G, i); op, n = c & 7, c >> 3
+                if op == 7:
+                    if P: P.append(P[0]); R.append(P); P = None
+                    continue
+                for _ in range(n):
+                    a, i = var(G, i); e, i = var(G, i); cx += (a >> 1) ^ -(a & 1); cy += (e >> 1) ^ -(e & 1)
+                    if op == 1: P = [(cx, cy)]
+                    elif P is not None: P.append((cx, cy))
+            sin = None
+            for P in R:   # só o contorno de fora de cada polígono
+                A = sum(P[j][0] * P[j + 1][1] - P[j + 1][0] * P[j][1] for j in range(len(P) - 1))
+                if not A: continue
+                if sin is None: sin = A > 0
+                if (A > 0) == sin: O.append({"pts": [proj(*p) for p in P], "lv": _jr(hh / 3.1) if hh > 7.5 else 0})
+    return O
+
+class Telhados:
+    """as contas da fotografia aérea, iguais às do Cockpit"""
+    KY = 110540
+    def __init__(self): self.C = collections.OrderedDict(); self.sol = None; self.lim = 0; self.via = 0; self.falhas = 0; self.zonas = collections.OrderedDict()
+    def foto(self, x, y, rede=True):
+        k = (x, y)
+        if k in self.C: self.C.move_to_end(k); return self.C[k]
+        if not rede: return None
+        import shutil, subprocess
+        W = 20037508.342789244; q = 2 * W / 65536; bb = ",".join("%.2f" % v for v in (x * q - W, W - (y + 1) * q, (x + 1) * q - W, W - y * q)); ff = shutil.which("ffmpeg"); err = None
+        for n in range(len(TEL_S)):
+            b, l = TEL_S[(self.via + n) % len(TEL_S)]
+            try:
+                u = b + "service=WMS&version=1.3.0&request=GetMap&layers=%s&styles=&crs=EPSG:3857&bbox=%s&width=%d&height=%d&format=image/%s" % (l, bb, TEL_N, TEL_N, "jpeg" if ff else "png")
+                with urllib.request.urlopen(urllib.request.Request(u, headers={"User-Agent": "cockpit-box/" + VERSION}), timeout=25, context=CTX) as r:
+                    if "image" not in (r.headers.get("Content-Type") or ""): raise ValueError("resposta")
+                    im = r.read(6000000)
+                d = subprocess.run([ff, "-v", "error", "-threads", "1", "-i", "pipe:0", "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1"], input=im, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=40).stdout if ff else _png(im)
+                if not d or len(d) != TEL_N * TEL_N * 3: raise ValueError("imagem")
+                self.via = (self.via + n) % len(TEL_S); s = d[::3 * 404]; g = d[1::3 * 404]; v = d[2::3 * 404]
+                if sum(1 for a, c, e in zip(s, g, v) if a > 250 and c > 250 and e > 250 or a + c + e < 6) > len(s) * .97: d = b""
+                self.C[k] = d
+                while len(self.C) > 10: self.C.popitem(last=False)
+                return d
+            except Exception as e: err = e
+        raise IOError(type(err).__name__)
+    def cor(self, la, lo):
+        fx, fy = _tx(lo), _ty(la); d = self.C.get((int(fx), int(fy)))
+        if not d: return None
+        i = (int(fy % 1 * TEL_N) * TEL_N + int(fx % 1 * TEL_N)) * 3; return d[i], d[i + 1], d[i + 2]
+    def planta(self, b):
+        ca, co = b["c"]; kx = 111320 * math.cos(math.radians(ca)); P = [((p[1] - co) * kx, (p[0] - ca) * self.KY) for p in b["pts"][:-1]]; n = len(P)
+        A = sum(P[i][0] * P[(i + 1) % n][1] - P[(i + 1) % n][0] * P[i][1] for i in range(n)); s = 1 if A > 0 else -1; W = []
+        for i in range(n):
+            a, c = P[i], P[(i + 1) % n]; dx, dy = c[0] - a[0], c[1] - a[1]; l = math.hypot(dx, dy) or 1; W.append((a[0], a[1], dx, dy, l, s * dy / l, -s * dx / l))
+        b["kx"], b["P"], b["A"], b["W"] = kx, P, abs(A / 2), W
+    def ve(self, b):
+        """tipo e cor do telhado: t = telha, p = cobertura plana, c = cinzento com duas águas, ? = não se percebe"""
+        ca, co = b["c"]; kx, P = b["kx"], b["P"]; n = len(P); X = [p[0] for p in P]; Y = [p[1] for p in P]; x0, x1, y0, y1 = min(X), max(X), min(Y), max(Y); bl = 0; ux, uy = 1, 0
+        for w in b["W"]:
+            if w[4] > bl: bl = w[4]; ux, uy = w[2] / bl, w[3] / bl
+        sp = max(.7, math.sqrt(b["A"] / 500)); tot = val = te = 0; sl = sat = s2 = 0.0; RG = [0, 0, 0]; RT = [0, 0, 0]; H = [0.0] * 4; HN = [0] * 4; y = y0
+        ax = _tx(co); esc = 65536 / 360 / kx; N = TEL_N
+        while y <= y1:
+            yy = y / .84; K = []
+            for i in range(n):
+                a, c = P[i], P[i - 1]
+                if (a[1] > yy) != (c[1] > yy): K.append(((c[0] - a[0]) * (yy - a[1]) / (c[1] - a[1]) + a[0]) * .84)
+            if K:
+                K.sort(); fy = _ty(ca + y / self.KY); ty = int(fy); ln = int((fy - ty) * N) * N
+                for j in range(0, len(K) - 1, 2):
+                    m = max(0, math.ceil((K[j] - x0) / sp - 1e-9)); x = x0 + m * sp
+                    while x < K[j + 1] and x <= x1:
+                        tot += 1; fx = ax + x * esc; tx = int(fx); d = self.C.get((tx, ty))
+                        if d:
+                            i = (ln + int((fx - tx) * N)) * 3; r, g, v = d[i], d[i + 1], d[i + 2]; l = (r + g + v) / 3
+                            if not (l < 30 or g > r * 1.05 and g > v * 1.05):
+                                val += 1; sl += l; s2 += l * l; RG[0] += r; RG[1] += g; RG[2] += v; mx, mn = max(r, g, v), min(r, g, v); sat += (mx - mn) / mx
+                                if r > g * 1.14 and (r - v) / r > .18 and g >= v * .9: te += 1; RT[0] += r; RT[1] += g; RT[2] += v
+                                a = 0 if x * ux + y * uy > 0 else 1; c = 2 if -x * uy + y * ux > 0 else 3; H[a] += l; HN[a] += 1; H[c] += l; HN[c] += 1
+                        x += sp
+            y += sp
+        if val < 10 or val < tot * .4: return "?", None, 0
+        f = te / val; c = [q / val for q in RG]; sd = math.sqrt(max(0, s2 / val - (sl / val) ** 2)); me = 1 if val > 60 and f < .1 and sd < 21 else 0
+        if f >= .45: return "t", [q / te for q in RT], 0
+        if f > .22: return "?", None, 0
+        m = [H[i] / HN[i] if HN[i] else 0 for i in range(4)]; dif = max(abs(m[0] - m[1]) / max(m[0], m[1], 1), abs(m[2] - m[3]) / max(m[2], m[3], 1))
+        return ("c" if dif > .17 and sat / val < .2 and sl / val < 150 else "p"), c, me
+    def lado(self, am, az, d, cs, mi):
+        s = n = 0; ux, uy = math.sin(az), math.cos(az)
+        for b in am:
+            for w in b["W"]:
+                if w[5] * ux + w[6] * uy < cs or w[4] < mi: continue
+                p = self.cor(b["c"][0] + (w[1] + w[3] / 2 + uy * d) / self.KY, b["c"][1] + (w[0] + w[2] / 2 + ux * d) / b["kx"])
+                if p: s += sum(p) / 3; n += 1
+        return s / n if n > 6 else None
+    def raios(self, b, az, mx):
+        ux, uy = math.sin(az), math.cos(az); O = []; nT = 0; ca, co = b["c"]; kx = b["kx"]; C = self.C; N = TEL_N; ax = _tx(co); ex = 65536 / 360 / kx
+        ay = _ty(ca); ey = -65536 / 360 / self.KY / math.cos(math.radians(ca))   # a poucos metros da casa a escala é constante
+        def le(d):
+            fx = ax + (x0 + ux * d) * ex; fy = ay + (y0 + uy * d) * ey; tx, ty = int(fx), int(fy); f = C.get((tx, ty))
+            if not f: return None
+            i = (int((fy - ty) * N) * N + int((fx - tx) * N)) * 3; return f[i] + f[i + 1] + f[i + 2] < lim[(tx, ty)]
+        lim = self.lims
+        for w in b["W"]:
+            if w[5] * ux + w[6] * uy < .45 or w[4] < 2: continue
+            n = min(12, max(1, _jr(w[4] / 1.6)))
+            for i in range(n):
+                t = (i + .5) / n; x0, y0 = w[0] + w[2] * t, w[1] + w[3] * t; nT += 1
+                if not mx:
+                    a, c = le(1.4), le(2.4)
+                    if a is not None and c is not None: O.append((.5 if a else 0) + (.5 if c else 0))
+                    continue
+                if not le(1.3): continue
+                d = 1.3; f = 0; s = 1.9
+                while s < mx:
+                    if le(s): d = s; f = 0
+                    else:
+                        f += 1
+                        if f > 1: break
+                    s += .6
+                O.append(d + .3)
+        return O, nT
+    def limites(self):
+        self.lims = {}
+        for k, d in self.C.items():
+            if not d: continue
+            if self.lim: self.lims[k] = self.lim * 3; continue
+            L = sorted((d[i] + d[i + 1] + d[i + 2]) / 3 for i in range(0, len(d) - 2, 3 * 331)); self.lims[k] = min(80, (L[len(L) // 2] or 120) * .58) * 3
+    def alturas(self, F):
+        """altura pelo comprimento da sombra, acertada pelas casas de que se sabe o número de pisos"""
+        V = [b for b in F if len(b["pts"]) > 4 and 45 < b["A"] < 3000]
+        if len(V) < 12 and not self.sol: return
+        if len(V) >= 12:
+            am = V[::math.ceil(len(V) / 90)] if len(V) > 90 else V; LD = []; self.lim = 0; gm = 0
+            for g in range(-180, 180, 15):
+                a, c = self.lado(am, math.radians(g), 1.1, .75, 4), self.lado(am, math.radians(g), 2, .75, 4)
+                if a is not None and c is not None: LD.append((g, (a + c) / 2))
+            if len(LD) > 12:
+                mi = min([q for q in LD if abs(q[0]) <= 90] or [(0, 1e9)], key=lambda q: q[1]); ma = [q[1] for q in LD if abs((q[0] - mi[0] + 540) % 360 - 180) > 110]; M = sum(ma) / len(ma) if ma else 0; gm = mi[0]
+                if M and mi[1] / M < .82: self.lim = (mi[1] * .55 + M * .45) * .94
+            self.limites(); S = []
+            for g in range(-90, 91, 10):
+                O = [v for b in am for v in self.raios(b, math.radians(g), 0)[0]]; S.append((g, sum(O) / len(O) if O else 0))
+            top = max(S, key=lambda q: q[1]); med = sum(q[1] for q in S) / len(S)
+            if top[1] < .4 or top[1] < med * 1.12 or self.lim and abs(top[0] - gm) > 35: self.lim = 0; return
+            az = math.radians(top[0]); D = []
+            for b in V:
+                O, nT = self.raios(b, az, 45)
+                if len(O) < 3 or len(O) < nT * .4: continue
+                O.sort(); b["ls"] = O[int(len(O) * .7)]; D.append(b)
+            cn = sorted((b["lv"] * 3.1 + .5) / b["ls"] for b in D if b["lv"] > 0); cs = sorted(6 / b["ls"] for b in D if not b["lv"] > 0 and 60 < b["A"] < 220)
+            k = cn[len(cn) // 2] if len(cn) >= 4 else cs[len(cs) // 2] if len(cs) >= 8 else self.sol[1] if self.sol else 0
+            if not k: return
+            k = max(.6, min(3.4, k)); self.sol = (az, k)
+            for b in D: b["hs"] = max(2.5, min(60, b["ls"] * k))
+            return
+        self.limites()
+        for b in V:
+            O, nT = self.raios(b, self.sol[0], 45)
+            if len(O) < 3 or len(O) < nT * .4: continue
+            O.sort(); b["hs"] = max(2.5, min(60, O[int(len(O) * .7)] * self.sol[1]))
+    def casas(self, x, y):
+        """edifícios com o centro dentro do quadrado: os do OpenStreetMap guardados na box e os que só o mapa vetorial tem"""
+        lat = lambda v: math.degrees(math.atan(math.sinh(math.pi * (1 - 2 * v / 65536)))); lon = lambda v: v / 65536 * 360 - 180; O = {}; perto = {}; nz = 0; Z = set()
+        a = lat(y + 1)
+        while a < lat(y) + OSM3D_GRID / 2:
+            o = lon(x)
+            while o < lon(x + 1) + OSM3D_GRID / 2: Z.add(_osm_cell(a, o)); o += OSM3D_GRID / 2
+            a += OSM3D_GRID / 2
+        def mete(b, mapa):
+            p = b.get("pts") or []; m = len(p) - 1
+            if m < 3: return
+            sa = so = 0.0
+            for i in range(m): sa += p[i][0]; so += p[i][1]
+            ca, co = sa / m, so / m
+            if int(_tx(co)) != x or int(_ty(ca)) != y: return
+            k = _b36(_jr(ca * 2e4)) + _b36(_jr(-co * 2e4)); g = (int(ca * 2e4), int(co * 2e4))
+            if k in O: return
+            if mapa:
+                for i in (-1, 0, 1):
+                    for j in (-1, 0, 1):
+                        for q in perto.get((g[0] + i, g[1] + j), ()):
+                            if _metros(q, (ca, co)) < 2.5: return
+            perto.setdefault(g, []).append((ca, co)); O[k] = {"pts": p, "c": (ca, co), "lv": float(b.get("lv") or 0)}
+        for z in Z:
+            v = _osm_le(z, 400)
+            if v:
+                nz += 1
+                for b in v["d"].get("bld") or []: mete(b, False)
+        X = {(x // 4, y // 4)}   # o mosaico vetorial de zoom 14 cobre 4 x 4 quadrados
+        for a, b in X:
+            m = _bloco("v/14/%d/%d" % (a, b), 60)
+            if m:
+                if (a, b) not in self.zonas:
+                    self.zonas[(a, b)] = _mvt_casas(m, 14, a, b)
+                    while len(self.zonas) > 3: self.zonas.popitem(last=False)
+                for q in self.zonas[(a, b)]: mete(q, True)
+        return O, nz >= len(Z) * .6
+    def quadrado(self, k):
+        x, y = [int(v) for v in TEL_T.match(k).groups()]; O, z = self.casas(x, y); R = {}
+        if O:
+            for i in (0, 1, -1):   # os vizinhos servem para as casas da borda e para as sombras
+                for j in (0, 1, -1):
+                    if i or j:
+                        if not (i and j) and (x + i, y + j) not in self.C and len(O) > 30:
+                            try: self.foto(x + i, y + j)
+                            except IOError: pass
+                    else: self.foto(x, y)
+            if self.foto(x, y):
+                L = list(O.values())
+                for b in L: self.planta(b); b["v"] = self.ve(b)
+                self.alturas(L)
+                for q, b in O.items():
+                    v, c, me = b["v"]; s = v if v == "?" else v + "".join("%x" % max(0, min(15, _jr(n / 17))) for n in c) + str(me)
+                    R[q] = s + ("h" + _b36(_jr(b["hs"] * 2)) if b.get("hs") else "")
+        _guarda(os.path.join(_tel_pasta(), "%d-%d.json" % (x, y)), json.dumps({"t": time.time(), "z": 1 if z else 0, "r": R}, separators=(",", ":")).encode()); return len(R)
+
+def telhados_processo():
+    """processo à parte: lê quadrados do stdin e faz as contas, com a prioridade mais baixa"""
+    try: os.nice(17)
+    except Exception: pass
+    A, B, lk = collections.deque(), collections.deque(), threading.Condition(); fim = [False]
+    def le():
+        for l in sys.stdin:
+            l = l.strip()
+            with lk:
+                if l.startswith("!"):
+                    if l[1:] not in A: A.append(l[1:])
+                elif l and l not in B: B.append(l)
+                lk.notify()
+        with lk: fim[0] = True; lk.notify()
+    threading.Thread(target=le, daemon=True).start(); T = Telhados(); mal = 0
+    while True:
+        with lk:
+            t0 = time.time()
+            while not A and not B:
+                if fim[0] or time.time() - t0 > 900: return
+                lk.wait(30)
+            if fim[0]: return   # o serviço principal parou
+            k = A.popleft() if A else B.popleft()
+        v = _tel_le(k)
+        if v and (v.get("z") or time.time() - v["t"] < 3600): continue
+        try: T.quadrado(k); mal = 0; time.sleep(.2)
+        except Exception:
+            mal += 1
+            if mal >= 4: time.sleep(300); mal = 0
+            else: time.sleep(3)
+
+# condicionamentos de trânsito de Lisboa: a lista (milhares de linhas) é lida aqui e o carro só recebe os que estão ativos
+LXC = {"t": 0, "L": [], "u": None, "lk": threading.Lock(), "n": 0}
+def _lx_data(s):
+    m = re.search(r"(\d{4})-(\d\d)-(\d\d)(?:[T ](\d\d):(\d\d))?", str(s or ""))
+    if not m:
+        m = re.match(r"\s*(\d{10}|\d{13})\s*$", str(s or "")); return (int(m.group(1)) / (1000 if len(m.group(1)) == 13 else 1)) if m else None
+    try: return time.mktime((int(m.group(1)), int(m.group(2)), int(m.group(3)), int(m.group(4) or 23), int(m.group(5) or 59), 0, 0, 0, -1))
+    except Exception: return None
+
+def _lx_le(t, agora):
+    import ast, csv, io
+    try: csv.field_size_limit(4000000)
+    except Exception: pass
+    R = csv.DictReader(io.StringIO(t), delimiter=";" if t[:400].count(";") > t[:400].count(",") else ","); O = []; n = 0
+    for r in R:
+        n += 1; r = {str(k or "").strip().lower(): v for k, v in r.items()}; f = _lx_data(r.get("periodos_condicionamentos['date_max']"))
+        if f is None or f < agora: continue   # sem data de fim conhecida não se mostra: podia ser de há anos
+        P = [d for d in (_lx_data(m) for m in re.findall(r"date_min['\"]*\s*:\s*['\"]?([^'\",}]+)", str(r.get("periodos_condicionamentos") or ""))) if d]
+        if P and min(P) > agora + 43200: continue
+        g = r.get("position") or ""
+        try: g = json.loads(g)
+        except Exception:
+            try: g = ast.literal_eval(g)
+            except Exception: continue
+        if isinstance(g, dict) and g.get("type") == "Feature": g = g.get("geometry")
+        c = g.get("coordinates") if isinstance(g, dict) else g
+        try:
+            while isinstance(c[0], (list, tuple)) and isinstance(c[0][0], (list, tuple)): c = c[0]
+            if not isinstance(c[0], (list, tuple)): c = [c]
+            a, b = c[0], c[-1]; a, b = [float(a[0]), float(a[1])], [float(b[0]), float(b[1])]
+        except Exception: continue
+        if not (38.68 <= a[1] <= 38.81 and -9.24 <= a[0] <= -9.08): continue
+        O.append({"id": str(r.get("entity_id") or n), "a": [a[1], a[0]], "b": [b[1], b[0]], "r": str(r.get("restricao_circulacao") or "")[:80], "i": str(r.get("impacto") or "")[:40], "m": str(r.get("morada") or "")[:80], "o": str(r.get("motivo") or "")[:120]})
+        if len(O) >= 400: break
+    return O, n
+
+def lisboa(h, q):
+    n = int(h.headers.get("Content-Length") or 0)
+    if 0 < n < 100000: h.rfile.read(n)
+    with LXC["lk"]:
+        if time.time() - LXC["t"] > 1200:
+            LXC["t"] = time.time() - 900   # se falhar, volta a tentar ao fim de 5 minutos
+            try:
+                def vai(u, n):
+                    with urllib.request.urlopen(urllib.request.Request(u, headers={"User-Agent": "cockpit-box/" + VERSION}), timeout=25, context=CTX) as r: return r.read(n).decode("utf-8-sig", "replace")
+                j = json.loads(vai("https://dados.cm-lisboa.pt/api/3/action/package_show?id=condicionamentos-de-transito", 2000000)); R = (j.get("result") or {}).get("resources") or []
+                u = next((r["url"] for r in R if "csv" in (str(r.get("format")) + str(r.get("url"))).lower()), None)
+                if u and re.match(r"https?://[\w.-]*cm-lisboa\.pt/", u): LXC["L"], LXC["n"] = _lx_le(vai(u, 20000000), time.time()); LXC["t"] = time.time()
+            except Exception as e: ylog("lisboa: %s" % type(e).__name__)
+        return _json_out(h, 200, {"ok": True, "l": LXC["L"], "linhas": LXC["n"]})
 
 def radio_logo(h, q, head=False):
     c = read_conf(); chave = c.get("chave", "").strip()
@@ -2286,6 +2725,10 @@ def lan_server(c):
                 ch = c.get("chave", "").strip()
                 if not ch or not hmac.compare_digest(q.get("k", "").encode(), ch.encode()): return self._j({"ok": False, "motivo": "chave errada"}, 403)
                 return relatos(self, q)
+            if u.path in ("/telhados", "/lisboa"):
+                ch = c.get("chave", "").strip()
+                if not ch or not hmac.compare_digest(q.get("k", "").encode(), ch.encode()): self.close_connection = True; return self._j({"ok": False, "motivo": "chave errada"}, 403)
+                return telhados(self, q) if u.path == "/telhados" else lisboa(self, q)
             if u.path == "/locais":
                 return locais(self, q, head)
             if u.path == "/osm3d":
@@ -2811,6 +3254,7 @@ if __name__ == "__main__":
     if len(sys.argv) > 1 and sys.argv[1] == "transcodificacao":
         url = sys.argv[2] if len(sys.argv) > 2 and sys.argv[2] != "ultimo" else canal_atual()
         print(json.dumps(transcode_test(url), ensure_ascii=False, indent=1)); sys.exit(0)
+    if len(sys.argv) > 1 and sys.argv[1] == "telhados": telhados_processo(); os._exit(0)
     if len(sys.argv) > 1 and sys.argv[1] == "teste":
         vid = sys.argv[2] if len(sys.argv) > 2 else "aqz-KE-bpKQ"
         r = open_video(vid, "/t/x", MAXH, "")
