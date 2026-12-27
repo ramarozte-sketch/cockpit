@@ -1721,6 +1721,7 @@ body.layout-atv .rail{display:none}
       <div id="rdMap" style="position:absolute;inset:0"></div>
       <div id="rdCar" style="position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);z-index:500;font-size:22px;filter:drop-shadow(0 0 4px #000)">🔺</div>
       <div id="rdNext" style="position:absolute;left:6px;top:6px;z-index:500;background:#000a;color:#fff;border-radius:10px;padding:3px 8px;font-size:13px"></div>
+      <div id="rdVia" hidden style="position:absolute;left:6px;right:6px;bottom:18px;z-index:500;background:#0b1220e6;color:#fff;border-radius:10px;padding:5px 9px;font:600 14px/1.3 system-ui,sans-serif;display:flex;justify-content:space-between;gap:8px;white-space:nowrap;overflow:hidden;pointer-events:none"></div>
       <button id="rdHide" class="btn" style="position:absolute;right:4px;top:4px;z-index:500;min-height:30px;padding:0 8px"><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" style="vertical-align:-2px"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" fill="none"/></svg></button>
     </div>
     <div id="saver" hidden style="position:fixed;inset:0;z-index:9000;background:radial-gradient(ellipse at 50% 40%,#1e2a3a 0%,#06080d 75%);overflow:hidden"><button class="btn" id="saverX" style="position:absolute;top:12px;right:12px;z-index:3"><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" style="vertical-align:-2px"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" fill="none"/></svg> Fechar</button><div id="saverEmbed" hidden style="position:absolute;inset:0;z-index:1"></div><div id="saverCredit" hidden style="position:absolute;right:10px;bottom:6px;z-index:3;font-size:12px;color:#cfd8e6;text-shadow:0 1px 4px #000;pointer-events:auto"></div><div id="saverInfo" style="position:absolute;inset:0;z-index:2;color:#e8f0ff;text-shadow:0 2px 8px #000;pointer-events:none"></div><div style="position:absolute;left:12px;top:12px;z-index:3;display:flex;gap:6px"><button class="btn" id="saverSmall">A−</button><button class="btn" id="saverBig">A＋</button></div></div>
@@ -1951,7 +1952,7 @@ body.layout-atv .rail{display:none}
           <p class="small muted setsub" style="margin:0">Avisos por cima de qualquer ecrã do Cockpit, com o carro em andamento.</p>
           <label class="row small"><input type="checkbox" id="setRadar"> Avisos de radares</label>
           <label class="row small"><input type="checkbox" id="setRadarVoice"> Avisar também por voz</label>
-          <label class="row small"><input type="checkbox" id="setRadarMap"> Mini mapa com os radares</label>
+          <label class="row small"><input type="checkbox" id="setRadarMap"> Mini mapa com a viagem em curso e os radares</label>
           <label class="row small"><input type="checkbox" id="setToll"> Portagens (autoestrada e custo estimado)</label>
           <label class="row small">Posição do mini mapa (ou arrasta-o diretamente no ecrã) <select id="setRadarPos"><option value="br">Inferior direito</option><option value="bl">Inferior esquerdo</option><option value="tr">Superior direito</option><option value="tl">Superior esquerdo</option></select></label>
           <label class="row small">Aparência do mini mapa <select id="setRadarTheme"><option value="auto">Automático (noite após as 20h)</option><option value="dia">Dia</option><option value="noite">Noite</option></select></label>
@@ -3699,7 +3700,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v877";
+const APP_VERSION = "v878";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -10612,6 +10613,31 @@ function rdDrawCams(){
   RD.layer.clearLayers();
   RD.cams.forEach(c => L.marker([c.lat, c.lon], {icon:L.divIcon({className:"", html:'<div style="font-size:20px;filter:drop-shadow(0 0 3px #000)">📷</div>', iconSize:[22, 22], iconAnchor:[11, 11]})}).addTo(RD.layer));
 }
+/* v878: viagem em curso no mini mapa — percurso com as cores do trânsito, o que já passou a cinzento, destino, e km, tempo e hora de chegada. Toque: carro ou viagem inteira */
+function rdViagem(p){ const L = window.L, R = window.__trViagem ? window.__trViagem() : null, bx = $("rdVia"), V = RD.via = RD.via || {}, seta = $("rdCar");
+  if(!R || !R.pts || R.pts.length < 2){ if(V.g){ V.g.clearLayers(); V.R = null; } if(RD.layer && !RD.map.hasLayer(RD.layer)) RD.layer.addTo(RD.map); bx.hidden = true; bx.style.display = "none"; return false; }
+  if(!V.g) V.g = L.layerGroup().addTo(RD.map);
+  const P = R.pts, C = R.cum, n = P.length, tot = C[n - 1];
+  if(V.R !== R){ V.R = R; V.i = 0; V.g.clearLayers(); const st = {interactive:false, lineCap:"round", lineJoin:"round"}; V.b = L.polyline([], Object.assign({color:"#0b1220", weight:9, opacity:.6}, st)).addTo(V.g); V.f = L.polyline([], Object.assign({color:"#8a94a3", weight:5, opacity:.9}, st)).addTo(V.g); V.a = L.polyline([], Object.assign({color:"#2f8bff", weight:5, opacity:1}, st)).addTo(V.g); V.t = L.layerGroup().addTo(V.g);
+    L.marker(P[n - 1], {interactive:false, icon:L.divIcon({className:"", html:'<div style="font-size:22px;line-height:22px;filter:drop-shadow(0 0 3px #000)">🏁</div>', iconSize:[22, 22], iconAnchor:[4, 20]})}).addTo(V.g); V.tk = ""; }
+  /* onde vou no percurso: procura perto do último ponto e, se não encontrar, no percurso todo */
+  const k = Math.cos(p.lat * Math.PI / 180) * 111320, perto = (a, b) => { let m = 1e12, j = -1, s = 0, q = null; for(let i = Math.max(0, a); i < Math.min(n - 1, b); i++){ const ax = (P[i][1] - p.lon) * k, ay = (P[i][0] - p.lat) * 110540, dx = (P[i + 1][1] - P[i][1]) * k, dy = (P[i + 1][0] - P[i][0]) * 110540, l = dx * dx + dy * dy, t = l ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / l)) : 0, d = Math.hypot(ax + dx * t, ay + dy * t); if(d < m){ m = d; j = i; s = C[i] + (C[i + 1] - C[i]) * t; q = [P[i][0] + (P[i + 1][0] - P[i][0]) * t, P[i][1] + (P[i + 1][1] - P[i][1]) * t]; } } return {d:m, i:j, s, q}; };
+  let X = perto(V.i - 20, V.i + 300); if(X.d > 60){ const Y = perto(0, n); if(Y.d < X.d) X = Y; } V.i = Math.max(0, X.i);
+  const tudo = !!cfg.radarTudo, ini = tudo ? 0 : X.s - 4000, fim = tudo ? tot : X.s + 12000, passo = tudo ? tot / 400 : 0, A = [], B = []; let u = -1e9;
+  for(let i = 0; i < n; i++){ if(C[i] < ini) continue; if(C[i] > fim) break; if(C[i] - u < passo && i !== n - 1) continue; u = C[i]; (i <= X.i ? A : B).push(P[i]); } if(X.q){ A.push(X.q); B.unshift(X.q); }
+  V.f.setLatLngs(A); V.a.setLatLngs(B); V.b.setLatLngs(B);
+  /* filas do TomTom que ficam mesmo no percurso */
+  const J = ((window.__TR || {}).jams || []), tk = J.length + "|" + (J[0] && J[0].pts && J[0].pts[0]) + "|" + Math.floor(Date.now() / 60000); if(tk !== V.tk){ V.tk = tk; V.t.clearLayers(); const G = new Set(), c = q => Math.round(q[0] * 2500) + "," + Math.round(q[1] * 2000); for(let i = 1; i < n; i++){ const m = Math.max(1, Math.ceil((C[i] - C[i - 1]) / 25)); for(let j = 0; j <= m; j++) G.add(c([P[i - 1][0] + (P[i][0] - P[i - 1][0]) * j / m, P[i - 1][1] + (P[i][1] - P[i - 1][1]) * j / m])); }
+    const no = q => { const a = Math.round(q[0] * 2500), b = Math.round(q[1] * 2000); for(let x = -1; x < 2; x++) for(let y = -1; y < 2; y++) if(G.has((a + x) + "," + (b + y))) return true; return false; };
+    J.forEach(j => { if(!j.pts || j.pts.length < 2 || j.pts.filter(no).length < j.pts.length * .8) return; if(window.__ttCobre && R === nv.r) try{ if(!window.__ttCobre(P, C, j.pts, 25)) return; }catch(e){} L.polyline(j.pts, {color:j.level >= 4 ? "#e53935" : j.level >= 3 ? "#ff7043" : "#ffb300", weight:5, opacity:1, interactive:false}).addTo(V.t); }); }
+  if(RD.layer) (tudo ? RD.map.hasLayer(RD.layer) && RD.map.removeLayer(RD.layer) : RD.map.hasLayer(RD.layer) || RD.layer.addTo(RD.map));
+  if(tudo){ const bb = V.R === V.bR ? V.bb : (V.bR = R, V.bb = L.latLngBounds(P)); RD.map.fitBounds(L.latLngBounds(bb.getSouthWest(), bb.getNorthEast()).extend([p.lat, p.lon]), {paddingTopLeft:[18, 44], paddingBottomRight:[18, 54], animate:false}); }
+  else RD.map.setView([p.lat, p.lon], p.kmh > 90 ? 13 : p.kmh > 50 ? 14 : 15, {animate:true});
+  if(tudo){ const q = RD.map.latLngToContainerPoint([p.lat, p.lon]); seta.style.left = q.x + "px"; seta.style.top = q.y + "px"; } else seta.style.left = seta.style.top = "50%";
+  const falta = Math.max(0, tot - X.s); let seg = R.dur ? R.dur * falta / (tot || 1) : null, vira = ""; if(seg == null){ const m = +(((typeof car !== "undefined" && car) || {}).drive_state || {}).active_route_minutes_to_arrival; if(isFinite(m) && m > 0) seg = m * 60; }
+  if(R.steps && R === nv.r){ const st = R.steps.find(q => q.at > nv.s + 8 && q.maneuver && q.maneuver.type !== "depart"); if(st) vira = `<span>${esc(st.arrow || "")} ${fmtDist(st.at - nv.s)}</span>`; }
+  bx.hidden = false; bx.style.display = "flex"; bx.innerHTML = (tudo ? "" : vira) + `<span>${fmtDist(falta)}</span>` + (seg != null ? (tudo || !vira ? `<span>${fmtDur(seg)}</span>` : "") + `<span style="color:#7ee29a">${new Date(Date.now() + seg * 1000).toLocaleTimeString("pt-PT", {hour:"2-digit", minute:"2-digit"})}</span>` : "");
+  if(!V.lg){ V.lg = 1; try{ LZ.log("mini mapa: viagem em curso", {km:Math.round(tot / 1000), origem:R === nv.r ? "cockpit" : "tesla"}); }catch(e){} } return true; }
 async function rdTick(){
   const on = cfg.radarOn || cfg.tollOn || cfg.radarMap;
   { const sh = car?.drive_state?.shift_state; if(!sh || sh === "P") RD.hidden = false; }
@@ -10635,7 +10661,7 @@ async function rdTick(){
       nx.style.fontSize = "16px";
       nx.style.color = near.d < 300 ? "#ffcc33" : "#fff";
     } else { nx.textContent = "Sem radares perto"; nx.style.fontSize = "16px"; nx.style.color = "#fff"; }
-    if(showMini && await rdMapInit()){ RD.map.invalidateSize(); RD.map.setView([p.lat, p.lon], 15, {animate:true}); if(p.hd != null) $("rdCar").style.transform = `translate(-50%,-50%) rotate(${Math.round(p.hd)}deg)`; }
+    if(showMini && await rdMapInit()){ RD.map.invalidateSize(); let vg = false; try{ vg = rdViagem(p); }catch(e){ if(!RD.viaE){ RD.viaE = 1; try{ LZ.log("mini mapa: viagem falhou", {e:String(e).slice(0, 90)}); }catch(x){} } } if(!vg){ $("rdCar").style.left = $("rdCar").style.top = "50%"; RD.map.setView([p.lat, p.lon], 15, {animate:true}); } if(p.hd != null) $("rdCar").style.transform = `translate(-50%,-50%) rotate(${Math.round(p.hd)}deg)`; }
   }
   if(!cfg.radarOn) $("rdBanner").hidden = true;
   /* portagens: estrada atual com toll=yes */
@@ -10671,11 +10697,11 @@ setInterval(() => { if((cfg.radarOn || cfg.tollOn || cfg.radarMap) && !RD.gps &&
   /* arrastar o mini mapa para onde quiser (a posição fica guardada) */
   const mini = $("rdMini"); let dg = null;
   mini.style.touchAction = "none"; mini.style.cursor = "move";
-  mini.addEventListener("pointerdown", e => { if(e.target.closest("button")) return; const r = mini.getBoundingClientRect(); dg = {id:e.pointerId, dx:e.clientX - r.left, dy:e.clientY - r.top}; RD.dragging = true; try{ mini.setPointerCapture(e.pointerId); }catch(_){} });
-  mini.addEventListener("pointermove", e => { if(!dg || e.pointerId !== dg.id) return;
+  mini.addEventListener("pointerdown", e => { if(e.target.closest("button")) return; const r = mini.getBoundingClientRect(); dg = {id:e.pointerId, dx:e.clientX - r.left, dy:e.clientY - r.top, x0:e.clientX, y0:e.clientY}; RD.dragging = true; try{ mini.setPointerCapture(e.pointerId); }catch(_){} });
+  mini.addEventListener("pointermove", e => { if(!dg || e.pointerId !== dg.id || (dg.x == null && Math.hypot(e.clientX - dg.x0, e.clientY - dg.y0) < 9)) return;
     const x = Math.max(0, Math.min(innerWidth - mini.offsetWidth, e.clientX - dg.dx)), y = Math.max(0, Math.min(innerHeight - mini.offsetHeight, e.clientY - dg.dy));
     mini.style.left = x + "px"; mini.style.top = y + "px"; mini.style.right = mini.style.bottom = "auto"; dg.x = x; dg.y = y; });
-  const endDrag = e => { if(!dg || (e && e.pointerId !== dg.id)) return; if(dg.x != null){ cfg.radarXY = {x: dg.x / innerWidth, y: dg.y / innerHeight}; saveCfg(); } dg = null; RD.dragging = false; rdLook(); };
+  const endDrag = e => { if(!dg || (e && e.pointerId !== dg.id)) return; if(dg.x != null){ cfg.radarXY = {x: dg.x / innerWidth, y: dg.y / innerHeight}; saveCfg(); } else if(e && e.type === "pointerup" && window.__trViagem && window.__trViagem()){ cfg.radarTudo = !cfg.radarTudo; saveCfg(); setTimeout(rdTick, 0); } dg = null; RD.dragging = false; rdLook(); };
   mini.addEventListener("pointerup", endDrag); mini.addEventListener("pointercancel", endDrag);
   th.onchange = () => { cfg.radarTheme = th.value; saveCfg(); rdLook(); };
   op.oninput = () => { opV.textContent = op.value + "%"; cfg.radarOp = +op.value; rdLook(); };
@@ -25289,6 +25315,7 @@ dialog[open],.epgdlg:not([hidden]),.trkdlg:not([hidden]){animation:ckIn .18s eas
       tRoute = {key, pts, cum, name:String(ds.active_route_destination || "")}; try{ LZ.log("trânsito: percurso do Tesla", {destino:tRoute.name, km:Math.round(cum[cum.length - 1] / 1000)}); }catch(e){} }catch(e){} };
     setInterval(teslaRoute, 20000); setTimeout(teslaRoute, 4000);
     const route = () => { try{ if(typeof nv !== "undefined" && nv.r && nv.r.pts) return {pts:nv.r.pts, cum:nv.r.cum}; }catch(e){} return tRoute.pts ? tRoute : null; };
+    window.__trViagem = () => { try{ if(typeof nv !== "undefined" && nv.active && nv.r && nv.r.pts) return nv.r; }catch(e){} return tRoute.pts && tRoute.cum ? tRoute : null; };
     window.__trRoute = p => { const R = route(); if(!R || R.pts.length < 2 || !R.cum) return null; const X = routeIdx(R.pts, R.cum), me = X.q(p.lat, p.lon, 300); if(!me) return null;   /* fora do percurso: volta ao modo «à frente» */
       const here = me.s; return a => { const k = X.q(+a.lat, +a.lon, 70); if(!k) return null; const along = k.s - here; return along > -30 ? Math.max(0, along) : null; }; };
     /* lista de alertas no percurso, no painel do mapa */
@@ -29739,7 +29766,7 @@ body.ckPick #ckCol,body.ckPick #nvBanner,body.ckPick #nfAlerts,body.ckPick #wzAs
 
     /* ---------- Definições ---------- */
     try{ const c0 = ($("setTtKey") || {}).closest && $("setTtKey").closest(".panel"); if(c0){ const cx = (k, t, s, v, a) => `<label style="display:flex;gap:12px;align-items:flex-start;padding:8px 0"><input type="checkbox" ${a}="${k}" ${v ? "checked" : ""} style="width:22px;height:22px;flex:none"><span><b>${t}</b><br><span class="small muted">${s}</span></span></label>`;
-        const p = mk("div", "ckAvSet", "<h2>Avisos no caminho</h2>" + [["lomba", "Lombas", "Voz só acima de 42 km/h."], ["pn", "Passagens de nível", "Comboio e metro à superfície."], ["curva", "Curvas apertadas", "Só quando vais depressa demais para a curva."], ["escola", "Escolas", "Dias úteis, das 7:30 às 19:30."], ["portagem", "Portagens", "Praças e pórticos. Também aparecem em 3D no mapa."], ["posto", "Gasolineiras no mapa 3D", "Cobertura, bombas e letreiro com o nome."], ["carga", "Postos de carregamento no mapa 3D", "Postes de carga e letreiro com a potência."], ["orto", "Fotografia aérea no chão do mapa 3D", "Campos, quintais e jardins verdadeiros (DGT). Gasta cerca de 1 MB por km; acima de 85 km/h fica desligada."], ["traf", "Carros a circular no mapa 3D", "Só decoração: são inventados e nunca aparecem na tua faixa do percurso."]].map(([k, t, s]) => cx(k, t, s, on(k), "data-a")).join("") + cx("srti", "Avisos de outros condutores (TomTom)", "Perigos e carros avariados relatados na app da TomTom. A TomTom tem de ligar este acesso à tua chave: pede em developer.tomtom.com, na página «Safety Related Traffic Information», com «Request Access».", cfg.srti !== false, "data-s") + '<div class="row"><button type="button" class="btn">Testar avisos de condutores</button><span class="small muted"></span></div>'); p.className = "panel";
+        const p = mk("div", "ckAvSet", "<h2>Avisos no caminho</h2>" + [["lomba", "Lombas", "Voz só acima de 42 km/h."], ["pn", "Passagens de nível", "Comboio e metro à superfície."], ["curva", "Curvas apertadas", "Só quando vais depressa demais para a curva."], ["escola", "Escolas", "Dias úteis, das 7:30 às 19:30."], ["portagem", "Portagens", "Praças e pórticos. Também aparecem em 3D no mapa."], ["posto", "Gasolineiras no mapa 3D", "Cobertura, bombas e letreiro com o nome."], ["carga", "Postos de carregamento no mapa 3D", "Postes de carga e letreiro com a potência."], ["orto", "Fotografia aérea no chão do mapa 3D", "Desligada de origem: a melhor fotografia livre (DGT, 25 cm por ponto) fica desfocada vista de perto."], ["traf", "Carros a circular no mapa 3D", "Só decoração: são inventados e nunca aparecem na tua faixa do percurso."]].map(([k, t, s]) => cx(k, t, s, k === "orto" ? (cfg.avCam || {}).orto === true : on(k), "data-a")).join("") + cx("srti", "Avisos de outros condutores (TomTom)", "Perigos e carros avariados relatados na app da TomTom. A TomTom tem de ligar este acesso à tua chave: pede em developer.tomtom.com, na página «Safety Related Traffic Information», com «Request Access».", cfg.srti !== false, "data-s") + '<div class="row"><button type="button" class="btn">Testar avisos de condutores</button><span class="small muted"></span></div>'); p.className = "panel";
         p.onchange = e => { const t = e.target; if(t.dataset.a){ cfg.avCam = Object.assign({}, cfg.avCam, {[t.dataset.a]:t.checked}); } else if(t.dataset.s) cfg.srti = t.checked; else return; saveCfg(); };
         p.querySelector(".btn").onclick = async () => { const o = p.querySelector(".row span"); o.textContent = "A testar…"; const q = await pede(true); o.textContent = q.sem ? "Falta a chave da TomTom." : q.t != null ? `A funcionar: ${q.n} avisos na Europa na última hora, ${q.perto} a menos de 60 km.` : q.st === 401 || q.st === 403 ? "A tua chave ainda não tem este acesso. Pede-o à TomTom em «Request Access»." : "Sem resposta da TomTom" + (q.st ? " (erro " + q.st + ")." : "."); }; c0.after(p); } }catch(e){}
   }catch(e){ console.log("v861", e); try{ LZ.log("v861: erro", {e:String(e).slice(0, 120)}); }catch(x){} }
