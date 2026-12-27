@@ -87,7 +87,8 @@ echo "Disco da box para a app Cockpit TV (Definições › Transferências › B
 echo "   Endereço: ${IP:-IP-da-box}    Código: $(sed -n 's/^codigo=//p' "$CONF")    Pasta: $(sed -n 's/^pasta=//p' "$CONF")"
 echo ""
 # SolarCharge na box (instalada à parte com install_solar.sh): atualiza o programa e põe o arranque com vigilante
-if [ -f /etc/init.d/solarcharge ] && [ -d /usr/lib/solarcharge ]; then
+if [ -n "$COCKPIT_REMOTO" ]; then :   # atualização pedida pela app: a SolarCharge fica como está (não tem regresso automático)
+elif [ -f /etc/init.d/solarcharge ] && [ -d /usr/lib/solarcharge ]; then
   SA=$(sed -n 's/^VERSION = "\(.*\)"/\1/p' /usr/lib/solarcharge/solarcharge_box.py 2>/dev/null)
   dl "$URL/solarcharge_box.py" /usr/lib/solarcharge/solarcharge_box.py.new && [ -s /usr/lib/solarcharge/solarcharge_box.py.new ] && mv /usr/lib/solarcharge/solarcharge_box.py.new /usr/lib/solarcharge/solarcharge_box.py
   if ! grep -q "while :" /etc/init.d/solarcharge; then

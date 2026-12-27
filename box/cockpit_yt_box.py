@@ -11,12 +11,12 @@ Usa só a biblioteca padrão do Python. Configuração em /etc/cockpit-yt.conf:
     proxy=https://cockpit-proxy.<conta>.workers.dev
     chave=<a mesma chave do Cockpit; vazio = usa o endereço do proxy>
 """
-import base64, collections, hashlib, json, math, os, random, re, socket, ssl, struct, sys, threading, time
+import base64, collections, hashlib, hmac, json, math, os, random, re, socket, ssl, struct, sys, threading, time
 import urllib.error, urllib.parse, urllib.request
 try: import gzip
 except ImportError: gzip = None   # imagem sem python3-compression: o mapa fica só em memória
 
-VERSION = "1.43"
+VERSION = "1.44"
 CONF = os.environ.get("COCKPIT_YT_CONF", "/etc/cockpit-yt.conf")
 ALPH = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 MAXH = 480
@@ -2108,6 +2108,103 @@ if(v.pos){if(!k)k=L.marker(v.pos,{icon:L.divIcon({className:"",html:'<div class=
 T=setTimeout(ve,document.hidden?60000:10000)}).catch(function(){$("a").textContent="Sem ligação. A tentar outra vez…";T=setTimeout(ve,15000)})}
 document.addEventListener("visibilitychange",function(){if(!document.hidden){clearTimeout(T);ve()}});ve()})();</script></body></html>"""
 
+# ===== v1.44: a box atualiza-se a pedido do Cockpit, de qualquer lado =====
+# Só instala o que está publicado no repositório oficial (o pedido não traz endereços nem comandos). Antes de mexer em nada descarrega
+# tudo e confirma que o Python o aceita; depois um processo à parte guarda a versão atual, instala, e se a nova não responder repõe a anterior.
+AT_DIR = os.path.dirname(os.path.abspath(__file__)); AT_LK = threading.Lock(); AT = {"visto": 0, "ultima": "", "base": "", "t": 0}
+AT_REPO = "ramarozte-sketch/cockpit"; AT_RAW = os.environ.get("COCKPIT_TESTE_RAW") or "https://raw.githubusercontent.com/" + AT_REPO + "/"
+AT_FICH = ("cockpit_yt_box.py", "turn_box.py", "acme_tls.py", "install.sh")
+AT_SH = r"""#!/bin/sh
+# criado pelo serviço; $1 versão nova, $2 versão atual, $3 endereço dos ficheiros, $4 porta, $5 havia https
+D=__D__; A=$D/anterior; E=$D/atualizacao.txt; I=__I__; C=__C__; PT=$4
+est() { echo "$1|$2|$(date +%s)" > "$E.n" && mv "$E.n" "$E"; }
+vivo() { python3 -c "import json,sys,urllib.request as u; j=json.loads(u.build_opener(u.ProxyHandler({})).open('http://127.0.0.1:$PT/saude',timeout=6).read().decode()); sys.exit(0 if j.get('versao')==sys.argv[1] and (sys.argv[2]!='1' or j.get('https')) else 1)" "$1" "$2" 2>/dev/null; }
+espera() { n=0; ok=0; while [ $n -lt $3 ]; do if vivo "$1" "$2"; then ok=$((ok+1)); [ $ok -ge 5 ] && return 0; else ok=0; fi; n=$((n+1)); sleep 5; done; return 1; }
+est instalar "A instalar a versão $1"
+rm -rf "$A.n"; mkdir -p "$A.n" && cp -p "$D"/*.py "$A.n/" && cp -p "$I" "$A.n/init" && cp -p "$C" "$A.n/conf" && rm -rf "$A" && mv "$A.n" "$A" || { est falhou "Não consegui guardar a versão atual (sem espaço?). Nada foi mudado."; exit 1; }
+COCKPIT_REMOTO=1 COCKPIT_URL="$3" sh "$D/novo/install.sh" > /tmp/cockpit-atualiza.log 2>&1 < /dev/null
+est confirmar "A confirmar que a versão $1 responde"
+if espera "$1" "$5" 36; then est ok "Box atualizada para a versão $1"; rm -rf "$D/novo"; exit 0; fi
+est repor "A versão $1 não respondeu; a repor a $2"
+cp -p "$A"/*.py "$D/"; cp -p "$A/init" "$I"; cp -p "$A/conf" "$C"; "$I" restart >/dev/null 2>&1
+if espera "$2" 0 24; then est reposta "A versão $1 não arrancou bem. A box voltou sozinha à $2."; else est falhou "A versão $1 falhou e a $2 não respondeu. É preciso ver a box em casa."; fi
+rm -rf "$D/novo"
+"""
+
+def _at_num(v): return [int(x) for x in re.findall(r"\d+", v)]
+
+def _at_get(u, n=4000000):
+    with urllib.request.urlopen(urllib.request.Request(u, headers={"User-Agent": "cockpit-box/" + VERSION, "Accept": "application/vnd.github.sha" if "api.github.com" in u else "*/*"}), timeout=20, context=CTX if u.startswith("https") else None) as r: return r.read(n)
+
+def at_ultima(forca=False):
+    """(versão publicada, endereço dos ficheiros desse mesmo commit); guardado 2 min"""
+    if AT["ultima"] and time.time() - AT["visto"] < (15 if forca else 120): return AT["ultima"], AT["base"]
+    ref = "main"
+    if AT_RAW.startswith("https://raw.githubusercontent.com/"):
+        try:
+            s = _at_get("https://api.github.com/repos/%s/commits/main" % AT_REPO, 64).decode().strip()
+            if re.match(r"^[0-9a-f]{40}$", s): ref = s
+        except Exception: pass
+    b = AT_RAW + ref + "/box"; m = re.search(rb'^VERSION = "([\d.]+)"', _at_get(b + "/cockpit_yt_box.py"), re.M)
+    if not m: raise IOError("não percebi a versão publicada")
+    AT.update(ultima=m.group(1).decode(), base=b, visto=time.time()); return AT["ultima"], b
+
+def at_estado():
+    try:
+        with open(os.path.join(AT_DIR, "atualizacao.txt"), encoding="utf-8") as f: e, m, t = f.read().strip().split("|")
+        ha = max(0, int(time.time()) - int(t))
+        if e in ("instalar", "confirmar", "repor") and ha > 900: e, m = "falhou", "A atualização ficou a meio."
+        return {"estado": e, "texto": m, "ha_s": ha}
+    except Exception: return {"estado": "", "texto": "", "ha_s": -1}
+
+def _at_ocupada():
+    if REC["running"]: return "há uma gravação a decorrer"
+    if DL["cur"]: return "há uma transferência a decorrer"
+    if PX_STREAMS: return "há alguém a ver TV pela box"
+    return ""
+
+def atualizar(h, q, porta):
+    """GET: versões e estado. POST: começa (forcar=1 mesmo com a box ocupada)."""
+    o = {"ok": True, "versao": VERSION}
+    if h.command != "POST":
+        o.update(at_estado())
+        if q.get("so") != "estado":
+            try: o["ultima"] = at_ultima()[0]; o["nova"] = _at_num(o["ultima"]) > _at_num(VERSION)
+            except Exception as e: o["ultima"] = ""; o["erro"] = str(e)[:120]
+            o["ocupada"] = _at_ocupada()
+        return h._j(o)
+    if not AT_LK.acquire(False): return h._j({"ok": False, "motivo": "Já há uma atualização a começar."})
+    try:
+        if at_estado()["estado"] in ("instalar", "confirmar", "repor"): return h._j({"ok": False, "motivo": "Já há uma atualização a decorrer."})
+        try: nova, b = at_ultima(True)
+        except Exception as e: return h._j({"ok": False, "motivo": "A box não conseguiu ver a última versão (%s)." % str(e)[:80]})
+        if _at_num(nova) <= _at_num(VERSION): return h._j({"ok": True, "versao": VERSION, "ultima": nova, "estado": "atual", "texto": "A box já tem a última versão (%s)." % VERSION})
+        oc = _at_ocupada()
+        if oc and q.get("forcar") != "1": return h._j({"ok": False, "ocupada": oc, "motivo": "Agora " + oc + "."})
+        c = read_conf()
+        if not c.get("proxy") or not c.get("chave"): return h._j({"ok": False, "motivo": "Falta configuração na box; esta atualização tem de ser feita em casa."})
+        N = os.path.join(AT_DIR, "novo")
+        try:
+            import shutil as _sh
+            _sh.rmtree(N, ignore_errors=True); os.makedirs(N)
+            for f in AT_FICH:
+                d = _at_get(b + "/" + f)
+                if len(d) < 200: raise IOError(f + " veio vazio")
+                if f.endswith(".py"): compile(d, f, "exec")
+                elif not d.startswith(b"#!/bin/sh") or b"COCKPIT_REMOTO" not in d: raise IOError("instalador inesperado")
+                with open(os.path.join(N, f), "wb") as fh: fh.write(d)
+            with open(os.path.join(N, "cockpit_yt_box.py"), "rb") as fh:
+                if ('VERSION = "%s"' % nova).encode() not in fh.read(): raise IOError("as versões não batem certo")
+            sh = os.path.join(AT_DIR, "atualiza.sh")
+            with open(sh, "w", encoding="utf-8") as fh: fh.write(AT_SH.replace("__D__", AT_DIR).replace("__I__", "/etc/init.d/cockpit-yt").replace("__C__", CONF))
+        except Exception as e:
+            return h._j({"ok": False, "motivo": "Não descarreguei a versão %s inteira e nada foi mudado (%s)." % (nova, str(e)[:90])})
+        with open(os.path.join(AT_DIR, "atualizacao.txt"), "w", encoding="utf-8") as fh: fh.write("instalar|A instalar a versão %s|%d" % (nova, int(time.time())))
+        ylog("atualização pedida pela app: %s -> %s" % (VERSION, nova))
+        h._j({"ok": True, "versao": VERSION, "ultima": nova, "estado": "instalar", "texto": "A instalar a versão " + nova})
+        subprocess.Popen(["sh", "-c", 'sleep 2; exec sh "$0" "$@"', sh, nova, VERSION, b, str(porta), "1" if HTTPS["srv"] is not None else "0"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True, cwd="/")
+    finally: AT_LK.release()
+
 def lan_server(c):
     code = c.get("codigo", "").strip()
     _bid, TOK = keys(c.get("chave", "").strip() or c.get("proxy", "").strip().rstrip("/"))
@@ -2149,6 +2246,10 @@ def lan_server(c):
                 return radio_logo(self, q, head)
             if u.path == "/lugares":
                 return lugares(self, q, head)
+            if u.path == "/atualizar":
+                ch = c.get("chave", "").strip()
+                if not ch or not hmac.compare_digest(q.get("k", "").encode(), ch.encode()): time.sleep(1); return self._j({"ok": False, "motivo": "chave errada"}, 403)
+                return atualizar(self, q, port)
             if u.path == "/locais":
                 return locais(self, q, head)
             if u.path == "/osm3d":
@@ -2163,6 +2264,7 @@ def lan_server(c):
                 return box_proxy(self, q, head)
             if not code or q.get("k") != code: return self._j({"ok": False, "motivo": "código errado"}, 403)
             p = u.path
+            if p == "/api/atualizar": return atualizar(self, q, port)
             if p == "/api/conf":
                 # muda o código, o endereço do Worker e a chave da box; só a partir da rede de casa e com o código atual
                 ip = self.client_address[0]

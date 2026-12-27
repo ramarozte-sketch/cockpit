@@ -3700,7 +3700,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v883";
+const APP_VERSION = "v884";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -30212,6 +30212,21 @@ body.nvFull #spdW{bottom:84px !important}body.nvFull #ckRua{bottom:150px}
     setInterval(() => { try{ if(!document.hidden && currentView === "nav") des2D(); }catch(e){} }, 1200); pinta();
     window.__LOC = {perto:(c, n) => { const T = T3(); if(!T || !c) return []; return (liga("s") ? perto(c, 1500, "s", 5) : []).concat(liga("r") ? perto(c, 600, "r", 8) : []).slice(0, n || 13).map(q => q[1]); }, abre, junta:L => { if(F.some(f => f && f.m)) return 0; return junta(L.map(x => ({k:tipo(x[0], x[1], ""), lat:x[2], lon:x[3], n:String(x[4] || "").slice(0, 60), cu:"", oh:"", m:""})).filter(x => x.k && x.n), -1); }, X, G, F, le, aberto, pedido, porTipo, porNome, passo, _j:junta};
   }catch(e){ console.log("v883 sítios", e); try{ LZ.log("sítios: erro ao arrancar", {e:String(e).slice(0, 140)}); }catch(x){} }
+})();
+</script>
+<script>/* v884: atualizar a box de qualquer lado (box 1.44 ou mais recente). A box só instala a versão publicada e volta à anterior se a nova não responder */
+(function(){
+  try{
+    const a = document.getElementById("setToll"), c = a && a.closest(".panel"); if(!c) return; const p = document.createElement("div"); p.className = "panel"; p.id = "ckBoxAt"; p.innerHTML = '<h2>Atualizar a box</h2><p class="small" role="status" aria-live="polite">Toca em «Ver versão».</p><div class="row"><button type="button" class="btn" data-v>Ver versão</button><button type="button" class="btn primary" data-a hidden>Atualizar a box</button></div><p class="small muted">Funciona de qualquer lado. Durante a atualização a box fica 1 a 2 minutos sem responder. Se a versão nova não arrancar, volta sozinha à anterior.</p>'; c.after(p);
+    const T = p.querySelector("[role=status]"), V = p.querySelector("[data-v]"), A = p.querySelector("[data-a]"), log = (m, o) => { try{ LZ.log(m, o || {}); }catch(e){} }, diz = t => { T.textContent = t; }; let forca = false, corre = 0;
+    const pede = async (m, x) => { const k = new AbortController(), t = setTimeout(() => k.abort(), m === "POST" ? 90000 : 25000); try{ const r = await fetch(castBoxBase() + "/atualizar?k=" + encodeURIComponent(cfg.pkey || "") + (x || ""), {method:m, signal:k.signal, cache:"no-store"}); return {st:r.status, j:/json/.test(r.headers.get("content-type") || "") ? await r.json() : null}; }finally{ clearTimeout(t); } };
+    const velha = async () => { try{ const s = await (await fetch(castBoxBase() + "/saude", {cache:"no-store"})).json(); return s.versao || ""; }catch(e){ return ""; } }, nova = (a, b) => { a = a.split(".").map(Number); b = b.split(".").map(Number); return a[0] - b[0] || a[1] - b[1]; };
+    const ver = async () => { A.hidden = true; forca = false; A.textContent = "Atualizar a box"; if(!cfg.pkey){ diz("Falta a chave da box nas definições."); return; } diz("A perguntar à box…"); try{ const {j} = await pede("GET"); if(!j || !j.versao){ const v = await velha(); diz(!v ? "A box não respondeu. Está ligada e com internet?" : nova(v, "1.44") < 0 ? "A box tem a versão " + v + ", que ainda não se sabe atualizar à distância. Atualiza-a uma última vez em casa: Cockpit TV › Definições › «⟳ Atualizar box»." : "A chave da box não está certa nas definições."); return; }
+        if(j.nova){ diz("A box tem a versão " + j.versao + " e já há a " + j.ultima + "." + (j.ocupada ? " Agora " + j.ocupada + "." : "")); A.hidden = false; } else diz(j.ultima ? "A box está atualizada (versão " + j.versao + ")." : "A box tem a versão " + j.versao + ", mas não conseguiu ver qual é a última."); if(/^(reposta|falhou)$/.test(j.estado) && j.ha_s < 86400) diz(T.textContent + " Da última vez: " + j.texto); if(/^(instalar|confirmar|repor)$/.test(j.estado)) segue(); }catch(e){ diz("A box não respondeu. Está ligada e com internet?"); } };
+    const segue = async () => { if(corre) return; corre = 1; A.hidden = true; V.disabled = true; const t0 = Date.now(); let r = null; while(Date.now() - t0 < 420000){ await new Promise(q => setTimeout(q, 5000)); try{ const {j} = await pede("GET", "&so=estado"); if(!j) continue; if(/^(ok|reposta|falhou)$/.test(j.estado) && j.ha_s < 600){ r = j; break; } diz(j.texto + "…"); }catch(e){ diz("A box está a reiniciar…"); } }
+      corre = 0; V.disabled = false; diz(r ? r.texto + (r.estado === "ok" ? " ✓" : "") : "A box ainda não voltou a responder. Espera mais uns minutos e toca em «Ver versão»."); log("box: atualização", {estado:r ? r.estado : "sem resposta", versao:r && r.versao || "", s:Math.round((Date.now() - t0) / 1000)}); };
+    V.onclick = ver; A.onclick = async () => { A.disabled = true; diz("A box está a descarregar e a verificar a versão nova…"); try{ const {j} = await pede("POST", forca ? "&forcar=1" : ""); if(j && j.ok && j.estado === "instalar"){ segue(); } else if(j && j.ocupada){ forca = true; A.textContent = "Atualizar mesmo assim"; diz(j.motivo + " A atualização interrompe isso."); } else { diz(j && (j.motivo || j.texto) || "A box não respondeu."); if(j && j.estado === "atual") A.hidden = true; } }catch(e){ diz("A box não respondeu a tempo. Toca em «Ver versão»."); } A.disabled = false; };
+  }catch(e){ console.log("v884", e); }
 })();
 </script>
 </body>
