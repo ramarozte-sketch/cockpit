@@ -3700,7 +3700,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v895";
+const APP_VERSION = "v896";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -30385,7 +30385,7 @@ body.nvOn #ckVM.on{display:block}body:not(.nvFull) #ckVM{bottom:90px}#ckVM.al{bo
 
   /* ---------- definições ---------- */
   try{ const alvo = [...document.querySelectorAll(".panel > h2")].find(h => h.textContent === "Condução no mapa 3D"); if(alvo){ const p = document.createElement("div"); p.className = "panel"; const cx = (k, t, s, v) => `<label style="display:flex;gap:12px;align-items:flex-start;padding:8px 0"><input type="checkbox" data-k="${k}" ${v ? "checked" : ""} style="flex:none"><span><b>${t}</b><br><span class="small muted">${s}</span></span></label>`;
-      p.innerHTML = "<h2>Ajudas à condução</h2>" + cx("cruzOff", "Vista de cruzamento", "Imagem das faixas e da placa antes das saídas, com o mapa em ecrã total.", !cfg.cruzOff) + cx("vmed", "Radares de velocidade média", "Troços oficiais da ANSR. Mostra a tua média e o que falta do troço.", AV("vmed")) + cx("habOff", "Trajetos habituais", "Aprende os caminhos que repetes e avisa se hoje demora mais. Fica só neste aparelho.", !cfg.habOff) + cx("relOff", "Partilhar relatos entre os meus aparelhos", "Pela box (versão 1.45 ou mais recente).", !cfg.relOff) + '<div class="row"><button type="button" class="btn">Apagar trajetos aprendidos</button></div>';
+      p.innerHTML = "<h2>Ajudas à condução</h2>" + cx("cruzOff", "Vista de cruzamento", "Imagem das faixas e da placa antes das saídas, com o mapa em ecrã total.", !cfg.cruzOff) + cx("vmed", "Radares de velocidade média", "Troços oficiais da ANSR. Mostra a tua média e o que falta do troço.", AV("vmed")) + cx("introOff", "Ver o trajeto todo ao iniciar", "Ao iniciar a viagem no mapa 3D, mostra o percurso inteiro visto de cima e desce até ao carro.", !cfg.introOff) + cx("habOff", "Trajetos habituais", "Aprende os caminhos que repetes e avisa se hoje demora mais. Fica só neste aparelho.", !cfg.habOff) + cx("relOff", "Partilhar relatos entre os meus aparelhos", "Pela box (versão 1.45 ou mais recente).", !cfg.relOff) + '<div class="row"><button type="button" class="btn">Apagar trajetos aprendidos</button></div>';
       p.onchange = e => { const k = e.target.dataset.k, v = e.target.checked; if(!k) return; if(k === "vmed") cfg.avCam = Object.assign({}, cfg.avCam, {vmed:v}); else cfg[k] = !v; saveCfg(); }; p.querySelector("button").onclick = () => { window.__hab && window.__hab.apaga(); toast("Trajetos apagados deste aparelho."); }; alvo.parentNode.after(p); } }catch(e){}
 })();
 </script>
@@ -30403,5 +30403,9 @@ window.__ckMud = () => { try{ const d = (car && car.drive_state) || {}, g = RD.g
   const alvo = [...document.querySelectorAll(".panel > h2")].find(h => h.textContent === "Ajudas à condução"); if(alvo){ const p = document.createElement("div"); p.className = "panel"; p.innerHTML = '<h2>Teste de fluidez</h2><p class="small muted">Com o carro parado, mede quanto custa cada parte do mapa 3D. Demora cerca de um minuto e o resultado fica no log.</p><div class="row"><button type="button" class="btn">Fazer o teste</button></div>'; p.querySelector("button").onclick = corre; alvo.parentNode.after(p); }
 }catch(e){} })();
 </script>
+<style>#ckInt{display:none;position:absolute;left:50%;bottom:104px;transform:translateX(-50%);z-index:1006;padding:13px 20px;border-radius:18px;background:#0c111aee;color:#fff;border:1px solid #ffffff26;box-shadow:0 12px 34px #0009;text-align:center;pointer-events:none;width:max-content;box-sizing:border-box;max-width:92%}#ckInt b{display:block;font:800 21px/1.25 system-ui}#ckInt span{display:block;margin-top:3px;font:500 14px/1.35 system-ui;color:#b9c6d8}body.ckIntro #ckInt{display:block}body.ckIntro .fsdMk2,body.ckIntro #fsdZoomUi,body.ckIntro #ckCruz,body.ckIntro .maplibregl-marker:not(.ckIm){visibility:hidden !important}
+.ckIm{width:26px;height:26px;border-radius:50%;box-sizing:border-box;border:4px solid #fff;background:#12a150;box-shadow:0 3px 10px #000a}.ckIm.fim{background:#e5343d}</style>
+<script>/* v896: ao tocar em Iniciar, o mapa 3D mostra o trajeto todo antes de descer até ao carro */
+(function(){ try{ const _s = nvStart; nvStart = function(){ window.__ckIniciou = Date.now(); return _s.apply(this, arguments); }; const b = document.getElementById("nvStart"), o = b && b.onclick; if(b) b.onclick = function(){ window.__ckIniciou = Date.now(); return o.apply(this, arguments); }; const c = document.createElement("div"); c.id = "ckInt"; c.innerHTML = "<b></b><span></span>"; document.querySelector(".navmapbox").appendChild(c); }catch(e){} })();</script>
 </body>
 </html>
