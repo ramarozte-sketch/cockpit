@@ -3703,7 +3703,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v913";
+const APP_VERSION = "v914";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -3894,24 +3894,27 @@ const LZ = {
   },
   /* v637: no browser ficam só os países visíveis; dos escondidos fica só a contagem (para aparecerem em «Países»). Mostrar um país escondido volta a descarregar a lista. */
   hideNow(){ try{ return window.__cty ? (window.__cty.state().hide || []).slice().sort() : null; }catch(e){ return null; } },
-  trim(pk){
+  async trim(pk){
     const hide = this.hideNow(); if(!hide) return pk;
     const cnt = Object.assign({}, pk.hidCnt || {}), out = Object.assign({}, pk, {hid:hide, hidCnt:cnt});
     if(hide.length){
       for(const k of ["live", "movie", "series"]){
-        const T = pk[k], rows = [];
-        for(const r of T.rows){ const c = window.__cty.ctyOfItem({ctry:r[3] || "", name:r[0], group:T.g[r[2]] || "Sem categoria"}); if(hide.indexOf(c) >= 0){ cnt[c] = (cnt[c] || 0) + 1; continue; } rows.push(r); }
+        const T = pk[k], rows = []; let q = 0, tq = performance.now();
+        for(const r of T.rows){ if(++q % 200 === 0 && performance.now() - tq > 7){ await new Promise(z => setTimeout(z, 12)); tq = performance.now(); } const c = window.__cty.ctyOfItem({ctry:r[3] || "", name:r[0], group:T.g[r[2]] || "Sem categoria"}); if(hide.indexOf(c) >= 0){ cnt[c] = (cnt[c] || 0) + 1; continue; } rows.push(r); }
         out[k] = Object.assign({}, T, {rows});
       }
     }
     for(const c of Object.keys(cnt)) if(hide.indexOf(c) < 0) delete cnt[c];
     return out;
   },
+  /* v914: em andamento não se faz trabalho pesado com a lista (guardar e refazer 50 mil entradas parava o mapa 1,5 s): espera que o carro pare, no máximo 40 min */
+  async calmo(){ const t0 = Date.now(); let n = 0; for(;;){ let a = false; try{ a = drivingEff(); }catch(e){} if(!a || Date.now() - t0 > 2400000) break; if(!n++) try{ LS.set("chPend", 1); updSet(99, "Lista pronta. Entra quando o carro parar."); }catch(e){} await new Promise(r => setTimeout(r, 3000)); } if(n) this.log("lista: esperou pelo carro parado", {s:Math.round((Date.now() - t0) / 1000)}); },
   async save(pk0){
-    const pk = this.trim(pk0); this.pack = pk;
+    const pk = await this.trim(pk0); this.pack = pk;
     const t0 = Date.now(), s = JSON.stringify(pk), rec = await this.gz(s);
     rec.t = Date.now(); rec.host = (()=>{ try{ return new URL(xBase()).host + "|" + cfg.xu; }catch(e){ return ""; } })();
     await IDB.set(this.KEY, rec);
+    try{ LS.set("chPend", 0); }catch(e){}
     await IDB.set("channels", null);   /* a lista antiga (objetos inteiros) deixa de ser guardada */
     this.log("lista: cópia compacta guardada", {so_paises_visiveis:!!pk.hid, escondidos_fora:Object.values(pk.hidCnt || {}).reduce((a, n) => a + n, 0), kb_texto:Math.round(s.length / 1024), kb_guardado:Math.round((rec.z ? rec.d.size : s.length) / 1024), comprimida:!!rec.z, ms:Date.now() - t0});
   },
@@ -3952,7 +3955,7 @@ async function loadXtream(){
   const fmts = auth?.user_info?.allowed_output_formats || [];
   const ext = (!fmts.length || fmts.includes("m3u8")) ? "m3u8" : "ts";
   LS.set("xfmts", fmts);
-  const pk = LZ.newPack(ext), idx = {live:new Map(), movie:new Map(), series:new Map()}; LZ.pack0 = pk;
+  let pk = LZ.newPack(ext); const idx = {live:new Map(), movie:new Map(), series:new Map()}; LZ.pack0 = pk;
   const cat = list => Object.fromEntries((Array.isArray(list)?list:[]).map(c=>[String(c.category_id), c.category_name]));
   const t0 = Date.now();
   updSet(0, "A pedir canais ao servidor (1 de 3)…");
@@ -3968,8 +3971,8 @@ async function loadXtream(){
   await again(async () => { pk.series.rows = []; return LZ.streamArr("get_series", "Séries (3 de 3)", s => pk.series.rows.push([cleanTag(s.name), s.cover || "", LZ.gi("series", cleanTag(scm[s.category_id]) || "Sem categoria", idx), ctryPrefix(s.name), s.series_id])); }).catch(() => {});
   LZ.log("lista: lida do servidor em fluxo", {canais:pk.live.rows.length, filmes:pk.movie.rows.length, series:pk.series.rows.length, ms:Date.now() - t0});
   if(!pk.live.rows.length && !pk.movie.rows.length && !pk.series.rows.length) return [];
-  LZ.pack = pk; LZ.fresh = true;
-  try{ await LZ.save(pk); }catch(e){ LZ.log("lista: não consegui guardar a cópia compacta", {erro:String(e && e.message || e).slice(0, 120)}); }
+  pk = await LZ.trim(pk); LZ.pack0 = null; LZ.fresh = true; if(channels && channels.length) await LZ.calmo(); LZ.pack = pk;
+  try{ await LZ.save(pk); pk = LZ.pack; }catch(e){ LZ.log("lista: não consegui guardar a cópia compacta", {erro:String(e && e.message || e).slice(0, 120)}); }
   return LZ.unpack(pk);
 }
 
@@ -18195,7 +18198,7 @@ body.pfull.ctlOn #fsCh{opacity:1;pointer-events:auto;transform:none}
     const renew = () => {
       try{
         const t = LS.get("chT", 0); if(!t){ LS.set("chT", Date.now()); return; }
-        if(Date.now() - t < 12 * 3600e3 || !((cfg.xs && cfg.xu && cfg.xp) || cfg.m3u)) return;
+        if((Date.now() - t < 12 * 3600e3 && !LS.get("chPend", 0)) || !((cfg.xs && cfg.xu && cfg.xp) || cfg.m3u)) return;
         /* v196: em andamento não descarrega a lista inteira (competia com o vídeo pela rede): tenta de minuto a minuto até parar */
         if(drivingEff()){ if(++rTries < 240) setTimeout(renew, 60000); return; }
         LS.set("chT", Date.now());
@@ -28271,24 +28274,35 @@ body.fsdOn .navmapbox .leaflet-control-zoom{display:none}
   window.__fsdPrefetch = prefetch;
   /* v827: as ruas dos próximos 1,6 km do percurso (zonas já guardadas pela pré-carga) juntam-se às da zona do carro, para o percurso
      ficar colado às ruas desenhadas também mais à frente (antes só havia ruas num raio de ~700 m e parte do percurso ficava solto) */
+  /* v914: em andamento, com percurso, o bairro é montado com o centro mais à frente (até 200 m, conforme a velocidade) e guarda-se o traçado dos próximos metros.
+     Antes o centro era o próprio carro e, com 10 s de montagem, chegava-se ao fim das casas pormenorizadas antes de as seguintes estarem prontas */
+  window.__ckFrente = () => { try{ const r = nv.r; if(!nv.active || !r || !r.pts || !r.cum || !nvCarMk || window.__ckLiv && window.__ckLiv.on) return null; const p = nvCarMk.getLatLng(), pr = nvProject(p.lat, p.lng); if(!pr || pr.d > 60) return null;
+      const v = (+RD.gps.kmh || 0) / 3.6, L = v < 4 ? 0 : Math.min(200, v * 16), c = r.cum, P = r.pts, a = Math.max(0, pr.s - 60), b = Math.min(r.total, pr.s + L + 330);
+      const at = ss => { ss = Math.max(0, Math.min(r.total, ss)); let lo = 0, hi = c.length - 1; while(hi - lo > 1){ const m = (lo + hi) >> 1; if(c[m] < ss) lo = m; else hi = m; } const t = c[hi] > c[lo] ? (ss - c[lo]) / (c[hi] - c[lo]) : 0; return [P[lo][0] + (P[hi][0] - P[lo][0]) * t, P[lo][1] + (P[hi][1] - P[lo][1]) * t]; };
+      const cor = [at(a)]; let u = a; for(let i = 0; i < P.length; i++){ if(c[i] <= u + 12) continue; if(c[i] >= b - 3) break; cor.push(P[i]); u = c[i]; } cor.push(at(b)); const f = L ? at(pr.s + L) : [p.lat, p.lng]; return {lat:f[0], lon:f[1], L:Math.round(L), cor}; }catch(e){ return null; } };
   const MA = {s:-1e9, busy:false};
-  const mergeAhead = async force => { try{ const r = nv.r; if(!r || !r.pts || !r.cum || MA.busy || !D.roads) return;
+  /* v914: se já estava uma junção a meio, a pedida ao carregar a zona perdia-se (e com ela os edifícios da frente): agora fica à espera da vez */
+  const mergeAhead = async force => { if(MA.busy){ if(force){ MA.f = 1; D.hold = Date.now() + 1500; } return; } if(force) D.hold = Date.now() + 1500; await junta1(force); if(MA.f){ MA.f = 0; await mergeAhead(true); } };
+  const junta1 = async force => { try{ const r = nv.r; if(!r || !r.pts || !r.cum || !D.roads) return;
       let s0 = 0; try{ const p = nvCarMk && nvCarMk.getLatLng(); const pr = p && nvProject(p.lat, p.lng); if(pr) s0 = pr.s; }catch(e){}
       if(!force && Math.abs(s0 - MA.s) < 400) return; MA.busy = true; MA.s = s0;
       const at = ss => { const c = r.cum, P = r.pts; ss = Math.max(0, Math.min(r.total, ss)); let lo = 0, hi = c.length - 1; while(hi - lo > 1){ const m = (lo + hi) >> 1; if(c[m] < ss) lo = m; else hi = m; } const t = c[hi] > c[lo] ? (ss - c[lo]) / (c[hi] - c[lo]) : 0; return [P[lo][0] + (P[hi][0] - P[lo][0]) * t, P[lo][1] + (P[hi][1] - P[lo][1]) * t]; };
       const keys = new Set(); for(let ss = s0 - 100; ss <= s0 + 1600; ss += 60){ const p = at(ss); keys.add(cellKey(p[0], p[1])); }
       const own = D.at ? cellKey(D.at.lat, D.at.lon) : ""; keys.delete(own);
       const kOf = x => x.pts[0].join() + "|" + x.pts[x.pts.length - 1].join(), have = new Map(D.roads.map(x => [kOf(x), x])); let add = 0, perto = false; const fp = rdPos();
-      for(const k of keys){ const v = await IDB.get(k); if(!(v && v.d && v.d.roads)) continue; v.d.roads.forEach(x => { const kk = kOf(x); const ja0 = have.get(kk); if(ja0 && ja0.br == null && x.br != null){ ja0.br = x.br; ja0.tn = x.tn; ja0.ly = x.ly; } if(!ja0){ have.set(kk, x); D.roads.push(x); add++; if(!perto && fp && x.pts.some(q => Math.abs(q[0] - fp.lat) * 110540 < 260 && Math.abs(q[1] - fp.lon) * 87000 < 260)) perto = true; } }); }
+      /* v914: também os edifícios, árvores, relvados, sinais e passadeiras das zonas do percurso até 900 m (só ao carregar uma zona, para não refazer o bairro a meio) */
+      const r3 = new Set(); if(force) for(let ss = s0 - 150; ss <= s0 + 900; ss += 60){ const p = at(ss), k = cellKey(p[0], p[1]); r3.add(k); if(k !== own) keys.add(k); } const JN = {bld:x => x.id || x.pts[0].join(), trees:x => x[0] + "," + x[1], green:x => x[0].join() + x.length, sig:x => x.lat + "," + x.lon, cross:x => x[0] + "," + x[1]}, JV = {}; let nE = 0;
+      const junta = d => { for(const c in JN){ if(!Array.isArray(D[c]) || !Array.isArray(d[c])) continue; const S = JV[c] || (JV[c] = new Set(D[c].map(JN[c]))); d[c].forEach(x => { const q = JN[c](x); if(S.has(q)) return; S.add(q); D[c].push(x); if(c === "bld") nE++; }); } };
+      for(const k of keys){ const v = await IDB.get(k); if(!(v && v.d && v.d.roads)) continue; if(force && r3 && r3.has(k)) junta(v.d); v.d.roads.forEach(x => { const kk = kOf(x); const ja0 = have.get(kk); if(ja0 && ja0.br == null && x.br != null){ ja0.br = x.br; ja0.tn = x.tn; ja0.ly = x.ly; } if(!ja0){ have.set(kk, x); D.roads.push(x); add++; if(!perto && fp && x.pts.some(q => Math.abs(q[0] - fp.lat) * 110540 < 260 && Math.abs(q[1] - fp.lon) * 87000 < 260)) perto = true; } }); }
       /* v830: D.tr = só as ruas mudaram (o percurso volta a ser colado); os objetos 3D (D.t) só são refeitos se houver ruas novas perto do carro */
-      if(add){ D.tr = Date.now(); let ja = !!D.hold;   /* v857: ruas novas ao pé do carro só refazem o bairro 25 s depois da última vez; se entretanto se carregar a zona seguinte, vão nessa */
-        if(!ja && perto){ if(D.tr - (D.tB || 0) > 25000) ja = true; else D.pend = 1; } if(ja){ D.t = D.tB = D.tr; D.pend = 0; } try{ LZ.log("vista 3D: ruas à frente juntadas", {ruas:add, zonas:keys.size, refaz:ja}); }catch(e){} }
-    }catch(e){}finally{ MA.busy = false; D.hold = 0; } };
+      if(nE && !add && D.hold) D.t = D.tB = D.tr = Date.now(); if(add){ D.tr = Date.now(); let ja = !!D.hold;   /* v857: ruas novas ao pé do carro só refazem o bairro 25 s depois da última vez; se entretanto se carregar a zona seguinte, vão nessa */
+        if(!ja && perto){ if(D.tr - (D.tB || 0) > 25000) ja = true; else D.pend = 1; } if(ja){ D.t = D.tB = D.tr; D.pend = 0; } try{ LZ.log("vista 3D: ruas à frente juntadas", {ruas:add, edificios:nE, zonas:keys.size, refaz:ja}); }catch(e){} }
+    }catch(e){}finally{ MA.busy = false; if(!MA.f) D.hold = 0; } };
   window.__fsdMergeAhead = mergeAhead;
   const far = (a, b) => { const dl = (a.lat - b.lat) * 111000, dn = (a.lon - b.lon) * 111000 * Math.cos(a.lat * Math.PI / 180); return Math.hypot(dl, dn); };
   setInterval(() => { try{ if((cfg.nvMapSrc || "osm") !== "fsd" || typeof nv === "undefined" || !(nv.r || window.__ckPas) || !nvCarMk) return; const LV = window.__ckLiv, p = LV && LV.on ? LV.ll() : nvCarMk.getLatLng(); if(!p || LV && LV.on && LV.z < 15) return; const gl = cfg.fsdEngine !== "three" && !window.__fsdGLFail; prefetch().then(() => mergeAhead()).catch(() => {}); if(D.pend && !D.hold && !D.busy && Date.now() - (D.tB || 0) > 25000){ D.pend = 0; D.t = D.tB = Date.now(); }   /* v827: também com o mapa vetorial (era só no motor antigo) */
     /* v774: com o mapa vetorial só se usam daqui os semáforos, sinais, passadeiras, árvores e rotundas — recarrega menos vezes */
-    const c = {lat:p.lat, lon:p.lng}; if(!D.at || far(c, D.at) > (gl ? 450 : 280) || (D.fail && !D.roads.length && Date.now() - (D.tf || 0) > 20000)) load(c.lat, c.lon); }catch(e){} }, 3000);
+    const fr = gl ? window.__ckFrente() : null, c = fr ? {lat:fr.lat, lon:fr.lon} : {lat:p.lat, lon:p.lng}; if(!D.at || far(c, D.at) > (gl ? fr && fr.L ? 400 : 450 : 280) || (D.fail && !D.roads.length && Date.now() - (D.tf || 0) > 20000)) load(c.lat, c.lon); }catch(e){} }, 3000);
 
   const line = (g, pts) => { g.beginPath(); let st = false; for(const q of pts){ if(!q){ st = false; continue; } st ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1]); st = true; } };
   const ribbon = (L, half, proj, up) => { const le = [], ri = [];
