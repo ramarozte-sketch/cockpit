@@ -17,7 +17,7 @@ import urllib.error, urllib.parse, urllib.request
 try: import gzip
 except ImportError: gzip = None   # imagem sem python3-compression: o mapa fica só em memória
 
-VERSION = "1.49"
+VERSION = "1.50"
 CONF = os.environ.get("COCKPIT_YT_CONF", "/etc/cockpit-yt.conf")
 ALPH = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 MAXH = 480
@@ -2511,8 +2511,22 @@ def _ev_nome(b, tag):
     if not m: return ""
     V = re.findall(rb"<(?:[\w.\-]+:)?value(\s[^>]*)?>([^<]+)<", m.group(2)); V = sorted(V, key=lambda v: b'"pt' not in v[0]); return " ".join(_html.unescape(V[0][1].decode("utf-8", "replace")).split()) if V else ""
 
+_EV_D = {"monday": 0, "tuesday": 1, "wednesday": 2, "thursday": 3, "friday": 4, "saturday": 5, "sunday": 6}
+def _ev_horas(s):
+    """v1.50: horário do posto: "24" ou sete textos (segunda a domingo; vazio = fechado); None se não estiver indicado"""
+    m = re.search(rb"<((?:[\w.\-]+:)?)operatingHours(\s[^>]*?)?(/>|>(.*?)</\1operatingHours>)", s, re.S)
+    if not m: return None
+    if b"OpenAllHours" in (m.group(2) or b""): return "24"
+    D = [[] for _ in range(7)]
+    for v in re.findall(rb"<(?:[\w.\-]+:)?validPeriod>(.*?)</(?:[\w.\-]+:)?validPeriod>", m.group(4) or b"", re.S):
+        T = [(a.decode(), b.decode()) for a, b in re.findall(rb"startTimeOfPeriod>\s*(\d\d:\d\d).*?endTimeOfPeriod>\s*(\d\d:\d\d)", v, re.S)]; T = ["%s-%s" % (a, "24:00" if b in ("00:00", "23:59") else b) for a, b in T]
+        for d in [x.decode() for x in re.findall(rb"applicableDay>\s*(\w+)\s*<", v)] or list(_EV_D):
+            if d in _EV_D: D[_EV_D[d]] += T
+    D = [",".join(sorted(set(x))) for x in D]
+    return None if not any(D) else "24" if set(D) == {"00:00-24:00"} else D
+
 def _ev_infra():
-    """lista dos postos: {id: [nome, operador, lat, lon, morada, {ponto: [kW, fichas]}]}"""
+    """lista dos postos: {id: [nome, operador, lat, lon, morada, {ponto: [kW, fichas, cabo, com cartão de comercializador]}, extras]}"""
     O = {}; RP = re.compile(rb'<((?:[\w.\-]+:)?)refillPoint\s[^>]*?\bid="([^"]+)"[^>]*>(.*?)</\1refillPoint>', re.S); OP = re.compile(rb"<((?:[\w.\-]+:)?)operator[\s>].*?</\1operator>", re.S)
     for s in _ev_locais("evChargingInfra", b"energyInfrastructureSite"):
         try:
@@ -2520,15 +2534,60 @@ def _ev_infra():
             for m in RP.finditer(s):
                 c = m.group(3); kw = [float(v) for v in re.findall(rb"<(?:[\w.\-]+:)?maxPowerAtSocket>\s*([\d.]+)", c)] or [float(v) for v in re.findall(rb"<(?:[\w.\-]+:)?availableChargingPower>\s*([\d.]+)", c)]
                 q[m.group(2).decode()] = [round(max(kw or [0]) / 1000, 1), "/".join(dict.fromkeys(EV_T.get(t.decode(), "outra") for t in re.findall(rb"<(?:[\w.\-]+:)?connectorType>\s*(\w+)", c)))]
+                fm = re.findall(rb"<(?:[\w.\-]+:)?connectorFormat>\s*(\w+)", c); q[m.group(2).decode()] += [-1 if not fm else 1 if any(x.startswith(b"cable") for x in fm) else 0, 1 if _ev_x(c, b"brandsAccepted") else 0]
             if not q or not (29 < la < 43 and -32 < lo < -6): continue
             so = o.group(0) if o else b""; cab = s[:s.find(b"energyInfrastructureStation")].replace(so, b"") if so else s
             O[h] = [_ev_nome(cab, b"name")[:80], _ev_nome(so, b"name")[:60], round(la, 6), round(lo, 6), ", ".join(x for x in (_ev_nome(cab, b"addressLine"), _ev_nome(cab, b"city")) if x)[:120], q]
+            ex = {"x": _ev_x(cab, b"externalIdentifier"), "h": _ev_horas(s), "t": _ev_x(so, b"telephoneNumber")[:20], "p": sorted(set(x.decode() for x in re.findall(rb"authenticationAndIdentificationMethods>\s*(\w+)\s*<", s))), "g": 1 if re.search(rb"isGreenEnergy>\s*true", s) else 0}
+            O[h].append({k: v for k, v in ex.items() if v})
         except Exception: continue
     if len(O) < 100: raise IOError("lista incompleta")
     return O
 
+def _ev_tarifas():
+    """v1.50: o que significa cada preço. A MOBI.E separa o preço sem contrato (com energia) da taxa do operador (sem energia, que o cartão cobra à parte).
+    {posto: {tomada: ["f"|"o", €/kWh, [[€/min, a partir de, até]], € por carregamento]}}. Guardado um dia"""
+    fp = os.path.join(_ev_dir(), "ev-tarifas.json"); V = None
+    try:
+        with open(fp, encoding="utf-8") as f: V = json.load(f)
+        if time.time() - V["t"] < 86400: return V["l"]
+    except Exception: pass
+    try:
+        with urllib.request.urlopen(urllib.request.Request("https://data.mobie.pt/data/tariffs.json", headers={"User-Agent": "cockpit-box/" + VERSION, "Accept": "application/json"}), timeout=60, context=CTX) as r: b = r.read(40000001)
+        if len(b) > 40000000: raise ValueError("tamanho")
+        if b[:2] == b"\x1f\x8b": b = gzip.decompress(b)
+        j = json.loads(b.decode("utf-8-sig")); S = []
+        for c in j["sets"]:
+            c = [x for x in c if isinstance(x, dict) and isinstance(x.get("price"), (int, float))]
+            k = "f" if any(x.get("plan") == "adhoc" for x in c) else "o"; c = [x for x in c if (x.get("plan") == "adhoc") == (k == "f")]
+            e = [float(x["price"]) for x in c if x.get("unit") == "kWh"]; s = [float(x["price"]) for x in c if x.get("unit") == "charge"]
+            m = sorted(([float(x["price"]), float(x.get("after") or 0), float(x["until"]) if x.get("until") is not None else 0] for x in c if x.get("unit") == "min" and float(x["price"]) > 0), key=lambda x: x[1])
+            S.append([k, max(e) if e else 0, m[:3], sum(s)])
+        L = {str(p): {_ev_tom(t): S[i] for t, i in q.items() if isinstance(i, int) and 0 <= i < len(S)} for p, q in j["stations"].items() if isinstance(q, dict)}
+        if len(L) < 100: raise ValueError("lista incompleta")
+        with open(fp + ".n", "w", encoding="utf-8") as f: json.dump({"t": time.time(), "l": L}, f, separators=(",", ":"))
+        os.replace(fp + ".n", fp); return L
+    except Exception as e: return V["l"] if V else {}
+
+def _ev_tom(p):
+    """tomada: último número do identificador, sem zeros à esquerda"""
+    u = re.split(r"[-*_/ ]", str(p))[-1]
+    return str(int(u)) if u.isdigit() else u
+
+def _ev_preco(p, x, n, ceme):
+    """preço de um ponto: [tipo, €/kWh, [[€/min, a partir de, até]], € por carregamento]. n = o que o ponto publica agora. Tipo: f = final, com energia; o = só a taxa do posto; n = não se sabe"""
+    if x is None and p and len({json.dumps(v) for v in p.values()}) == 1: x = next(iter(p.values()))
+    if x:
+        v = [x[0], x[1], x[2], x[3]]
+        if n and n[0]: v[1] = n[0]
+        if n and not v[2] and n[1]: v[2] = [[n[1], 0, 0]]
+    elif n: v = ["n" if ceme else "f", n[0], [[n[1], 0, 0]] if n[1] else [], n[2]]
+    else: return None
+    return v if v[1] or v[2] or v[3] else None
+
 def _ev_estado():
-    """estado de cada ponto: {local: {ponto: estado}}"""
+    """estado e preço de cada ponto: {local: {ponto: [estado, [€/kWh, €/min, € por carregamento] ou None]}}"""
+    PR = re.compile(rb"pricingPolicy>\s*(\w+)\s*<(?:(?!pricingPolicy>\s*\w).)*?minimumDeliveryFee>\s*([\d.]+)\s*<", re.S); PK = {b"pricePerDeliveryUnit": 0, b"pricePerChargingTime": 1, b"flatRate": 2}
     O = {}; R = re.compile(rb'<(?:[\w.\-]+:)?reference\s[^>]*?\bid="([^"]+)"'); P = re.compile(rb"<((?:[\w.\-]+:)?)refillPointStatus[\s>].*?</\1refillPointStatus>", re.S)
     for s in _ev_locais("evActualStatus", b"energyInfrastructureSiteStatus"):
         L = P.findall(s) and list(P.finditer(s)); m = R.search(s)
@@ -2536,23 +2595,34 @@ def _ev_estado():
         q = O.setdefault(m.group(1).decode(), {})
         for x in L:
             r = R.search(x.group(0))
-            if r: q[r.group(1).decode()] = _ev_x(x.group(0), b"status")
+            if not r: continue
+            v = [0, 0, 0]; tem = False
+            for a, b in PR.findall(x.group(0)):
+                if a in PK:
+                    try: v[PK[a]] = max(v[PK[a]], round(float(b), 4)); tem = True
+                    except ValueError: pass
+            q[r.group(1).decode()] = [_ev_x(x.group(0), b"status"), v if tem else None]
     if len(O) < 100: raise IOError("estado incompleto")
     return O
 
-def _ev_junta(I, E):
-    """[nome, operador, lat, lon, morada, [[kW, ficha, total, livres, ocupados, avariados], ...]] por local"""
+def _ev_junta(I, E, TF=None):
+    """[nome, operador, lat, lon, morada, [[kW, ficha, total, livres, ocupados, avariados, preço, cabo, €/kWh mais alto se variar], ...], extras] por local"""
     L = []
-    for k, (n, o, la, lo, m, q) in I.items():
-        e = E.get(k, {}); G = {}
-        for p, (kw, f) in q.items():
-            s = e.get(p, "")
+    for k, v in I.items():
+        n, o, la, lo, m, q = v[:6]; ex = dict(v[6]) if len(v) > 6 else {}; tf = (TF or {}).get(ex.pop("x", "") or k) or (TF or {}).get(k) or {}; e = E.get(k, {}); G = {}; PG = {}
+        for p, c in q.items():
+            kw, f = c[0], c[1]; cabo = c[2] if len(c) > 2 else -1; s, np = e.get(p, ("", None))
             if s in ("planned", "removed"): continue
-            g = G.setdefault((kw, f), [0, 0, 0, 0]); g[0] += 1
+            g = G.setdefault((kw, f, cabo), [0, 0, 0, 0]); g[0] += 1; pr = _ev_preco(tf, tf.get(_ev_tom(p)), np, c[3] if len(c) > 3 else 1)
+            if pr: PG.setdefault((kw, f, cabo), []).append(pr)
             if s == "available": g[1] += 1
             elif s in ("charging", "reserved"): g[2] += 1
             elif s in ("outOfOrder", "inoperative", "blocked"): g[3] += 1
-        if G: L.append([n, o, la, lo, m, [[a, b] + v for (a, b), v in sorted(G.items(), key=lambda x: -x[0][0])]])
+        if not G: continue
+        R = []
+        for g, c in sorted(G.items(), key=lambda x: -x[0][0]):
+            P = sorted(PG.get(g, []), key=lambda x: x[1]); mx = P[-1][1] if P else 0; R.append([g[0], g[1]] + c + [P[0] if P else None, g[2], mx if P and mx > P[0][1] + .0005 else 0])
+        L.append([n, o, la, lo, m, R, ex])
     return L
 
 def carregadores_processo():
@@ -2564,13 +2634,13 @@ def carregadores_processo():
         os.replace(fp + ".n", fp)
     try:
         with open(fi, encoding="utf-8") as f: v = json.load(f)
-        I = v["l"]; velha = time.time() - v["t"] > 20 * 86400
+        I = v["l"]; velha = time.time() - v["t"] > 20 * 86400 or v.get("v") != 2   # v1.50: lista antiga sem horários nem cabos
     except Exception: velha = True
     if velha:
-        try: I = _ev_infra(); poe(fi, {"t": time.time(), "l": I})
+        try: I = _ev_infra(); poe(fi, {"t": time.time(), "v": 2, "l": I})
         except Exception:
             if not I: raise
-    t = time.time(); poe(fe, {"t": t, "l": _ev_junta(I, _ev_estado())})
+    TF = _ev_tarifas(); t = time.time(); poe(fe, {"t": t, "tar": len(TF), "l": _ev_junta(I, _ev_estado(), TF)})
 
 def _ev_pede():
     with EV["lk"]:
@@ -2600,7 +2670,7 @@ def carga(h, q):
         for x in d["l"]:
             D = min((_metros((x[2], x[3]), p) for p in P if abs(p[0] - x[2]) * 110540 < r), default=1e9)
             if D < r: O.append((D - (6000 if len(P) > 1 and x[5][0][0] >= 50 else 0), x))   # numa viagem, os rápidos primeiro
-        O.sort(key=lambda v: v[0]); return _json_out(h, 200, {"ok": True, "t": int(d["t"]), "l": [x for _, x in O[:220]], "atualiza": 1 if a else 0})
+        O.sort(key=lambda v: v[0]); return _json_out(h, 200, {"ok": True, "t": int(d["t"]), "tar": d.get("tar", -1), "l": [x for _, x in O[:220]], "atualiza": 1 if a else 0})
     except Exception as e: h.close_connection = True; return _json_out(h, 500, {"ok": False, "motivo": type(e).__name__})
 
 # onde o carro ficou estacionado (só o último sítio, só para os aparelhos com a tua chave)
