@@ -2062,6 +2062,7 @@ body.layout-atv .rail{display:none}
           <label class="f">Reconhecimento de voz<select id="setStt"><option value="auto">Automático</option><option value="cloud">Cloudflare (recomendado no Tesla)</option><option value="browser">Browser</option></select></label>
           <label class="row small"><input type="checkbox" id="setSpeak"> Responder por voz (desliga para execução silenciosa)</label>
           <label class="row small">Voz <select id="setTtsVoice" style="flex:1"></select> <button class="btn" id="setTtsTest" type="button">▶ Testar</button></label>
+          <label class="row small">Voz do GPS <select id="setNvVoz" style="flex:1"><option value="">Igual à voz geral</option><option value="f">Feminina</option><option value="m">Masculina</option></select></label>
           <div class="row small" id="vozRow" style="gap:8px;flex-wrap:wrap"><span>Voz masculina no aparelho (sem internet, ~75 MB uma vez)</span><button class="btn" id="vozGet" type="button">⬇ Descarregar</button><span class="muted" id="vozSt"></span></div>
           <p class="small muted" style="margin:0">Usada nas notícias, nos radares e nas respostas. O browser do Tesla não tem vozes instaladas: aí usa uma voz online (feminina ou masculina).</p>
         </div>
@@ -3229,8 +3230,10 @@ let speakLast = {t:"", at:0};
 const TTS_F = /(female|feminin|mulher|joana|raquel|in[eê]s|catarina|helena|fernanda|maria|luciana|francisca|camila|vit[oó]ria|zira|samantha|amália|google portugu)/i;
 const TTS_M = /(\bmale|masculin|homem|duarte|cristiano|ricardo|daniel|jo[aã]o|ant[oó]nio|felipe|tiago|h[eé]lio|thiago|paulo)/i;
 function ttsVoices(){ try{ return speechSynthesis.getVoices().filter(v => /^pt/i.test(v.lang)); }catch(e){ return []; } }
+/* v912: o GPS pode ter uma voz própria (cfg.nvVoz: "f" ou "m"); sem escolha, usa a voz geral das Definições */
+function vozQual(){ try{ if((cfg.nvVoz === "f" || cfg.nvVoz === "m") && (window.__vozGps || typeof nv !== "undefined" && nv.active)) return cfg.nvVoz; }catch(e){} return cfg.ttsVoice || "auto"; }
 function ttsPick(){
-  const m = cfg.ttsVoice || "auto", vs = ttsVoices(); if(!vs.length) return null;
+  const m = vozQual(), vs = ttsVoices(); if(!vs.length) return null;
   if(m.startsWith("v:")) return vs.find(v => v.name === m.slice(2)) || null;
   const pt = vs.filter(v => /pt[-_]PT/i.test(v.lang)), pool = pt.length ? pt : vs;
   if(m === "f") return pool.find(v => TTS_F.test(v.name) && !TTS_M.test(v.name)) || vs.find(v => TTS_F.test(v.name)) || null;
@@ -3240,7 +3243,7 @@ function ttsPick(){
 /* fala com a voz escolhida; sem vozes do browser (Tesla) ou sem voz do género pedido, usa a voz online */
 function ckTTS(text, onEnd){
   text = String(text || "").trim(); if(!text) return;
-  const g = cfg.ttsVoice || "auto", v = ttsPick();
+  const g = vozQual(), v = ttsPick();
   const online = () => { if(window.__ttsOnline) window.__ttsOnline(text, 1, onEnd); else onEnd && onEnd(); };
   if(g === "m" && window.CockpitVoz && (CockpitVoz.state === "ready" || CockpitVoz.state === "loading")) return online();   /* v558: voz masculina do site */
   if(!v) return online();
@@ -3256,7 +3259,7 @@ try{ speechSynthesis.addEventListener("voiceschanged", ttsFill); }catch(e){}
 function speak(t){ if(!cfg.speak) return;
   /* v451: a mesma frase pedida duas vezes seguidas (ex.: instrução da navegação) fala uma só vez */
   try{ const now = Date.now(); if(t && t === speakLast.t && now - speakLast.at < 4000) return; speakLast = {t, at:now}; }catch(e){}
-  try{ if(!("speechSynthesis" in window) || !speechSynthesis.getVoices().length){ if(window.__ttsOnline) window.__ttsOnline(t, 1); return; } }catch(e){} if(!("speechSynthesis" in window)) return; if(cfg.lang === "pt" || !cfg.lang){ ckTTS(t); return; } try{ const u=new SpeechSynthesisUtterance(t); u.lang=cfg.lang; speechSynthesis.cancel(); speechSynthesis.speak(u);}catch(e){} }
+  try{ if(!("speechSynthesis" in window) || !speechSynthesis.getVoices().length){ if(window.__ttsOnline) window.__ttsOnline(t, 1); return; } }catch(e){} if(!("speechSynthesis" in window)) return; if(/^pt/i.test(cfg.lang || "pt")){ ckTTS(t); return; } try{ const u=new SpeechSynthesisUtterance(t); u.lang=cfg.lang; speechSynthesis.cancel(); speechSynthesis.speak(u);}catch(e){} }
 function renderCmdList(){ $("cmdList").innerHTML = VOICE.map(c=>`<div class="cmd"><b>“${esc(c.d[L()])}”</b></div>`).join(""); }
 
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -3700,7 +3703,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v911";
+const APP_VERSION = "v912";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -14686,6 +14689,9 @@ $("setUi").onchange = e=>{ cfg.ui=e.target.value; saveCfg(); applyLang(); };
 $("setStt").onchange = e=>{ cfg.stt=e.target.value; cfg.srBroken=false; saveCfg(); };
 $("setSpeak").onchange = e=>{ cfg.speak=e.target.checked; saveCfg(); };
 $("setTtsVoice").onchange = e => { cfg.ttsVoice = e.target.value; saveCfg(); if(cfg.ttsVoice === "m") vozGet(false); };
+/* v912: escolher a voz do GPS (aqui e no botão do volume do mapa) e ouvi-la logo */
+window.__nvVozPoe = (v, ouvir) => { cfg.nvVoz = v; saveCfg(); const s = $("setNvVoz"); if(s) s.value = v; if(v === "m") vozGet(false); try{ window.__nvVozUi && window.__nvVozUi(); }catch(e){} if(!ouvir) return; window.__vozGps = 1; try{ ckTTS(v === "m" ? "Daqui a duzentos metros, vire à direita. Esta é a voz masculina." : v === "f" ? "Daqui a duzentos metros, vire à direita. Esta é a voz feminina." : "Daqui a duzentos metros, vire à direita."); }catch(e){} setTimeout(() => { window.__vozGps = 0; }, 12000); };
+{ const s = $("setNvVoz"); if(s){ s.value = cfg.nvVoz || ""; s.onchange = e => window.__nvVozPoe(e.target.value, 1); } }
 /* v558: voz masculina alojada no site (Piper «tugão», gerada no browser). Descarrega uma vez e fica no aparelho. */
 function vozUi(){
   const st = $("vozSt"), b = $("vozGet"), V = window.CockpitVoz; if(!st || !b) return;
@@ -21772,7 +21778,7 @@ select option,select optgroup{background:#fff;color:#111}
     };
     const ttsBase = ttsOnline;
     const ttsGender = (txt, rate, onEnd) => {
-      const g = cfg.ttsVoice, lang = ttsLang();
+      const g = vozQual(), lang = ttsLang();
       if(lang !== "pt-PT" || (g !== "m" && g !== "f")) return ttsBase(txt, rate, onEnd);
       const my = ++ttsGen; ttsQ = []; try{ if(ttsA){ ttsA.onended = ttsA.onerror = null; ttsA.pause(); } }catch(e){}
       const google = () => { if(my === ttsGen) ttsBase(txt, rate, onEnd); };
@@ -28409,7 +28415,7 @@ body:not(.nvFull) #fsdZoomUi{top:calc(50% - 33px)}
     if(cfg.fsdEngine === "three"){ window.__fsdLoadOld(); return; }
     const css = document.createElement("link"); css.rel = "stylesheet"; css.href = "maplibre-gl.css?v=5.24.2"; document.head.appendChild(css);
     const gl = () => add("fsdgl.js?v=" + APP_VERSION, () => {});
-    /* v838: maplibre-gl.js tem uma alteração nossa: a largura das ruas por categoria deixou de ficar presa ao zoom de cada mosaico (com a câmara inclinada mudava de mosaico para mosaico) */ add("maplibre-gl.js?v=5.24.2-c14", () => { if(window.THREE) gl(); else add("three.min.js?v=r149", gl); });
+    /* v838: maplibre-gl.js tem uma alteração nossa: a largura das ruas por categoria deixou de ficar presa ao zoom de cada mosaico (com a câmara inclinada mudava de mosaico para mosaico) */ add("maplibre-gl.js?v=5.24.2-c15", () => { if(window.THREE) gl(); else add("three.min.js?v=r149", gl); });
     setTimeout(() => { if(!window.maplibregl) window.__fsdLoadOld(); }, 25000); };
   setInterval(() => { if(want()) load(); }, 1500);
 })();
@@ -28852,6 +28858,7 @@ body.nvFull:not(.nvOn) #nvFullInfo{display:none}
 <style>
 /* v797: volume das vozes e dos alertas durante a viagem */
 #nvVolPop{position:fixed;left:50%;bottom:96px;transform:translateX(-50%);z-index:9600;display:flex;align-items:center;gap:10px;padding:10px 14px;border-radius:18px;background:rgba(12,17,26,.94);border:1px solid #ffffff22;box-shadow:0 10px 30px #0008;color:#fff;font:600 15px system-ui}
+#nvVolPop{flex-wrap:wrap;justify-content:center;max-width:calc(100vw - 24px);box-sizing:border-box}#nvVolPop .vz{flex-basis:100%;display:flex;gap:8px;align-items:center;justify-content:center}#nvVolPop .vz button{width:auto;height:44px;padding:0 20px;border-radius:22px;font:650 15px system-ui}#nvVolPop .vz button.on{background:#2f7df6}
 #nvVolPop[hidden]{display:none}
 #nvVolPop button{width:48px;height:48px;border-radius:50%;border:none;background:#ffffff18;color:#fff;font-size:24px;cursor:pointer}
 #nvVolPop input{width:220px;accent-color:#4fc3f7}
@@ -28876,14 +28883,15 @@ body.nvFull:not(.nvOn) #nvFullInfo{display:none}
     const paint = () => { const p = Math.round(V() * 100); b.innerHTML = '<b class="nfI" style="font-weight:400">' + (p === 0 ? "🔈" : "🎚️") + '</b><span class="nfL">Volume ' + p + "%</span>"; b.setAttribute("aria-label", "Volume das vozes e alertas: " + p + "%"); b.title = b.getAttribute("aria-label"); b._v752 = b.textContent.trim();
       const pv = document.querySelector("#nvVolPop .v"), r = document.querySelector("#nvVolPop input"); if(pv) pv.textContent = p + "%"; if(r && document.activeElement !== r) r.value = p; };
     const pop = document.createElement("div"); pop.id = "nvVolPop"; pop.hidden = true;
-    pop.innerHTML = '<span class="t">Voz e alertas</span><button type="button" data-d="-10" aria-label="Baixar o volume">−</button><input type="range" min="0" max="100" step="10" aria-label="Volume das vozes e alertas"><button type="button" data-d="10" aria-label="Subir o volume">+</button><span class="v"></span><button type="button" data-t="1" aria-label="Ouvir o volume">▶</button>';
+    pop.innerHTML = '<span class="t">Voz e alertas</span><button type="button" data-d="-10" aria-label="Baixar o volume">−</button><input type="range" min="0" max="100" step="10" aria-label="Volume das vozes e alertas"><button type="button" data-d="10" aria-label="Subir o volume">+</button><span class="v"></span><button type="button" data-t="1" aria-label="Ouvir o volume">▶</button><div class="vz"><span class="t">Voz do GPS</span><button type="button" data-vz="f">Feminina</button><button type="button" data-vz="m">Masculina</button></div>';
+    window.__nvVozUi = () => { const g = cfg.nvVoz || cfg.ttsVoice; pop.querySelectorAll("[data-vz]").forEach(q => { const o = q.dataset.vz === g; q.classList.toggle("on", o); q.setAttribute("aria-pressed", o); }); }; window.__nvVozUi();
     document.body.appendChild(pop);
     let tm = 0; const keep = () => { clearTimeout(tm); tm = setTimeout(() => { pop.hidden = true; }, 6000); };
     const test = () => { try{ const p = Math.round(V() * 100); if(p > 0){ rdBeep && rdBeep(1); setTimeout(() => { try{ (typeof ckTTS === "function" ? ckTTS : speak)("Volume a " + p + " por cento"); }catch(e){} }, 350); } }catch(e){} };
-    pop.addEventListener("click", e => { const t = e.target.closest("button"); keep(); if(!t) return; if(t.dataset.t){ test(); return; } set(Math.round(V() * 100) + (+t.dataset.d)); clearTimeout(pop._tt); pop._tt = setTimeout(test, 500); });
+    pop.addEventListener("click", e => { const t = e.target.closest("button"); keep(); if(!t) return; if(t.dataset.vz){ window.__nvVozPoe(t.dataset.vz, 1); return; } if(t.dataset.t){ test(); return; } set(Math.round(V() * 100) + (+t.dataset.d)); clearTimeout(pop._tt); pop._tt = setTimeout(test, 500); });
     pop.querySelector("input").addEventListener("input", e => { keep(); set(+e.target.value); });
     pop.querySelector("input").addEventListener("change", () => test());
-    b.onclick = e => { e.stopPropagation(); pop.hidden = !pop.hidden; if(!pop.hidden){ paint(); keep(); } };
+    b.onclick = e => { e.stopPropagation(); pop.hidden = !pop.hidden; if(!pop.hidden){ paint(); window.__nvVozUi(); keep(); } };
     document.addEventListener("pointerdown", e => { if(!pop.hidden && !pop.contains(e.target) && e.target !== b && !b.contains(e.target)) pop.hidden = true; }, true);
     const s0 = document.getElementById("nvSound"); if(s0 && s0.nextSibling) bx.insertBefore(b, s0.nextSibling); else bx.appendChild(b);
     paint(); apply();
@@ -30427,6 +30435,7 @@ window.__ckMud = () => { try{ const d = (car && car.drive_state) || {}, g = RD.g
     intro:["Ver o trajeto todo ao iniciar", "Mostra o percurso inteiro visto de cima e desce até ao carro.", N("introOff")],
     livre:["Mapa 3D sem viagem", "Mostra o 3D à volta do carro mesmo sem percurso. É o botão «3D» do mapa.", {le:() => cfg.mapa3dLivre == null ? !window.__FONE : !!cfg.mapa3dLivre, poe:v => { cfg.mapa3dLivre = v; }}],
     mon:["Monumentos e estádios", "Castelo de Silves, Torre de Belém, Cristo Rei, Estádio da Luz e outros, quando passas perto.", A("mon", true)],
+    perto:["Pormenor ao pé de ti", "Sombras nítidas, relva, folhas nas sebes, lancis, postes e ecopontos à tua volta. Completo no computador e na vista de rua, mais leve no telemóvel, e desligado no Tesla em andamento.", {le:() => av("perto", true), poe:v => poeAv("perto", v)}],
     flora:["Vegetação junto à estrada", "Searas, vinhas, mato, erva e bosque, onde o mapa diz que existem.", A("flora", true)],
     baixa:["Baixar os prédios que tapam a estrada", "Desligado de origem: os prédios à frente encolhem até passares, o que se nota.", A("baixa", false)],
     traf:["Carros a circular", "Desligado de origem, porque pesa. São inventados, só para dar vida às ruas.", A("traf", false)],
@@ -30453,7 +30462,7 @@ window.__ckMud = () => { try{ const d = (car && car.drive_state) || {}, g = RD.g
   const cartao = (id, t, s, h) => { const c = document.createElement("div"); c.className = "panel setcard"; c.id = id; c.innerHTML = `<h2>${t}</h2><p class="small muted setsub" style="margin:0">${s}</p>${h}`; box.appendChild(c); return c; };
   cartao("m3Asp", "Aspeto do mapa", "Dia e noite, estilo, relevo e chão.", es("tema") + op("simples") + op("relevo") + op("orto"));
   cartao("m3Cam", "Câmara e arranque", "Ângulo, zoom e o que se vê ao iniciar a viagem.", es("vista") + op("zoom") + op("intro") + op("livre"));
-  const obj = cartao("m3Obj", "O que aparece no mapa", "Desligar um destes alivia o mapa.", gr("Paisagem e edifícios") + op("mon") + op("flora") + op("telh") + op("baixa") + gr("Carros e estacionamento") + op("traf") + op("parq") + op("estac") + '<p class="small muted" style="margin:6px 0">Falta um? Toca sem largar no chão do mapa, nesse sítio. Ou, se estiveres lá:</p><button type="button" class="btn" id="m3Es">Criar onde está o carro</button> <button type="button" class="btn" id="m3Eo">Mostrar os escondidos</button>' + gr("Postos em 3D") + op("posto") + op("carga") + gr("Marcas com nome e distância") + op("carr") + op("supe") + op("rest") + '<div id="m3Ed">' + gr("Edifícios corrigidos por ti") + '<p class="small muted" style="margin:6px 0"></p><button type="button" class="btn">Apagar correções</button></div>');
+  const obj = cartao("m3Obj", "O que aparece no mapa", "Desligar um destes alivia o mapa.", gr("Paisagem e edifícios") + op("mon") + op("perto") + op("flora") + op("telh") + op("baixa") + gr("Carros e estacionamento") + op("traf") + op("parq") + op("estac") + '<p class="small muted" style="margin:6px 0">Falta um? Toca sem largar no chão do mapa, nesse sítio. Ou, se estiveres lá:</p><button type="button" class="btn" id="m3Es">Criar onde está o carro</button> <button type="button" class="btn" id="m3Eo">Mostrar os escondidos</button>' + gr("Postos em 3D") + op("posto") + op("carga") + gr("Marcas com nome e distância") + op("carr") + op("supe") + op("rest") + '<div id="m3Ed">' + gr("Edifícios corrigidos por ti") + '<p class="small muted" style="margin:6px 0"></p><button type="button" class="btn">Apagar correções</button></div>');
   const aj = cartao("m3Aj", "Ajudas à condução", "Velocidade, cruzamentos, estacionamento e trajetos habituais.", es("vel") + op("velv") + op("cruz") + op("onde") + op("cans") + op("hab") + op("rel") + '<div class="row"><button type="button" class="btn">Apagar trajetos aprendidos</button></div>');
   const fl = cartao("m3Fl", "Qualidade e fluidez", "Ajuste automático e teste de velocidade.", op("qual") + '<p class="small muted" style="margin:8px 0">Com o carro parado, o teste mede quanto custa cada parte do mapa 3D. Demora cerca de um minuto e o resultado fica no log.</p><div class="row"><button type="button" class="btn">Fazer o teste de fluidez</button></div>');
   aj.querySelector("button").onclick = () => { window.__hab && window.__hab.apaga(); toast("Trajetos apagados deste aparelho."); }; fl.querySelector("button").onclick = () => window.__ckTesteFluidez && window.__ckTesteFluidez();
