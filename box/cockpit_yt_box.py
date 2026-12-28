@@ -17,7 +17,7 @@ import urllib.error, urllib.parse, urllib.request
 try: import gzip
 except ImportError: gzip = None   # imagem sem python3-compression: o mapa fica só em memória
 
-VERSION = "1.48"
+VERSION = "1.49"
 CONF = os.environ.get("COCKPIT_YT_CONF", "/etc/cockpit-yt.conf")
 ALPH = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 MAXH = 480
@@ -1587,6 +1587,8 @@ def _osm_tree(t):
     """v1.34: espécie da árvore (para o modelo 3D)"""
     g = " ".join([t.get("genus", ""), t.get("species", ""), t.get("taxon", "")])
     if re.search("Pinus", g, re.I) or t.get("leaf_type") == "needleleaved": return "pine"
+    for q, k in (("Quercus (suber|ilex|rotundifolia)", "sobreiro"), ("Ceratonia", "alfarroba"), ("Citrus", "laranja"), ("Jacaranda", "jacaranda"), ("Platanus|Tilia|Populus|Acer|Celtis|Fraxinus", "platano"), ("Prunus", "amendoa"), ("Eucalyptus", "eucalipto")):
+        if re.search(q, g, re.I): return k
     if re.search("Phoenix|Washingtonia|Trachycarpus|Chamaerops|palm", g, re.I): return "palm"
     if re.search("Olea", g, re.I): return "olive"
     if re.search("Cupressus|Juniperus", g, re.I): return "cypress"
