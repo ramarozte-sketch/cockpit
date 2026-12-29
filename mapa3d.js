@@ -19,10 +19,10 @@
     if(!p || !isFinite(p.lat) || !isFinite(p.lng)) return;
     const d = {name:"Ponto no mapa", sub:"Escolhido no mapa 3D", full:p.lat.toFixed(5) + ", " + p.lng.toFixed(5), lat:p.lat, lon:p.lng};
     log("mapa 3D: navegar para o ponto", {lat:+d.lat.toFixed(5), lon:+d.lon.toFixed(5)});
-    try{ nvPlan(d); }catch(e){ log("mapa 3D: erro ao navegar", {e:String(e && e.message || e).slice(0, 120)}); }
+    try{ if(typeof openNav === "function") openNav(d); else if(typeof nvPlan === "function") nvPlan(d); }catch(e){ log("mapa 3D: erro ao navegar", {e:String(e && e.message || e).slice(0, 120)}); }
   };
   /* toque: só quando o modo explorar está ligado, fora da vista de rua e sem viagem ativa */
-  const pode = () => { const LV = window.__ckLiv; return !!(LV && LV.on && !LV.rua && !LV.esc && typeof nvPlan === "function" && !(typeof nv !== "undefined" && nv.active)); };
+  const pode = () => { const LV = window.__ckLiv; return !!(LV && LV.on && !LV.rua && typeof nvPlan === "function" && !(typeof nv !== "undefined" && nv.active)); };
   let d0 = null;
   const onde = e => { const box = document.querySelector(".navmapbox"); if(!box) return null; const q = box.getBoundingClientRect(); return {x:e.clientX - q.left, y:e.clientY - q.top}; };
   addEventListener("pointerdown", e => { if(!pode()) { d0 = null; return; } const p = onde(e); d0 = p ? {x:e.clientX, y:e.clientY, t:Date.now(), ...p} : null; }, true);
@@ -33,7 +33,7 @@
     const LV = window.__ckLiv, p = LV.sob ? LV.sob(e.clientX, e.clientY) : null;
     if(!p) return;
     poePino(a.x, a.y);
-    setTimeout(() => { tiraPino(); vai(p); }, 450);
+    setTimeout(() => { tiraPino(); try{ LV.desliga("ponto no mapa"); }catch(e){} vai(p); }, 450);
   }, true);
   addEventListener("pointercancel", () => { d0 = null; }, true);
 })();
