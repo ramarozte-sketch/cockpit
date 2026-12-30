@@ -2383,6 +2383,9 @@ const IDB = {
 };
 const cfg = Object.assign({osAuto:true, token:"", vin:"", lang:"pt-PT", speak:true, light:false, m3u:"", xs:"", xu:"", xp:"", epg:"", proxy:"", pkey:"", pinHash:"", pinSalt:"", stt:"auto", srBroken:false, ai:"auto", ui:"", ytKey:"", gClient:"", msClient:"", gwToken:"", gwPlant:"", gwUnit:"W", houseW:"", tarIn:"0.21", tarOut:"0.05", tarSc:"", phases:"1"}, LS.get("cfg", {}));
 const saveCfg = () => LS.set("cfg", cfg);
+/* v955: o «estilo simples» que a app liga sozinha depois de uma paragem longa passa a valer só até ela voltar a abrir. Antes ficava ligado para sempre, sem casas no mapa
+   (bastava o ecrã do carro adormecer com o mapa aberto). Quem já o tinha ligado volta uma vez ao normal */
+try{ if(cfg.fsdSimplesAuto || cfg.fsdSimplesMig !== 955){ if(cfg.fsdSimples) cfg.fsdSimples = false; delete cfg.fsdSimplesAuto; cfg.fsdSimplesMig = 955; saveCfg(); } }catch(e){}
 /* v500: a opção «Filmes .mp4: leitor do carro + som à parte (antigo)» estava ligada de uma versão antiga e tirava os .mp4 da descarga única (v498: AAC e andamento).
    Volta uma vez ao «um só leitor»; quem a quiser no antigo pode voltar a escolhê-lo nas Definições. */
 try{ if(cfg.mseFilmMig !== 500){ cfg.mseFilmMig = 500; if(cfg.mseFilm === false) cfg.mseFilm = true; saveCfg(); } }catch(e){}
@@ -3705,7 +3708,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v954";
+const APP_VERSION = "v955";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -30846,7 +30849,7 @@ window.__ckMud = () => { try{ const d = (car && car.drive_state) || {}, g = RD.g
   const L = k => ({le:() => !!(cfg.mapLug || {})[k], poe:v => { const b = document.querySelector('#lugMenu [data-k="' + k + '"]'); if(b && !!(cfg.mapLug || {})[k] !== v) b.click(); cfg.mapLug = Object.assign({}, cfg.mapLug, {[k]:v}); }});
   /* os botões do próprio mapa fazem o trabalho, para ficarem sempre certos um com o outro */
   const O = {
-    simples:["Estilo simples", "Cores lisas, ruas claras e alertas em balões. Também pesa menos.", D("fsdSimples", false, () => window.__fsdSimples && window.__fsdSimples())],
+    simples:["Estilo simples", "Cores lisas, ruas claras e alertas em balões. Também pesa menos.", D("fsdSimples", false, () => { delete cfg.fsdSimplesAuto; saveCfg(); return window.__fsdSimples && window.__fsdSimples(); })],
     relevo:["Relevo do terreno", "Subidas, descidas, pontes e trincheiras. É o botão ⛰ do mapa.", {le:() => cfg.fsdRelief !== false, poe:v => { const b = document.querySelector("#fsdZoomUi [data-rl]"); if(b && (cfg.fsdRelief !== false) !== v) b.click(); cfg.fsdRelief = v; }}],
     orto:["Fotografia aérea no chão", "Desligada de origem: a melhor fotografia livre (DGT, 25 cm por ponto) fica desfocada vista de perto.", A("orto", false)],
     zoom:["Zoom automático", "Afasta a câmara com a velocidade e aproxima antes de virar.", D("fsdAutoZoom", true)],
