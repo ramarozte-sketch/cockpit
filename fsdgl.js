@@ -817,7 +817,7 @@
     B.forEach((L, i) => { const a = A[i].paint || {}, b = L.paint || {}; new Set([...Object.keys(a), ...Object.keys(b)]).forEach(k => { if(JSON.stringify(a[k]) !== JSON.stringify(b[k])) try{ map.setPaintProperty(L.id, k, b[k]); }catch(e){ log("vista 3D: estilo", {camada:L.id, k, e:String(e).slice(0, 60)}); } }); }); propKey = ""; frame.k = ""; bZoff = 0; ["bld", "bldT", "roof"].forEach(l => { try{ map.setLayoutProperty(l, "visibility", "visible"); }catch(e){} }); log("vista 3D: estilo simples", {ligado:!!v}); };
   document.body.classList.toggle("fsdSimp", !!cfg.fsdSimples);
   /* tempo: de 15 em 15 min, ou quando o carro anda mais de 15 km */
-  const wxPoll = async () => { if(WX.busy || !carLL) return; const far = WX.lat == null || Math.hypot((carLL.lat - WX.lat) * 111, (carLL.lng - WX.lon) * 87) > 15; if(!far && Date.now() - WX.t < 15 * 60000) return;
+  const wxPoll = async () => { if(WX.busy || !carLL) return; const far = WX.lat == null || Math.hypot((carLL.lat - WX.lat) * 111, (carLL.lng - WX.lon) * 87) > 5; if(!far && Date.now() - WX.t < 5 * 60000) return;
     WX.busy = true; try{ const r = await fetch("https://api.open-meteo.com/v1/forecast?latitude=" + carLL.lat.toFixed(3) + "&longitude=" + carLL.lng.toFixed(3) + "&current=weather_code,cloud_cover&timezone=auto");
       if(r.ok){ const j = await r.json(), c = j.current || {}; const k0 = wxKind(); WX.code = +c.weather_code; WX.cloud = +c.cloud_cover; WX.t = Date.now(); WX.lat = carLL.lat; WX.lon = carLL.lng;
         if(wxKind() !== k0 || !wxPoll.lg){ wxPoll.lg = 1; try{ map.setSky(skyFor(th)); }catch(e){} skyFx.key = ""; log("vista 3D: céu", {tempo:wxKind(), codigo:WX.code, nuvens:WX.cloud}); } } }catch(e){} finally{ WX.busy = false; } };

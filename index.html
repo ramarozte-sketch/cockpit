@@ -3705,7 +3705,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v938";
+const APP_VERSION = "v941";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -30215,7 +30215,71 @@ body.nvFull .nvbanner{cursor:pointer}
   document.addEventListener("keydown", e => { if(e.key === "Escape" && aberto()) fecha(); });
 }catch(e){ console.log("v938 etapas no banner", e); } })();
 </script>
-<style>
+<style>/* v940: barra de média (rádio, música ou TV) com comandos básicos, sobre o mapa de navegação */
+#nvMedia{display:none;position:absolute;left:16px;bottom:16px;z-index:900;align-items:center;gap:10px;padding:8px 14px 8px 10px;border-radius:999px;background:rgba(12,17,26,.88);color:#fff;box-shadow:0 10px 28px #0008;max-width:min(420px,70vw);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border:1px solid #ffffff1a}
+#nvMedia.on{display:flex}
+#nvMedia .tt{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.92em;opacity:.92}
+#nvMedia button{flex:none;width:36px;height:36px;border-radius:50%;border:0;background:#ffffff14;color:#fff;font-size:15px;cursor:pointer;display:flex;align-items:center;justify-content:center}
+#nvMedia button.pp{width:40px;height:40px;background:var(--accent,#3d9bff);font-size:17px}
+body.nvFull #nvMedia{left:50% !important;bottom:86px !important;transform:translateX(-50%)}
+</style>
+<script>/* v940: barra de média (rádio, música ou TV) com comandos básicos, sobre o mapa de navegação */
+(function(){ try{
+  const mb = document.querySelector(".navmapbox"); if(!mb) return;
+  const bar = document.createElement("div"); bar.id = "nvMedia";
+  const bPrev = document.createElement("button"); bPrev.type = "button"; bPrev.setAttribute("aria-label", "Anterior"); bPrev.textContent = "◀";
+  const bPp = document.createElement("button"); bPp.type = "button"; bPp.className = "pp"; bPp.setAttribute("aria-label", "Reproduzir ou pausar");
+  const tt = document.createElement("span"); tt.className = "tt";
+  const bNext = document.createElement("button"); bNext.type = "button"; bNext.setAttribute("aria-label", "Seguinte"); bNext.textContent = "▶";
+  bar.appendChild(bPrev); bar.appendChild(bPp); bar.appendChild(tt); bar.appendChild(bNext); mb.appendChild(bar);
+  const agora = () => {
+    try{
+      const W = window.__wamp, ampOn = W && W.cur && W.E && (typeof W.playing === "function" ? W.playing() : !W.E.paused());
+      const ra = document.getElementById("radioAud"), radioOn = typeof radioCur !== "undefined" && !!radioCur;
+      const tvOn = typeof lastPlayed !== "undefined" && lastPlayed && (lastPlayed[0] || lastPlayed[1]);
+      if(ampOn || (W && W.cur)) return {titulo:(W.cur && (W.cur.title || W.cur.name)) || "A tocar", pausado:!!(W.E && W.E.paused())};
+      if(radioOn) return {titulo:radioCur.name || "Rádio", pausado:!ra || ra.paused};
+      if(tvOn){ const slot = typeof tvTarget === "number" ? tvTarget : 0, c = lastPlayed[slot] || lastPlayed[0] || lastPlayed[1], v = document.getElementById("vid" + slot); return {titulo:c ? c.name : "", pausado:!v || v.paused}; }
+    }catch(e){}
+    return null;
+  };
+  const pinta = () => {
+    const m = agora();
+    bar.classList.toggle("on", !!m);
+    if(!m) return;
+    tt.textContent = m.titulo || "";
+    bPp.textContent = m.pausado ? "▶" : "⏸";
+  };
+  const act = a => { try{ window.__wheelAct && window.__wheelAct(a); }catch(e){} setTimeout(pinta, 150); };
+  bPp.onclick = () => act("toggle"); bPrev.onclick = () => act("prev"); bNext.onclick = () => act("next");
+  setInterval(pinta, 1500); pinta();
+}catch(e){ console.log("v940 média no mapa", e); } })();
+</script>
+<style>/* v941: kWh consumidos nesta viagem e potência instantânea, na faixa de estatísticas do ecrã total */
+#nvFullInfo .fi.reg b{color:#7fe0a2}
+</style>
+<script>/* v941: kWh consumidos nesta viagem e potência instantânea, na faixa de estatísticas do ecrã total */
+(function(){ try{
+  const inf = document.getElementById("nvFullInfo"); if(!inf) return;
+  const fiE = document.createElement("div"); fiE.className = "fi"; fiE.hidden = true; fiE.innerHTML = "<span>kWh</span><b>--</b>"; inf.appendChild(fiE);
+  const fiP = document.createElement("div"); fiP.className = "fi"; fiP.hidden = true; fiP.innerHTML = "<span>Agora</span><b>--</b>"; inf.appendChild(fiP);
+  let soc0 = null, r0 = null;
+  const tick = () => {
+    try{
+      if(typeof nv === "undefined" || !nv.active || !nv.r){ fiE.hidden = true; fiP.hidden = true; soc0 = null; r0 = null; return; }
+      const cs = (typeof car !== "undefined" && car && car.charge_state) || {}, ds = (typeof car !== "undefined" && car && car.drive_state) || {};
+      const soc = num(cs.battery_level, NaN), cap = typeof tripModel === "function" ? num(tripModel().cap, NaN) : NaN;
+      if(r0 !== nv.r){ r0 = nv.r; soc0 = isFinite(soc) ? soc : null; }
+      fiE.hidden = !(isFinite(soc) && soc0 != null && isFinite(cap));
+      if(!fiE.hidden){ const kwh = Math.max(0, (soc0 - soc) / 100 * cap); fiE.lastChild.textContent = kwh.toFixed(1) + " kWh"; }
+      const pw = num(ds.power, null);
+      fiP.hidden = pw == null;
+      if(!fiP.hidden){ fiP.className = "fi" + (pw < 0 ? " reg" : ""); fiP.lastChild.textContent = (pw > 0 ? "+" : "") + Math.round(pw) + " kW"; }
+    }catch(e){}
+  };
+  setInterval(tick, 3000); tick();
+}catch(e){ console.log("v941 kwh/potência", e); } })();
+</script>
 /* v866: em ecrãs estreitos ou baixos a barra de cima desliza em vez de alargar a página (o telemóvel encolhia tudo e ficavam margens pretas) */
 @media (max-width:1100px){
 body:not(.layout-tesla) header.top{overflow-x:auto;overflow-y:hidden;scrollbar-width:none;overscroll-behavior-x:contain}
