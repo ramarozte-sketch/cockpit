@@ -3708,7 +3708,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v956";
+const APP_VERSION = "v957";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -4823,7 +4823,7 @@ function playChannel(c, slot=tvTarget, auto=false){
       try{ let hst = ""; try{ hst = new URL(src1, location.href).host; }catch(e){} if(window.__TESLA && /^https?:/i.test(src1) && !(window.__corsNo && window.__corsNo[hst])) v.crossOrigin = "anonymous"; else v.removeAttribute("crossorigin"); v.__corsRetry = 0; }catch(e){}
       const gapF = window.__TESLA ? 3000 - (Date.now() - Math.max(window.__hlsKillAt || 0, window.__connCloseAt || 0)) : 0;
       /* v488: .mkv no Tesla com o carro parado: a imagem por MSE a partir da nossa leitura (uma só descarga para imagem e som); se falhar, volta ao endereço direto */
-      v._mkvMse = null; const co0 = v.crossOrigin;
+      v._mkvMse = null; try{ if(v.playbackRate !== 1) v.playbackRate = 1; }catch(e){} const co0 = v.crossOrigin;
       const useMse = window.__TESLA && !live && /\.mkv(\?|$)/i.test(c.url) && cfg.mkvMse !== false && !!window.MediaSource && !(window.__mkvMseNo && window.__mkvMseNo[c.url]);
       /* v505: .mp4 no Tesla: o leitor único (MSE) arranca logo, sem antes pôr o leitor do carro a descarregar o filme (Avatar 4K: 11 s a carregar no leitor do carro,
          depois recomeçava tudo; e às vezes o fornecedor não mandava nada nos 10 s e acabava em «falhou»). Se o leitor único desistir, volta ao endereço direto. */
@@ -6405,6 +6405,15 @@ window.__mkvMse = (slot, c, playId, v, src1, onFail) => {
         try{ window.__dbgEv && window.__dbgEv(slot, "filme mkv por MSE: uma só descarga (imagem pelo leitor do carro, som pela mesma ligação)", {codec, duracao_s:Math.round(durS)}); }catch(e){}
         return true; }catch(e){ M.fail("addSourceBuffer: " + (e && e.message || e)); return false; } };
     v._mkvMse = M;
+    /* v957: a descarga a chegar ao ritmo do filme dava 1 s de imagem e 1 s de espera, sem parar (log de 30/12 21:43). Quando acaba a reserva, junta uns segundos antes de retomar: menos paragens e som seguido */
+    { let vez = 0, ult = -1e9; const frente = () => { try{ const b = v.buffered, t = v.currentTime; for(let i = 0; i < b.length; i++) if(b.start(i) <= t + 0.3 && b.end(i) >= t) return b.end(i) - t; }catch(e){} return 0; };
+      const espera = () => { if(!M.alive()){ v.removeEventListener("waiting", espera); return; } if(M.hold || v.paused || v.seeking || M.eos || window.__anda(slot) || v.currentTime < 0.3 || frente() > 1) return;
+        const n0 = performance.now(); vez = n0 - ult < 90000 ? Math.min(3, vez + 1) : 0; const alvo = 6 + vez * 3; M.hold = true; try{ v.playbackRate = 0; }catch(e){}
+        try{ window.__dbgEv && window.__dbgEv(slot, "filme mkv por MSE: sem reserva, junta antes de retomar", {em_s:+v.currentTime.toFixed(1), alvo_s:alvo}); }catch(e){} if(vez === 1) toast("A ligação está a chegar à justa para este filme: junto uns segundos antes de continuar.");
+        const iv = setInterval(() => { const f = frente(), el = performance.now() - n0, vivo = M.alive(); if(vivo && !v.seeking && !M.eos && !window.__anda(slot) && f < alvo && el < 25000) return;
+          clearInterval(iv); M.hold = false; ult = performance.now(); if(vivo || v._mkvMse === M || !v._mkvMse) try{ v.playbackRate = 1; }catch(e){}
+          try{ vivo && window.__dbgEv && window.__dbgEv(slot, "filme mkv por MSE: retoma", {esperou_ms:Math.round(el), reserva_s:+f.toFixed(1)}); }catch(e){} }, 150); };
+      v.addEventListener("waiting", espera); }
     ms.addEventListener("sourceopen", () => { M.opened = true;
       if(!M.alive()) return;
       try{ URL.revokeObjectURL(M.url); }catch(e){}
@@ -6454,7 +6463,7 @@ function mkvRun(slot, st, src, audio){
   const alive = () => audio ? (window.__mka && window.__mka[slot] === st) : st.mse ? st.mse.alive() : MIR[slot] === st;
   const v = $("vid" + slot), ct = () => st.clock ? st.clock.v.currentTime : Math.max(v.currentTime, window.__mirWallT(slot)), sleep = ms => new Promise(r => setTimeout(r, ms)), CH = 1 << 21;
   st.q = []; st.marks = []; st.lastFrame = 0; st.err = null;
-  const decoder = audio ? {reset(){ st.aq = []; try{ st.clock && st.clock.reset(); }catch(e){} }, decode(){}} : st.mse ? new MkvMseRemux(b => st.mse.push(b), st.mse) : new (WC_NATIVE ? PacedDecoder : SoftVideoDecoder)({
+  const decoder = audio ? {reset(){ st.aq = []; st.hist = []; try{ st.clock && st.clock.reset(); }catch(e){} }, decode(){}} : st.mse ? new MkvMseRemux(b => st.mse.push(b), st.mse) : new (WC_NATIVE ? PacedDecoder : SoftVideoDecoder)({
     output: frame => { if(!alive()){ try{ frame.close(); }catch(e){} return; } st.frames = (st.frames || 0) + 1;
       if(!WC_NATIVE){ mirPushFrame(st, frame); startPresent(slot); return; }   /* software: vários Workers, as imagens chegam fora de ordem */
       st.q.push(frame); while(st.q.length > 12){ const o = st.q.shift(); try{ o.close(); }catch(e){} } startPresent(slot); },
@@ -6538,8 +6547,11 @@ function mkvRun(slot, st, src, audio){
         else if(st.aac) throw new Error("AAC sem configuração");
         st.mkvInfo = {codec:trk.codec}; try{ window.__dbgEv && window.__dbgEv(slot, "som por software: faixa", {codec:trk.codec, asc:trk.priv ? Array.from(trk.priv.slice(0, 8)).map(x => x.toString(16).padStart(2, "0")).join("") : null, aot:trk.priv ? trk.priv[0] >> 3 : null, canaisDaFaixa:st.adts ? st.adts.ch : (trk.ch || null), descodificador:st.xc ? st.xc.name : null, voz:cfg.dolbyVoice == null ? 1 : +cfg.dolbyVoice}); }catch(e){}
         toast(st.aac ? (st.keep ? "Som AAC por software…" : "Som AAC por software (o leitor do carro parou em andamento)…") : st.xc ? "Som " + st.xc.label + " por software…" : "Som Dolby (" + trk.codec.replace(/^A_/, "") + ") por software…");
-        const drain = async () => { if(st.abusy) return; st.abusy = true; st.busyAt = performance.now(); try{ while(st.aq.length && alive()){ if(st.aq[0].ts / 1e6 - ct() > 5) break; { const vh = v._mkvMse; if(vh && vh.hold || window.__segura(slot)) break; }   /* não agenda som com mais de 5 s de avanço (o relógio descartava-o e o som calava-se) */
-              const x = st.aq.shift(), fr = st.aac ? [(() => { const n = x.data.length + 7, a = st.adts, o = new Uint8Array(n); o[0] = 0xFF; o[1] = 0xF1; o[2] = (a.prof << 6) | (a.fi << 2) | (a.ch >> 2); o[3] = ((a.ch & 3) << 6) | (n >> 11); o[4] = (n >> 3) & 0xFF; o[5] = ((n & 7) << 5) | 0x1F; o[6] = 0xFC; o.set(x.data, 7); return o; })()] : st.xc ? [x.data] : __ac3Frames(x.data); if(!fr.length) continue; const [, c, pkt, frm] = st.ldec;
+        const drain = async () => { if(st.abusy) return; st.abusy = true; st.busyAt = performance.now(); try{ while(st.aq.length && alive()){ { const vh = v._mkvMse, cv = st.clock.v;
+              /* v957: imagem à espera de dados (ou em pausa): o som destes pacotes era descodificado e deitado fora, e ao retomar ficava calado. Agora pára com ela e repõe na fila o que ainda não se ouviu */
+              if(vh && vh.hold || window.__segura(slot) || cv.paused || cv.seeking || cv.readyState < 2){ if(st.lastOut) st.lastOut = performance.now(); if(st.hist && st.hist.length){ const c1 = ct() - 0.03, h = st.hist.filter(x => x.ts / 1e6 >= c1); st.hist = []; st.clock.reset(); if(h.length){ st.aq = h.concat(st.aq); st.repostos = (st.repostos || 0) + h.length; } } break; } }
+              if(st.aq[0].ts / 1e6 - ct() > 5) break;   /* não agenda som com mais de 5 s de avanço (o relógio descartava-o e o som calava-se) */
+              const x = st.aq.shift(); (st.hist = st.hist || []).push(x); if(st.hist.length > 600) st.hist.splice(0, 300); const fr = st.aac ? [(() => { const n = x.data.length + 7, a = st.adts, o = new Uint8Array(n); o[0] = 0xFF; o[1] = 0xF1; o[2] = (a.prof << 6) | (a.fi << 2) | (a.ch >> 2); o[3] = ((a.ch & 3) << 6) | (n >> 11); o[4] = (n >> 3) & 0xFF; o[5] = ((n & 7) << 5) | 0x1F; o[6] = 0xFC; o.set(x.data, 7); return o; })()] : st.xc ? [x.data] : __ac3Frames(x.data); if(!fr.length) continue; const [, c, pkt, frm] = st.ldec;
               st.pk = (st.pk || 0) + 1; const out = await Promise.race([L.ff_decode_multi(c, pkt, frm, fr.map(d => ({data:d})), {ignoreErrors:true}), new Promise((_, rj) => setTimeout(() => rj(new Error("descodificador de som parado")), 6000))]); let t = x.ts / 1e6; st.lastDec = performance.now(); if(!out.length){ st.vazios = (st.vazios || 0) + 1; if(!st.vzLog || st.vzLog.length < 3) (st.vzLog = st.vzLog || []).push({len:fr[0].length, b:Array.from(fr[0].subarray(0, 12)).map(x => x.toString(16).padStart(2, "0")).join("")}); }
               for(const fo of out){ const sr = fo.sample_rate || 48000; let pl = window.__pcmPlanes(fo); if(!pl || !pl.length) continue;
                 /* v211: de 8 em 8 s regista a energia de cada canal à saída do descodificador (5.1: L R C LFE Ls Rs): mostra se as vozes (centro) existem e a taxa de amostragem real */
@@ -6573,7 +6585,7 @@ function mkvRun(slot, st, src, audio){
       }
       /* 2) índice (Cues) para saltar no filme */
       let cues = [];
-      if(cuesAt > 0){ try{ const ch = await get(cuesAt, 16); const hh = mkvHead(ch, 0); if(hh && hh.id === MKV.CUES && hh.size > 0 && hh.size < 8e6){ const cb = await get(cuesAt + hh.hl, hh.size);
+      if(cuesAt > 0 && !(audio && mseOf())){   /* v957: com uma só descarga quem salta no filme é a imagem; o som ficava ~4 s à espera do índice */ try{ const ch = await get(cuesAt, 16); const hh = mkvHead(ch, 0); if(hh && hh.id === MKV.CUES && hh.size > 0 && hh.size < 8e6){ const cb = await get(cuesAt + hh.hl, hh.size);
             mkvKids(cb, 0, cb.length, (id, d, n) => { if(id !== MKV.CUEPT) return; let t = -1, pos = -1, tr = 0; mkvKids(cb, d, d + n, (i2, d2, n2) => { if(i2 === MKV.CUETIME) t = mkvUint(cb, d2, n2); if(i2 === MKV.CUETP) mkvKids(cb, d2, d2 + n2, (i3, d3, n3) => { if(i3 === MKV.CUETRACK) tr = mkvUint(cb, d3, n3); if(i3 === MKV.CUEPOS && pos < 0) pos = mkvUint(cb, d3, n3); }); });
               if(t >= 0 && pos >= 0 && (!tr || tr === trk.num || audio)) cues.push({t:t * scale / 1e9, pos:seg + pos}); }); cues.sort((a, b) => a.t - b.t); } }catch(e){} }
       st.mkvInfo = {codec:trk.codec, cues:cues.length, dur};
@@ -6581,7 +6593,7 @@ function mkvRun(slot, st, src, audio){
       let pos = 0, pend = new Uint8Array(0), pendAt = 0, tc = 0, lastTs = 0, resync = false, gen = 0;
       const seekTo = t => {
         gen++; try{ st.abort && st.abort.abort(); }catch(e){}
-        if(audio){ st.aq = []; st.aLast = -1; st.fbuf = null; try{ st.clock && st.clock.reset(); st.clock && st.clock.rearm && st.clock.rearm(); }catch(e){} }
+        if(audio){ st.aq = []; st.hist = []; st.aLast = -1; st.fbuf = null; try{ st.clock && st.clock.reset(); st.clock && st.clock.rearm && st.clock.rearm(); }catch(e){} }
         for(const f of st.q){ try{ f.close(); }catch(e){} } st.q = []; try{ decoder.reset(); }catch(e){} st.masterUs = null; st.offUs = null; if(st.mse && st.mse.tap){ try{ st.mse.tap.reset(); }catch(e){} }
         let at = first > 0 ? first : seg; resync = false;
         if(cues.length){ let c = cues[0]; for(const x of cues){ if(x.t <= t + 0.05) c = x; else break; } at = c.pos; lastTs = c.t * 1e6; }
@@ -6606,7 +6618,7 @@ function mkvRun(slot, st, src, audio){
           if(fl & 0x06){ try{ pk = mkvLaced(b, q + 3, d + n, (fl >> 1) & 3); }catch(e){ pk = []; } st.laced = (st.laced || 0) + 1; }
           if(!st.pkLog || st.pkLog.length < 8) (st.pkLog = st.pkLog || []).push({len:pk.length ? pk[0].length : 0, n:pk.length, fl, b:pk.length ? Array.from(pk[0].subarray(0, 6)).map(x => x.toString(16).padStart(2, "0")).join("") : ""});
           if(ts <= (st.aLast != null ? st.aLast : -1)) return;   /* v480: já recebido (troca entre leitura própria e partilhada) */
-          const ps = pk.length ? Math.round(1024 / (st.sr0 || 48000) * 1e6) : 0; pk.forEach((dd, ii) => st.aq.push({ts:ts + ii * ps, data:dd})); st.aLast = ts; if(st.aac){ const c0 = ct() - 3; while(st.aq.length && st.aq[0].ts / 1e6 < c0) st.aq.shift(); } const mx = st.aac ? 6000 : (st.fedAt || st.xc) ? 20000 : 400; if(st.aq.length > mx) st.aq.splice(0, st.aq.length - mx); lastTs = ts; st.drain(); return; }
+          const sp = st.sr0 || trk.sr || 48000, ps = pk.length ? Math.round((/^A_E?AC3/.test(trk.codec || "") ? window.__ac3Amostras(pk[0]) : 1024) / sp * 1e6) : 0; pk.forEach((dd, ii) => st.aq.push({ts:ts + ii * ps, data:dd})); st.aLast = ts; if(st.aac){ const c0 = ct() - 3; while(st.aq.length && st.aq[0].ts / 1e6 < c0) st.aq.shift(); } const mx = st.aac ? 6000 : (st.fedAt || st.xc) ? 20000 : 400; if(st.aq.length > mx) st.aq.splice(0, st.aq.length - mx); lastTs = ts; st.drain(); return; }
         if(fl & 0x06) return;   /* com lacing: ignora (raro em vídeo) */
         const ts = Math.round((tc + rel) * scale / 1000), key = keyFlag == null ? !!(fl & 0x80) : keyFlag;
         try{ const raw = b.slice(q + 3, d + n); decoder.decode({type:key ? "key" : "delta", timestamp:ts, data:st.hv ? __lpAnnex(raw, st.hv, key) : raw});
@@ -6627,7 +6639,7 @@ function mkvRun(slot, st, src, audio){
               F.give = true; }
             st.fbSwitch(); }
           st.fedAt = performance.now(); const t0 = tc; tc = ftc; try{ block(fb, fd, fn, null); } finally { tc = t0; } }; }
-      if(audio){ const vm = mseOf(); if(vm){ st.fedAt = performance.now(); try{ RR.reset(); }catch(e){} try{ window.__dbgEv && window.__dbgEv(slot, "som do filme: sem ligação própria (lê da descarga da imagem desde o início)", {}); }catch(e){} try{ vm.reseek && vm.reseek(); }catch(e){} } }
+      if(audio){ const vm = mseOf(); if(vm){ st.fedAt = performance.now(); try{ RR.reset(); }catch(e){} try{ window.__dbgEv && window.__dbgEv(slot, "som do filme: sem ligação própria (lê da descarga da imagem desde o início)", {}); }catch(e){} if(!(vm.st && !vm.st.segs)) try{ vm.reseek && vm.reseek(); }catch(e){} } }   /* v957: se a imagem ainda não leu nada, não recomeça a descarga */
       while(alive() && (audio || mirrorOn || st.mse)){
         if(audio && st.fedAt){ const vm = v._mkvMse; if(performance.now() - st.fedAt < 4000 || (vm && vm.alive && vm.alive() && window.__fileKey(vm.src) === st.feedSrc)){   /* v488: com a imagem por MSE o som vem sempre da mesma descarga (a leitura da imagem faz pausas longas quando vai à frente) */ if(st.drain) st.drain(); await sleep(150); continue; }
           st.fedAt = 0; window.__dbgEv && window.__dbgEv(slot, "som do filme: volta a ler o ficheiro por si", {}); seekTo(ct()); }
@@ -15923,6 +15935,9 @@ const langFlag = (lang, name) => { const l = String(lang || "").toLowerCase().sp
   const F = {pt:"🇵🇹",por:"🇵🇹",en:"🇬🇧",eng:"🇬🇧",fr:"🇫🇷",fre:"🇫🇷",fra:"🇫🇷",de:"🇩🇪",ger:"🇩🇪",deu:"🇩🇪",es:"🇪🇸",spa:"🇪🇸",it:"🇮🇹",ita:"🇮🇹",ja:"🇯🇵",jpn:"🇯🇵",pl:"🇵🇱",pol:"🇵🇱",ru:"🇷🇺",rus:"🇷🇺",hi:"🇮🇳",hin:"🇮🇳",ta:"🇮🇳",tam:"🇮🇳",te:"🇮🇳",tel:"🇮🇳",th:"🇹🇭",tha:"🇹🇭",tr:"🇹🇷",tur:"🇹🇷",nl:"🇳🇱",dut:"🇳🇱",nld:"🇳🇱",zh:"🇨🇳",chi:"🇨🇳",zho:"🇨🇳",ko:"🇰🇷",kor:"🇰🇷",ar:"🇸🇦",ara:"🇸🇦",sv:"🇸🇪",swe:"🇸🇪",da:"🇩🇰",dan:"🇩🇰",no:"🇳🇴",nor:"🇳🇴",nob:"🇳🇴",fi:"🇫🇮",fin:"🇫🇮",el:"🇬🇷",gre:"🇬🇷",ell:"🇬🇷",he:"🇮🇱",heb:"🇮🇱",cs:"🇨🇿",cze:"🇨🇿",ces:"🇨🇿",hu:"🇭🇺",hun:"🇭🇺",ro:"🇷🇴",rum:"🇷🇴",ron:"🇷🇴",uk:"🇺🇦",ukr:"🇺🇦",bg:"🇧🇬",bul:"🇧🇬",hr:"🇭🇷",hrv:"🇭🇷",sr:"🇷🇸",srp:"🇷🇸",id:"🇮🇩",ind:"🇮🇩",vi:"🇻🇳",vie:"🇻🇳",ms:"🇲🇾",may:"🇲🇾",fa:"🇮🇷",per:"🇮🇷"};
   if(F[l]) return F[l]; if(/\bvff\b|fran[cç]/i.test(n)) return "🇫🇷"; if(/portug/i.test(n)) return "🇵🇹"; if(/english|\bvo\b/i.test(n)) return /\bvo\b/i.test(n) ? "" : "🇬🇧"; return ""; };
 const trkName = (t, i) => { const b = (t.name && t.name !== t.lang ? t.name : "") + (t.lang ? (t.name && t.name !== t.lang ? " · " : "") + t.lang : "") || ("Faixa " + (i+1)), f = langFlag(t.lang, t.name); return f ? f + " " + b : b; };
+/* v957: faixa de um ficheiro: idioma por extenso, formato e canais (ex.: Francês · E-AC-3 7.1) */
+const trkLingua = l => { l = String(l || "").toLowerCase(); if(!l || l === "und") return ""; const a = {fre:"fr", fra:"fr", por:"pt", eng:"en", spa:"es", ger:"de", deu:"de", ita:"it", jpn:"ja", rus:"ru", pol:"pl", tur:"tr", ara:"ar", dut:"nl", nld:"nl", chi:"zh", zho:"zh", kor:"ko", hin:"hi"}[l] || l; try{ const n = new Intl.DisplayNames(["pt-PT"], {type:"language"}).of(a); return n && n !== a ? n[0].toUpperCase() + n.slice(1) : l; }catch(e){ return l; } };
+const trkMka = (t, i) => { const c = String(t.codec || "").replace(/^A_/, "").replace(/^EAC3$/, "E-AC-3").replace(/^AC3$/, "AC-3").replace(/^AAC.*/, "AAC"), k = {1:"mono", 2:"estéreo", 6:"5.1", 8:"7.1"}[t.canais] || "", f = langFlag(t.lang, t.nome), n = [trkLingua(t.lang), t.nome].filter(Boolean).join(" · ") || "Faixa " + (i + 1); return (f ? f + " " : "") + n + (c ? " · " + c : "") + (k ? " " + k : ""); };
 function trkReset(slot){ trkClearExt(slot); TRK.autoDone[slot] = false; }
 function trkClearExt(slot){ const e = TRK.ext[slot]; if(!e) return; try{ e.el.remove(); URL.revokeObjectURL(e.url); }catch(x){} TRK.ext[slot] = null; try{ const o = slotBox(slot).querySelector(".subov"); if(o) o.textContent = ""; }catch(x){} }
 function trkAudioList(slot){
@@ -15930,7 +15945,7 @@ function trkAudioList(slot){
   if(h && h.audioTracks && h.audioTracks.length > 0) return {kind:"hls", items:h.audioTracks.map((t,i)=>({i, name:trkName(t,i), on:h.audioTrack === i}))};
   if(v.audioTracks && v.audioTracks.length > 0) return {kind:"native", items:[...v.audioTracks].map((t,i)=>({i, name:trkName({name:t.label, lang:t.language}, i), on:t.enabled}))};
   const mk = window.__mkaTracks && window.__mkaTracks[slot];
-  if(mk && mk.seq === playSeq[slot] && mk.list.length > 1) return {kind:"mka", items:mk.list.map((t, i) => ({i, n:t.n, name:trkName({name:t.nome, lang:t.lang}, i) + " · " + t.codec.replace(/^A_/, ""), on:mk.cur === t.n}))};
+  if(mk && mk.seq === playSeq[slot] && mk.list.length) return {kind:"mka", items:mk.list.map((t, i) => ({i, n:t.n, lang:t.lang, name:trkMka(t, i), on:mk.cur === t.n || mk.list.length === 1}))};   /* v957: também com uma só faixa (dizia «por defeito», sem mostrar qual) */
   return {kind:"none", items:[]};
 }
 /* v278: ficheiros .mkv (fora do Tesla também): lê o cabeçalho do ficheiro para listar as faixas de som; a escolhida toca por software */
@@ -15962,7 +15977,7 @@ async function mkvProbeTracks(slot){
     const ok = list.filter(x => window.__swAud.test(x.codec));
     window.__mkaTracks = window.__mkaTracks || [null, null];
     window.__mkaTracks[slot] = {seq, list:ok, cur:ok.length ? ok[0].n : null, nativa:true};
-    return ok.length > 1;
+    return ok.length > 0;
   }catch(e){ try{ window.__dbgEv && window.__dbgEv(slot, "faixas mkv: não consegui ler", {erro:String(e.message || e)}); }catch(x){} return false; }
 }
 function trkSetAudio(slot, kind, i){
@@ -16029,7 +16044,7 @@ function trkShift(slot, d){
 function trkRender(){
   const slot = tvTarget, a = trkAudioList(slot), subs = trkSubList(slot), c = lastPlayed[slot];
   $("trkWhich").textContent = (slot ? "USER 2" : "USER 1") + (c ? ": " + c.name : ": nada a tocar");
-  $("trkAudio").innerHTML = a.items.length > 1 ? a.items.map(x => `<button class="btn" data-a="${x.i}" aria-pressed="${x.on}">${esc(x.name)}</button>`).join("") : `<span class="small muted">${a.items.length ? esc(a.items[0].name) + " (só há uma faixa)" : "Este vídeo só tem a faixa de áudio por defeito."}</span>`;
+  $("trkAudio").innerHTML = a.items.length > 1 || a.kind === "mka" ? a.items.map(x => `<button class="btn" data-a="${x.i}" aria-pressed="${x.on}">${esc(x.name)}</button>`).join("") + (a.items.length === 1 ? `<span class="small muted">É a única faixa de som deste ficheiro${c && /\bMULTI\b/i.test((c.name || "") + " " + (c.group || "")) ? ", apesar de o nome dizer MULTI. Para outro idioma, procura outra versão do filme" : ""}.</span>` : "") : `<span class="small muted">${a.items.length ? esc(a.items[0].name) + " (só há uma faixa)" : "Este vídeo só tem a faixa de áudio por defeito."}</span>`;
   $("trkSubs").innerHTML = `<button class="btn" data-s="off" aria-pressed="${!subs.some(x => x.on)}">Sem legendas</button>` + subs.map((x,k) => `<button class="btn" data-s="${k}" aria-pressed="${x.on}">${esc(x.name)}</button>`).join("");
   $("trkAudio").querySelectorAll("[data-a]").forEach(b => b.onclick = () => { trkSetAudio(slot, a.kind, +b.dataset.a); setTimeout(trkRender, 150); });
   $("trkSubs").querySelectorAll("[data-s]").forEach(b => b.onclick = () => { b.dataset.s === "off" ? trkSubsOff(slot) : trkSetSub(slot, subs[+b.dataset.s]); setTimeout(trkRender, 150); });
@@ -19940,7 +19955,11 @@ try{ window.HW = HW; window.eac3Mode = eac3Mode; window.probeHardwareEac3 = prob
   const AC3_FS = [[64,69,96],[64,70,96],[80,87,120],[80,88,120],[96,104,144],[96,105,144],[112,121,168],[112,122,168],[128,139,192],[128,140,192],[160,174,240],[160,175,240],[192,208,288],[192,209,288],[224,243,336],[224,244,336],[256,278,384],[256,279,384],[320,348,480],[320,349,480],[384,417,576],[384,418,576],[448,487,672],[448,488,672],[512,557,768],[512,558,768],[640,696,960],[640,697,960],[768,835,1152],[768,836,1152],[896,975,1344],[896,976,1344],[1024,1114,1536],[1024,1115,1536],[1152,1253,1728],[1152,1254,1728],[1280,1393,1920],[1280,1394,1920]];
   const ac3Frames = b => { const out = []; let i = 0; while(i + 6 < b.length){ if(b[i] !== 0x0B || b[i + 1] !== 0x77){ i++; continue; } const bsid = b[i + 5] >> 3; let len;
       if(bsid <= 10){ const fs = b[i + 4] >> 6, fc = b[i + 4] & 0x3f; if(fs === 3 || fc > 37){ i++; continue; } len = AC3_FS[fc][fs] * 2; } else len = ((((b[i + 2] & 7) << 8) | b[i + 3]) + 1) * 2;
-      if(len < 7 || i + len > b.length) break; out.push(b.slice(i, i + len)); i += len; } return out; };
+      if(len < 7 || i + len > b.length) break;
+      /* v957: E-AC-3 7.1: cada pacote traz o som 5.1 completo e, a seguir, um bloco só com os canais extra. Esse bloco não toca sozinho e baralhava o relógio do som */
+      if(bsid <= 10 || (b[i + 2] >> 6) !== 1 && !((b[i + 2] >> 3) & 7)) out.push(b.slice(i, i + len)); i += len; } return out; };
+  /* v957: quanto dura um pacote Dolby, em amostras (1536, ou menos no E-AC-3 com poucos blocos). Os pacotes agrupados levavam as horas de 1024 do AAC: som aos cortes */
+  window.__ac3Amostras = d => { if(!d || d.length < 6 || d[0] !== 0x0B || d[1] !== 0x77) return 1536; if(d[5] >> 3 <= 10) return 1536; const n = (d[4] >> 6) === 3 ? 6 : [1, 2, 3, 6][(d[4] >> 4) & 3]; return n === 6 ? 1536 : Math.max(256 * n, window.__ac3Frames(d).length * 256 * n); };
   const log = (slot, t, d) => { try{ window.__dbgEv && window.__dbgEv(slot, t, d); }catch(e){} };
   /* --- libav (carregado a pedido) --- */
   const LPm = {};
