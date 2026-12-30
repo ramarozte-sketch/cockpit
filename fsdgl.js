@@ -1939,6 +1939,27 @@ float dkN(highp vec2 p, float n){ p *= n / 2048.; highp vec2 i = floor(p), f = p
     const alt = Math.asin(Math.sin(phi) * Math.sin(dec) + Math.cos(phi) * Math.cos(dec) * Math.cos(H)), az = Math.atan2(Math.sin(H), Math.cos(H) * Math.sin(phi) - Math.tan(dec) * Math.cos(phi));
     return {alt:alt / rad, az:(az / rad + 180 + 360) % 360}; };
   const SUN = {t:0, alt:45, az:180, upd:0, cx:null, cz:null};
+  /* v948: posição da lua (mesmo tipo de algoritmo simplificado) e fase (fração iluminada e 0-1, .5 = cheia) */
+  const moonPos = (d, la, lo) => { const rad = Math.PI / 180, J = d / 86400000 + 2440587.5 - 2451545, e = rad * 23.4397,
+      L = rad * (218.316 + 13.176396 * J), M = rad * (134.963 + 13.064993 * J), F = rad * (93.272 + 13.229350 * J),
+      l = L + rad * 6.289 * Math.sin(M), b = rad * 5.128 * Math.sin(F), dist = 385001 - 20905 * Math.cos(M),
+      ra = Math.atan2(Math.sin(l) * Math.cos(e) - Math.tan(b) * Math.sin(e), Math.cos(l)), dec = Math.asin(Math.sin(b) * Math.cos(e) + Math.cos(b) * Math.sin(e) * Math.sin(l)),
+      th0 = rad * (280.16 + 360.9856235 * J) + rad * lo - ra, phi = rad * la, H = th0,
+      alt = Math.asin(Math.sin(phi) * Math.sin(dec) + Math.cos(phi) * Math.cos(dec) * Math.cos(H)), az = Math.atan2(Math.sin(H), Math.cos(H) * Math.sin(phi) - Math.tan(dec) * Math.cos(phi));
+    return {alt:alt / rad, az:(az / rad + 180 + 360) % 360, dist}; };
+  const moonFase = d => { const rad = Math.PI / 180, J = d / 86400000 + 2440587.5 - 2451545, e = rad * 23.4397,
+      Ms = rad * (357.5291 + .98560028 * J), Cs = rad * (1.9148 * Math.sin(Ms) + .02 * Math.sin(2 * Ms) + .0003 * Math.sin(3 * Ms)), Ls = Ms + Cs + rad * 102.9372 + Math.PI,
+      sra = Math.atan2(Math.sin(Ls) * Math.cos(e), Math.cos(Ls)), sdec = Math.asin(Math.sin(Ls) * Math.sin(e)),
+      L = rad * (218.316 + 13.176396 * J), Mm = rad * (134.963 + 13.064993 * J), F = rad * (93.272 + 13.229350 * J),
+      l = L + rad * 6.289 * Math.sin(Mm), b = rad * 5.128 * Math.sin(F), dist = 385001 - 20905 * Math.cos(Mm),
+      mra = Math.atan2(Math.sin(l) * Math.cos(e) - Math.tan(b) * Math.sin(e), Math.cos(l)), mdec = Math.asin(Math.sin(b) * Math.cos(e) + Math.cos(b) * Math.sin(e) * Math.sin(l)),
+      sdist = 149598000, phi0 = Math.acos(Math.sin(sdec) * Math.sin(mdec) + Math.cos(sdec) * Math.cos(mdec) * Math.cos(sra - mra)),
+      inc = Math.atan2(sdist * Math.sin(phi0), dist - sdist * Math.cos(phi0)),
+      ang = Math.atan2(Math.cos(sdec) * Math.sin(sra - mra), Math.sin(sdec) * Math.cos(mdec) - Math.cos(sdec) * Math.sin(mdec) * Math.cos(sra - mra));
+    return {frac:(1 + Math.cos(inc)) / 2, fase:.5 + .5 * inc * (ang < 0 ? -1 : 1) / Math.PI}; };
+  const MOON = window.__ckMoon = {t:0, alt:-90, az:180, frac:0, fase:0};
+  const moonTick = force => { if(!carLL) return; const now = Date.now(); if(!force && now - MOON.t < 30000) return; MOON.t = now;
+    try{ const p = moonPos(now, carLL.lat, carLL.lng), f = moonFase(now); MOON.alt = p.alt; MOON.az = p.az; MOON.frac = f.frac; MOON.fase = f.fase; }catch(e){} };
   const sunTick = force => { if(!carLL || !props.scene || !props.dl) return; const now = Date.now(); if(!force && now - SUN.t < 30000) return; SUN.t = now;
     const p = sunPos(now, carLL.lat, carLL.lng); SUN.alt = p.alt; SUN.az = p.az; const night = th === "night", gold = p.alt < 12;
     try{ const dl = props.dl, rad = Math.PI / 180, ca = Math.cos(p.alt * rad); dl.userData.dir = [Math.sin(p.az * rad) * ca, Math.sin(Math.max(4, p.alt) * rad), -Math.cos(p.az * rad) * ca];   /* local: x este, z sul */
@@ -1968,7 +1989,31 @@ float dkN(highp vec2 p, float n){ p *= n / 2048.; highp vec2 i = floor(p), f = p
     if(HOR.n){ const L = new T.Color(n ? 0x2a3242 : {clear:0xffffff, part:0xffffff, over:0xc9ced3, rain:0x9aa2aa, storm:0x6d747d}[kd] || 0xffffff); if(!n && SUN.ouro) L.lerp(new T.Color(0xffc9a0), parseFloat(SUN.ouro) * .7 || 0); HOR.n.children.forEach(m => m.material.color.copy(L)); } };
   /* céu contínuo: o do mapa acabava acima do horizonte e por baixo ficava uma faixa lisa com uma linha a direito */
   const ceuFaz = () => { const E = [-14, -1, 1.5, 5, 11, 22, 42, 88], N = 24, P = [], C = [], I = [], W = []; E.forEach((e, j) => { const r = e * Math.PI / 180; for(let i = 0; i <= N; i++){ const a = i / N * 2 * Math.PI; P.push(Math.sin(a) * Math.cos(r) * 940, Math.sin(r) * 940, -Math.cos(a) * Math.cos(r) * 940); C.push(1, 1, 1); W.push(j); if(j && i < N){ const q = j * (N + 1) + i; I.push(q, q + 1, q - N - 1, q + 1, q - N, q - N - 1); } } }); const G = new T.BufferGeometry(); G.setAttribute("position", new T.Float32BufferAttribute(P, 3)); G.setAttribute("color", new T.Float32BufferAttribute(C, 3)); G.setIndex(I); G.userData.w = W; const m = HOR.c = new T.Mesh(G, fundo(new T.MeshBasicMaterial({vertexColors:true, side:T.DoubleSide, depthWrite:false, transparent:true, toneMapped:false}))); m.frustumCulled = false; m.renderOrder = -7; props.root.add(m); };
-  const horizonte = () => { if(!props.root) return; const on = !TUN.in && !!carLL && !cfg.fsdSimples && !cfg.fsdLite; if(on){ nuvens(); if(!HOR.c){ ceuFaz(); HOR.kc = ""; } } [HOR.g, HOR.n, HOR.c].forEach(q => { if(q) q.visible = on; }); if(!on || !props.camP || !props.g) return; const c = props.camP.value, x = c.x + props.g.position.x, z = c.z + props.g.position.z, y = c.y + props.g.position.y, chao = RLF() ? elevRaw(carLL.lat, carLL.lng) || 0 : 0, H = Math.max(0, y - chao - 25); if(!isFinite(x + y + z)) return; if(HOR.c){ HOR.c.position.set(x, y, z); HOR.c.updateMatrixWorld(true); } corHor();
+  /* v948: desenha a lua (disco com a fase certa: crescente, quarto, gibosa ou cheia) numa pequena tela 2D */
+  const luaTex = (frac, fase) => { const c = document.createElement("canvas"); c.width = 96; c.height = 96; const g = c.getContext("2d"), R = 40, cx = 48, cy = 48, claro = "#d7dbe4", escuro = "#161a22";
+    g.save(); g.beginPath(); g.arc(cx, cy, R, 0, 7); g.clip();
+    g.fillStyle = escuro; g.fillRect(0, 0, 96, 96);
+    const litRight = fase < .5; g.beginPath(); g.arc(cx, cy, R, litRight ? -Math.PI / 2 : Math.PI / 2, litRight ? Math.PI / 2 : 3 * Math.PI / 2); g.fillStyle = claro; g.fill();
+    const rx = R * Math.abs(Math.cos(fase * 2 * Math.PI)); g.beginPath(); g.ellipse(cx, cy, rx, R, 0, 0, 7); g.fillStyle = (fase < .25 || fase > .75) ? escuro : claro; g.fill();
+    g.restore();
+    g.save(); g.globalCompositeOperation = "destination-over"; const h = g.createRadialGradient(cx, cy, R * .7, cx, cy, R * 1.6); h.addColorStop(0, "rgba(214,222,240,.4)"); h.addColorStop(1, "rgba(214,222,240,0)"); g.fillStyle = h; g.fillRect(0, 0, 96, 96); g.restore();
+    const t = new T.CanvasTexture(c); t.encoding = T.sRGBEncoding; return t; };
+  const solTex = () => { const c = document.createElement("canvas"); c.width = 128; c.height = 128; const g = c.getContext("2d"), s = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+    s.addColorStop(0, "rgba(255,252,240,1)"); s.addColorStop(.25, "rgba(255,244,214,.9)"); s.addColorStop(.55, "rgba(255,228,176,.32)"); s.addColorStop(1, "rgba(255,220,160,0)");
+    g.fillStyle = s; g.fillRect(0, 0, 128, 128); const t = new T.CanvasTexture(c); t.encoding = T.sRGBEncoding; return t; };
+  /* v948: sol e lua, como dois pequenos sprites no céu, na posição e fase verdadeiras */
+  const CEU = window.__ckCeu = {sun:null, moon:null, moonK:null};
+  const ceuSprites = () => { if(!HOR.c || CEU.sun) return;
+    CEU.sun = new T.Sprite(fundo(new T.SpriteMaterial({map:solTex(), transparent:true, depthWrite:false, toneMapped:false, sizeAttenuation:false}))); CEU.sun.scale.set(.09, .09, 1); CEU.sun.renderOrder = -6.5; CEU.sun.frustumCulled = false; HOR.c.add(CEU.sun);
+    CEU.moon = new T.Sprite(fundo(new T.SpriteMaterial({transparent:true, depthWrite:false, toneMapped:false, sizeAttenuation:false}))); CEU.moon.scale.set(.05, .05, 1); CEU.moon.renderOrder = -6.5; CEU.moon.frustumCulled = false; HOR.c.add(CEU.moon); };
+  const ceuTick = () => { if(!HOR.c) return; ceuSprites(); if(!CEU.sun) return;
+    const R = 900, poe = (spr, az, alt) => { const a = az * Math.PI / 180, e = alt * Math.PI / 180; spr.position.set(Math.sin(a) * Math.cos(e) * R, Math.sin(e) * R, -Math.cos(a) * Math.cos(e) * R); };
+    poe(CEU.sun, SUN.az, SUN.alt); poe(CEU.moon, MOON.az, MOON.alt);
+    const vK = !cfg.fsdSimples && !TUN.in; CEU.sun.visible = vK && SUN.alt > -3; CEU.moon.visible = vK && MOON.alt > -2;
+    const k = Math.round(MOON.fase * 48); if(CEU.moonK !== k){ CEU.moonK = k; if(CEU.moon.material.map) CEU.moon.material.map.dispose(); CEU.moon.material.map = luaTex(MOON.frac, MOON.fase); CEU.moon.material.needsUpdate = true; }
+    CEU.sun.material.opacity = th === "night" ? 0 : Math.max(0, Math.min(1, (SUN.alt + 3) / 7)) * (.3 + .7 * solF());
+    CEU.moon.material.opacity = Math.max(.2, Math.min(1, 1 - solF() * .85)); };
+  const horizonte = () => { if(!props.root) return; const on = !TUN.in && !!carLL && !cfg.fsdSimples && !cfg.fsdLite; if(on){ nuvens(); if(!HOR.c){ ceuFaz(); HOR.kc = ""; } } [HOR.g, HOR.n, HOR.c].forEach(q => { if(q) q.visible = on; }); if(!on || !props.camP || !props.g) return; const c = props.camP.value, x = c.x + props.g.position.x, z = c.z + props.g.position.z, y = c.y + props.g.position.y, chao = RLF() ? elevRaw(carLL.lat, carLL.lng) || 0 : 0, H = Math.max(0, y - chao - 25); if(!isFinite(x + y + z)) return; if(HOR.c){ HOR.c.position.set(x, y, z); HOR.c.updateMatrixWorld(true); } corHor(); try{ ceuTick(); }catch(e){}
     if(HOR.n){ HOR.n.position.set(x, y, z); HOR.n.rotation.y = (Date.now() / 1000 % 21600) / 21600 * 2 * Math.PI; HOR.n.updateMatrixWorld(true); } if(!HOR.g) return; HOR.g.position.set(x, y, z); HOR.g.children.forEach(m => { m.position.y = -900 * H / HB[m.userData.b][3]; }); HOR.g.updateMatrixWorld(true); };
   setInterval(() => { try{ if(perto() && ready) horCalc(); }catch(e){} }, 5000);
   const nevoa = () => { if(!props.nev){ const g = props.nev = new T.Group(); [[430, .2], [700, .34], [1050, .62]].forEach(([R, op]) => { const Y = [0, 10, 34, 60, 120], A = [0, .35, 1, .75, 0], N = 40, P = [], C = [], I = []; Y.forEach((y, j) => { for(let i = 0; i <= N; i++){ const a = i / N * 2 * Math.PI; P.push(Math.cos(a) * R, y * R / 700, Math.sin(a) * R); C.push(1, 1, 1, A[j]); if(j && i < N){ const q = j * (N + 1) + i; I.push(q, q + 1, q - N - 1, q + 1, q - N, q - N - 1); } } });
@@ -2408,7 +2453,7 @@ float dkN(highp vec2 p, float n){ p *= n / 2048.; highp vec2 i = floor(p), f = p
     if(PO0 && PO0 !== PO && TUN.g){ const d = mx(PO0.lat, PO0.lon); TUN.seg.forEach(g => { g.ax += d.x; g.az += d.z; }); TUN.g.position.x += d.x; TUN.g.position.z += d.z; if(TUN.in) setRoute(true); }   /* v839: num túnel comprido o interior acompanha a mudança de origem */
     if(PO0 && PO0 !== PO){ const d = mx(PO0.lat, PO0.lon); if(props.g){ props.g.position.x += d.x; props.g.position.z += d.z; props.mg = null; SUN.upd = 1; } BRG.forEach(b => b.seg.forEach(g => { g.ax += d.x; g.az += d.z; })); if(SEG.g){ SEG.g = new Map(); BRG.forEach(b => b.seg.forEach(g => poeSeg(g, g.w + g.m))); } setRoute(true); }   /* v862: a origem das coordenadas mudou: os que lá estão acompanham-na até chegarem os novos (desapareciam) */
     const G = new T.Group(); G.userData.tok = tok;
-    try{ sunTick(true); }catch(e){}
+    try{ sunTick(true); moonTick(true); }catch(e){}
     const night = th === "night", M4 = new T.Matrix4(), Q = new T.Quaternion(), V = new T.Vector3(), S = new T.Vector3(), up = new T.Vector3(0, 1, 0);
     const inst = (geo, mat, list, f) => { if(!list.length) return; if(mat.side === T.FrontSide) vira(geo); const m = new T.InstancedMesh(geo, mat, list.length); list.forEach((x, i) => { f(x, i); m.setMatrixAt(i, M4); }); m.instanceMatrix.needsUpdate = true; G.add(m); };
     const near = (p, r) => Math.abs(p[0] - CB1.lat) * 110540 < r && Math.abs(p[1] - CB1.lng) * 87000 < r;
@@ -3076,7 +3121,7 @@ float dkN(highp vec2 p, float n){ p *= n / 2048.; highp vec2 i = floor(p), f = p
     if(key === frame.k){ frame.mv = 0; return; } frame.k = key; frame.mv = 1;
     const jA = performance.now(); map.jumpTo(pose); if(t - (frame.sk || 0) > 250){ frame.sk = t; skyTick(); } try{ mkTick(); }catch(e){} BL.mv = (BL.mv || 0) + Math.min(500, performance.now() - jA);
   };
-  setInterval(() => { try{ if(map && active() && !frame.oc){ if(LIV.longe()){ setTheme(); skyTick(); longeTick(); return; } longeTick(); if(props.scene) umPasso(props.scene); setTheme(); setRoute(); setAlerts(); setTimeout(() => { try{ buildProps().catch(e => log("vista 3D: objetos falharam", {e:String(e).slice(0, 90)})); }catch(e){} }, 70); setTimeout(() => { try{ buildArrows(); }catch(e){} }, 140); wxPoll(); skyTick(); sunTick(); wetTick(); if(window.__fsdData && window.__fsdData.t !== bKey) checkSoon(); } }catch(e){} }, 2000);
+  setInterval(() => { try{ if(map && active() && !frame.oc){ if(LIV.longe()){ setTheme(); skyTick(); longeTick(); return; } longeTick(); if(props.scene) umPasso(props.scene); setTheme(); setRoute(); setAlerts(); setTimeout(() => { try{ buildProps().catch(e => log("vista 3D: objetos falharam", {e:String(e).slice(0, 90)})); }catch(e){} }, 70); setTimeout(() => { try{ buildArrows(); }catch(e){} }, 140); wxPoll(); skyTick(); sunTick(); moonTick(); wetTick(); if(window.__fsdData && window.__fsdData.t !== bKey) checkSoon(); } }catch(e){} }, 2000);
   requestAnimationFrame(frame);
   log("vista 3D: motor MapLibre ativo", {v:ML.getVersion ? ML.getVersion() : "5"});
 })();
