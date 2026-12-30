@@ -3705,7 +3705,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v931";
+const APP_VERSION = "v932";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -30052,7 +30052,7 @@ A43:"Gondomar,41.135,-8.510,4.3,.45|Gens,41.100,-8.475,3.6,.4|A41,41.070,-8.440"
         else { PE = PE.filter(q => q.t0 !== v.t0).concat([{t0:v.t0, d:v.d, P:v.P, n:((PE.find(q => q.t0 === v.t0) || {}).n || 0) + 1}]).filter(q => q.n < 30).slice(-4); gr("ck_ptP", PE); log("portagens: sem dados das estradas, valor provisório", {euros:x.e}); } if(document.getElementById("ptHist").classList.contains("on")) hist(); }catch(e){ log("portagens: erro", {e:String(e).slice(0, 100)}); } busy = 0; };
     const passo = () => { if(cfg.ptOff) return; const p = rdPos(), now = Date.now(); if(!p || !isFinite(p.lat) || (p.acc > 150)) return; const q = [+(+p.lat).toFixed(5), +(+p.lon).toFixed(5), p.t && Math.abs(now - p.t) < 60000 ? p.t : now], u = V && V.P[V.P.length - 1], d = u ? M(u, q) : 0;
       if(V && now - u[2] > 45 * 60000 && d > .15){ const v = V; V = null; if(v.fim !== v.P.length) fecha(v, false); } if(!V){ V = {t0:q[2], P:[q], par:now}; return; }
-      if(d < .12){ const parado = now - V.par, P = (() => { try{ return car.drive_state.shift_state === "P"; }catch(e){ return false; } })(); if(V.P.length > 4 && V.fim !== V.P.length && (parado > 150000 || (P && parado > 20000))){ guarda(); fecha(V, true); } return; }
+      if(d < .12){ const parado = now - V.par, P = (() => { try{ return car.drive_state.shift_state === "P"; }catch(e){ return false; } })(); if(V.P.length > 4 && V.fim !== V.P.length && (parado > 150000 || (P && parado > 20000))){ guarda(); fecha(V, true); V = null; } return; }   /* v932: sem isto, a mesma viagem ficava "reaberta" quando se voltava a arrancar do sítio onde se tinha ficado parado (ex.: em casa, de um dia para o outro) — a viagem seguinte juntava-se à anterior em vez de começar do zero */
       const h = (q[2] - u[2]) / 3600000; if(h > 0 && d / h > 260 && d > 1) return;   /* salto do GPS */
       V.P.push(q); V.par = now; if(V.P.length === 2 && now - V.t0 > 600000){ V.P.shift(); V.t0 = V.P[0][2]; } try{ if(nv.active && nv.dest && nv.dest.name) V.d = String(nv.dest.name).slice(0, 60); }catch(e){} if(V.P.length > 6000) V.P = V.P.filter((x, i) => i % 2 === 0 || i > 5000); if(now - tg > 45000) guarda(); };
     setInterval(() => { try{ passo(); }catch(e){} }, 4000); addEventListener("pagehide", () => { if(V) guarda(); }); const _s = nvStop; nvStop = function(){ const x = _s.apply(this, arguments); setTimeout(() => { if(V && V.fim !== V.P.length){ guarda(); fecha(V, true); } }, 1500); return x; }; $("nvEnd").onclick = () => nvStop();
