@@ -3705,7 +3705,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v920";
+const APP_VERSION = "v921";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -10918,15 +10918,17 @@ async function nvFind(q, final){
   /* pontuação e duplicados */
   const words = Q.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").split(/[\s,]+/).filter(w => w.length > 2);
   const score = o => { let sc = 0; const nm = (o.name + " " + o.sub).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-    if(o.pt) sc += 4; words.forEach(w => { if(nm.includes(w)) sc += 1.2; });
+    /* v921: pediu-se um nome com duas ou mais palavras e aparecem todas (ex.: «PCDiga Benfica») — é quase de certeza isto, mesmo longe do carro */
+    const nomeTodo = words.length >= 2 && words.every(w => nm.includes(w));
+    if(o.pt) sc += 4; words.forEach(w => { if(nm.includes(w)) sc += 1.2; }); if(nomeTodo) sc += 4;
     if(hasNum && o.num) sc += 3; if(/^(house|building|street|road|residential|amenity|shop|tourism|poi)$/.test(o.kind) || o.num) sc += 1; if(/^(state|country|region|county)$/.test(o.kind)) sc -= 2;
-    if(o.km != null) sc -= Math.log10(1 + o.km) * (MP.sitios.length ? .5 : 1.4); if(MP.rua){ const A = " " + semAc([o.adm, o.sub, o.full].join(" ")) + " ", v = " " + semAc(o.via || o.name) + " ", R = semAc(MP.rua).split(" ").filter(w => w.length > 2), h = R.filter(w => v.includes(" " + w + " ")).length; MP.sitios.forEach(s => { sc += A.includes(" " + semAc(s) + " ") ? 3 : -3; }); if(R.length) sc += h === R.length ? 2.5 : h / R.length - 1; if(MP.num && o.nr && semAc(o.nr) === semAc(MP.num)) sc += 2; } if(o.src === "nominatim") sc += .3 + (o.imp || 0); if(o.poi){ sc += .8; const n0 = o.name.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, ""); if(words.length && words.every(w => n0.includes(w))) sc += 1.4; } return sc; };
+    if(o.km != null) sc -= Math.log10(1 + o.km) * (MP.sitios.length ? .5 : nomeTodo ? .2 : 1.4); if(MP.rua){ const A = " " + semAc([o.adm, o.sub, o.full].join(" ")) + " ", v = " " + semAc(o.via || o.name) + " ", R = semAc(MP.rua).split(" ").filter(w => w.length > 2), h = R.filter(w => v.includes(" " + w + " ")).length; MP.sitios.forEach(s => { sc += A.includes(" " + semAc(s) + " ") ? 3 : -3; }); if(R.length) sc += h === R.length ? 2.5 : h / R.length - 1; if(MP.num && o.nr && semAc(o.nr) === semAc(MP.num)) sc += 2; } if(o.src === "nominatim") sc += .3 + (o.imp || 0); if(o.poi){ sc += .8; if(nomeTodo) sc += .6; } return sc; };
   out.forEach(o => o.sc = score(o)); out.sort((a, b) => b.sc - a.sc);
   const list = [];
   const NK = {street:"Rua", road:"Rua", house:"Morada", building:"Edifício", city:"Cidade", town:"Vila", village:"Aldeia", hamlet:"Lugar", locality:"Localidade", district:"Freguesia ou bairro", suburb:"Freguesia ou bairro", municipality:"Concelho", county:"", postcode:"Código postal"};
   for(const o of out){ if(MP.rua && list.length && o.sc < list[0].sc - 7) continue; if(!o.poi && !o._n){ o._n = 1; const L = new Set(semAc(o.name + " , " + o.sub).split(" , ")), ad = (o.adm || "").split(" , ").filter(a => a && !semAc(o.name + " " + o.sub).includes(semAc(a)) && !L.has(semAc(a)) && L.add(semAc(a))).slice(0, 3); o.sub = [NK[o.kind] || "", [o.sub, ...ad].filter(Boolean).join(", "), MP.num && !o.nr && /^(street|road|residential)$/.test(o.kind) ? "sem o n.º " + MP.num + " no mapa, leva-te à rua" : ""].filter(Boolean).join(" · "); }
     if(list.some(x => kmTo(x, o) < .15 && x.name.toLowerCase() === o.name.toLowerCase()) || list.some(x => kmTo(x, o) < .03 && (!x.poi || !o.poi || !o.name || x.name.toLowerCase().slice(0, 5) === o.name.toLowerCase().slice(0, 5)))) continue;   /* v883: duas lojas lado a lado não são a mesma */
-    o.sub = [o.sub, o.km != null ? fmtKm(o.km) : ""].filter(Boolean).join(" · "); o.full = [o.name, o.sub.replace(/ · [\d,]+ k?m$/, "")].filter(Boolean).join(", "); list.push(o); if(list.length >= 9) break; }
+    o.sub = [o.sub, o.km != null ? fmtKm(o.km) : ""].filter(Boolean).join(" · "); o.full = [o.name, o.sub.replace(/ · [\d,]+ k?m$/, "")].filter(Boolean).join(", "); list.push(o); if(list.length >= 12) break; }
   if(!list.length){ const g = await geocode(Q, true); if(g) list.push({name:q, sub:g.name, full:g.name, lat:g.lat, lon:g.lon}); }
   if(list.length) nvGeoCache.set(key, list);
   return list;
@@ -30111,6 +30113,24 @@ A43:"Gondomar,41.135,-8.510,4.3,.45|Gens,41.100,-8.475,3.6,.4|A41,41.070,-8.440"
   }catch(e){ console.log("v865 carregadores", e); try{ LZ.log("carregadores: erro", {e:String(e).slice(0, 120)}); }catch(x){} }
 })();
 </script>
+<style>/* v921: resultados de moradas/sítios num popup sobre o mapa, com mais área visível */
+#nvSuggM{display:none;position:absolute;left:8px;right:8px;top:8px;bottom:8px;z-index:1150;flex-direction:column;gap:8px;background:#0c111af5;border:1px solid #ffffff24;border-radius:20px;padding:14px 16px 10px;box-sizing:border-box;box-shadow:0 12px 34px #0009;--panel-2:#ffffff14;--fg:#fff;--line:#ffffff26;--muted:#93a4b8;--panel:#121822}
+#nvSuggM.on{display:flex}
+#nvSuggM>.x{align-self:flex-end;width:40px;height:40px;border-radius:50%;border:0;background:#ffffff14;color:#fff;font-size:17px;cursor:pointer;flex:none;margin:-4px -4px 0 0}
+#nvSuggM #cgBar{margin:0}
+#nvSuggM #nvSugg{flex:1;min-height:0;overflow-y:auto;max-height:none}
+</style>
+<script>/* v921: mover a lista de resultados (moradas/sítios) para um popup sobre o mapa, com muito mais área visível que a barra lateral */
+(function(){ try{
+  const mb = document.querySelector(".navmapbox"), ns = $("nvSugg"); if(!mb || !ns) return;
+  const wrap = document.createElement("div"); wrap.id = "nvSuggM";
+  const xb = document.createElement("button"); xb.type = "button"; xb.className = "x"; xb.setAttribute("aria-label", "Fechar"); xb.textContent = "\u2715";
+  xb.onclick = () => { $("nvDest").value = ""; nvRenderSugg([]); };
+  wrap.appendChild(xb); const pb = document.getElementById("cgBar"); if(pb) wrap.appendChild(pb); wrap.appendChild(ns); mb.appendChild(wrap);
+  const pinta = () => wrap.classList.toggle("on", ns.children.length > 0);
+  new MutationObserver(pinta).observe(ns, {childList:true}); pinta();
+}catch(e){ console.log("v921 popup sitios", e); } })();
+</script>
 <style>
 /* v866: em ecrãs estreitos ou baixos a barra de cima desliza em vez de alargar a página (o telemóvel encolhia tudo e ficavam margens pretas) */
 @media (max-width:1100px){
@@ -30326,7 +30346,7 @@ body.nvFull #spdW{bottom:84px !important}body.nvFull #ckRua{bottom:150px}
       if(P.so) L = L.filter(x => x.ab && x.ab.a); if(sitio) L.forEach(x => { x.ds = fmtKm(x.km); x.sub += (x.sub ? " · " : "") + "perto de " + sitio; }); return L.slice(0, 14); };
     /* nome: «Continente», «Pingo Doce Silves»… na lista guardada, todas as palavras têm de lá estar */
     const porNome = (q, p) => { const W = sem(q).split(" ").filter(w => w.length > 1 && !/^(de|do|da|em|no|na)$/.test(w)); if(!W.length || !p) return []; const O = []; G.forEach(V => V.forEach(x => { let n = 0; const alvo = " " + x.b, m = sem(x.m); for(const w of W){ if(alvo.includes(" " + w)) n += 2; else if((" " + m).includes(" " + w)) n += 1; else return; } if(n < 2) return; const d = dist(x, p); O.push([d / 1000 - (x.b.startsWith(W[0]) ? 3 : 0), d, x]); })); try{ window.__LUG && ["f", "c"].forEach(k => outros(k, p, 40000).forEach(([d, x]) => { if(W.every(w => (" " + sem(x.n)).includes(" " + w))) O.push([d / 1000, d, x]); })); }catch(e){} return O.sort((a, b) => a[0] - b[0]).slice(0, 10).map(o => item(o[2], o[1])); };
-    window.__sitioTT = async (q, p, final) => { if(q.length < 4) return []; const R = await tt("search", q, p, {limit:10, countrySet:"PT,ES", typeahead:final ? "false" : "true"}); return R.map(r => deTT(r, p)).filter(o => o && o.kind !== "region"); };
+    window.__sitioTT = async (q, p, final) => { if(q.length < 4) return []; const R = await tt("search", q, p, {limit:15, countrySet:"PT,ES", typeahead:final ? "false" : "true"}); return R.map(r => deTT(r, p)).filter(o => o && o.kind !== "region"); };
     window.__sitioNome = porNome;
     const _find = nvFind; nvFind = async function(q, final){ const P = pedido(q); if(P){ P.q = q; const L = await porTipo(P, pos()).catch(e => { log("sítios: pesquisa falhou", {e:String(e).slice(0, 90)}); return []; }); if(L && L.length){ log("sítios: pesquisa por tipo", {tipo:CAT[P.k][0], n:L.length, onde:P.onde ? 1 : 0}); return L; } } return _find.apply(this, arguments); };
 
