@@ -3705,7 +3705,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v941";
+const APP_VERSION = "v944";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -30255,30 +30255,134 @@ body.nvFull #nvMedia{left:50% !important;bottom:86px !important;transform:transl
   setInterval(pinta, 1500); pinta();
 }catch(e){ console.log("v940 média no mapa", e); } })();
 </script>
-<style>/* v941: kWh consumidos nesta viagem e potência instantânea, na faixa de estatísticas do ecrã total */
+<style>/* v941: kWh consumidos nesta viagem e potência instantânea, num só cartão compacto (v943: reduzido para não tapar as indicações) */
 #nvFullInfo .fi.reg b{color:#7fe0a2}
+#nvFullInfo .fi b small{display:block;font:600 13px/1.2 system-ui, var(--f-digital, system-ui);opacity:.8;margin-top:1px}
+body.nvFull #nvFullInfo{max-width:min(520px, 42vw) !important;overflow-x:auto;overflow-y:hidden;scrollbar-width:none}
+body.nvFull #nvFullInfo::-webkit-scrollbar{display:none}
+body.nvFull #nvFullInfo .fi{padding:8px 13px !important;flex:none}
+body.nvFull #nvFullInfo .fi b{font-size:21px !important}
 </style>
-<script>/* v941: kWh consumidos nesta viagem e potência instantânea, na faixa de estatísticas do ecrã total */
+<script>/* v941: kWh consumidos nesta viagem e potência instantânea, num só cartão compacto */
 (function(){ try{
   const inf = document.getElementById("nvFullInfo"); if(!inf) return;
-  const fiE = document.createElement("div"); fiE.className = "fi"; fiE.hidden = true; fiE.innerHTML = "<span>kWh</span><b>--</b>"; inf.appendChild(fiE);
-  const fiP = document.createElement("div"); fiP.className = "fi"; fiP.hidden = true; fiP.innerHTML = "<span>Agora</span><b>--</b>"; inf.appendChild(fiP);
+  const fiE = document.createElement("div"); fiE.className = "fi"; fiE.hidden = true; fiE.innerHTML = "<span>kWh / kW</span><b>--<small>--</small></b>"; inf.appendChild(fiE);
   let soc0 = null, r0 = null;
   const tick = () => {
     try{
-      if(typeof nv === "undefined" || !nv.active || !nv.r){ fiE.hidden = true; fiP.hidden = true; soc0 = null; r0 = null; return; }
+      if(typeof nv === "undefined" || !nv.active || !nv.r){ fiE.hidden = true; soc0 = null; r0 = null; return; }
       const cs = (typeof car !== "undefined" && car && car.charge_state) || {}, ds = (typeof car !== "undefined" && car && car.drive_state) || {};
       const soc = num(cs.battery_level, NaN), cap = typeof tripModel === "function" ? num(tripModel().cap, NaN) : NaN;
       if(r0 !== nv.r){ r0 = nv.r; soc0 = isFinite(soc) ? soc : null; }
-      fiE.hidden = !(isFinite(soc) && soc0 != null && isFinite(cap));
-      if(!fiE.hidden){ const kwh = Math.max(0, (soc0 - soc) / 100 * cap); fiE.lastChild.textContent = kwh.toFixed(1) + " kWh"; }
-      const pw = num(ds.power, null);
-      fiP.hidden = pw == null;
-      if(!fiP.hidden){ fiP.className = "fi" + (pw < 0 ? " reg" : ""); fiP.lastChild.textContent = (pw > 0 ? "+" : "") + Math.round(pw) + " kW"; }
+      const pw = num(ds.power, null), temKwh = isFinite(soc) && soc0 != null && isFinite(cap);
+      fiE.hidden = !(temKwh || pw != null);
+      if(!fiE.hidden){
+        fiE.className = "fi" + (pw < 0 ? " reg" : "");
+        const kwh = temKwh ? Math.max(0, (soc0 - soc) / 100 * cap).toFixed(1) + " kWh" : "--";
+        const kw = pw == null ? "--" : (pw > 0 ? "+" : "") + Math.round(pw) + " kW";
+        fiE.lastChild.innerHTML = kwh + "<small>" + kw + "</small>";
+      }
     }catch(e){}
   };
   setInterval(tick, 3000); tick();
 }catch(e){ console.log("v941 kwh/potência", e); } })();
+</script>
+<script>/* v942: colore o rasto já percorrido do percurso conforme a velocidade (como no mapa das viagens) */
+(function(){
+  try{
+    /* "L" sozinho é a função do idioma (cfg.lang), não o Leaflet: tem de se ir buscar explicitamente ao window */
+    let TG = null, TL = null;
+    const _plan = nvPlan;
+    nvPlan = async function(){
+      const ok = await _plan.apply(this, arguments);
+      try{ if(ok && nvMap && window.L){ if(TG) nvMap.removeLayer(TG); TG = window.L.layerGroup().addTo(nvMap); TL = null; } }catch(e){}
+      return ok;
+    };
+    const _onPos = nvOnPos;
+    nvOnPos = function(lat, lon, src){
+      _onPos.apply(this, arguments);
+      try{
+        if(!TG || !nvMap || !window.L || typeof nv === "undefined" || !nv.active || !nv.r) return;
+        const f = typeof speedFused === "function" ? speedFused() : null, kmh = f && isFinite(f.kmh) ? f.kmh : null;
+        if(TL && kmh != null){ const d = hav([TL.lat, TL.lon], [lat, lon]); if(d > 4 && d < 300) window.L.polyline([[TL.lat, TL.lon], [lat, lon]], {color:stSpeedCol(kmh), weight:6, opacity:.85, lineCap:"round", interactive:false}).addTo(TG); }
+        TL = {lat, lon};
+      }catch(e){}
+    };
+  }catch(e){ console.log("v942 cores no rasto", e); } })();
+</script>
+<style>/* v943: pesquisar rádio/música a partir da janela compacta de média no mapa */
+#nvMediaSrch{display:none;position:absolute;left:16px;bottom:64px;z-index:901;width:min(320px,70vw);max-height:60vh;background:rgba(12,17,26,.94);color:#fff;border-radius:16px;padding:10px;box-shadow:0 10px 28px #0008;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border:1px solid #ffffff1a;flex-direction:column;gap:8px}
+#nvMediaSrch.on{display:flex}
+body.nvFull #nvMediaSrch{left:50% !important;bottom:134px !important;transform:translateX(-50%)}
+#nvMediaSrch .tabs{display:flex;gap:6px}
+#nvMediaSrch .tabs button{flex:1;border:0;border-radius:999px;padding:7px 0;background:#ffffff14;color:#fff;font-size:.85em}
+#nvMediaSrch .tabs button[aria-selected="true"]{background:var(--accent,#3d9bff)}
+#nvMediaSrch form{display:flex;gap:6px}
+#nvMediaSrch input{flex:1;min-width:0;border-radius:999px;border:1px solid #ffffff2a;background:#ffffff0d;color:#fff;padding:7px 12px;font-size:.9em}
+#nvMediaSrch button.go{flex:none;border:0;border-radius:999px;padding:0 14px;background:var(--accent,#3d9bff);color:#fff}
+#nvMediaSrch .res{overflow-y:auto;max-height:36vh;display:flex;flex-direction:column;gap:2px}
+#nvMediaSrch .res button{display:flex;gap:8px;align-items:center;border:0;background:transparent;color:#fff;text-align:left;padding:7px 6px;border-radius:8px;font-size:.88em}
+#nvMediaSrch .res button:active{background:#ffffff14}
+#nvMediaSrch .res .muted{opacity:.65;font-size:.85em;padding:6px}
+#nvMedia button.srch{font-size:14px}
+</style>
+<script>/* v943: pesquisar rádio/música a partir da janela compacta de média no mapa */
+(function(){ try{
+  const bar = document.getElementById("nvMedia"); if(!bar) return;
+  const bS = document.createElement("button"); bS.type = "button"; bS.className = "srch"; bS.setAttribute("aria-label", "Pesquisar média"); bS.textContent = "🔎";
+  bar.appendChild(bS);
+  const temAmp = !window.ANDROID;
+  const box = document.createElement("div"); box.id = "nvMediaSrch";
+  box.innerHTML = '<div class="tabs">' + (temAmp ? '<button type="button" data-t="amp" aria-selected="true">Música</button>' : '') + '<button type="button" data-t="radio" aria-selected="' + (!temAmp) + '">Rádio</button></div>' +
+    '<form><input type="search" placeholder="' + (temAmp ? "Artista, música ou rádio…" : "Nome da rádio…") + '"><button type="submit" class="go">Ir</button></form>' +
+    '<div class="res"><div class="muted">Escreve e toca em Ir.</div></div>';
+  (document.querySelector(".navmapbox") || bar.parentNode).appendChild(box);
+  let tab = temAmp ? "amp" : "radio";
+  const inp = box.querySelector("input"), res = box.querySelector(".res"), form = box.querySelector("form");
+  box.querySelectorAll("[data-t]").forEach(b => b.onclick = () => { tab = b.dataset.t; box.querySelectorAll("[data-t]").forEach(x => x.setAttribute("aria-selected", String(x === b))); inp.placeholder = tab === "amp" ? "Artista, música ou rádio…" : "Nome da rádio…"; });
+  bS.onclick = () => { box.classList.toggle("on"); if(box.classList.contains("on")) setTimeout(() => { try{ inp.focus(); }catch(e){} }, 60); };
+  const fechar = () => box.classList.remove("on");
+  const procurarAmp = q => {
+    res.innerHTML = '<div class="muted">A procurar «' + esc(q) + '»…</div>';
+    const f = document.getElementById("wampForm"); if(!f){ res.innerHTML = '<div class="muted">Música indisponível.</div>'; return; }
+    document.getElementById("wampQ").value = q;
+    f.requestSubmit ? f.requestSubmit() : f.dispatchEvent(new Event("submit", {cancelable:true}));
+    let k = 0;
+    const espera = setInterval(() => {
+      const W = window.__wamp;
+      if(++k > 30){ clearInterval(espera); res.innerHTML = '<div class="muted">Sem resultados.</div>'; return; }
+      if(W && W.list && W.list.length){ clearInterval(espera);
+        res.innerHTML = W.list.slice(0, 6).map((t, i) => '<button type="button" data-wi="' + i + '">' + esc((t.artist ? t.artist + " — " : "") + t.title) + '</button>').join("") || '<div class="muted">Sem resultados.</div>';
+        res.querySelectorAll("[data-wi]").forEach(b => b.onclick = () => { const r = document.querySelector('#wampPl [data-i="' + b.dataset.wi + '"]'); if(r) r.click(); fechar(); });
+      }
+    }, 400);
+  };
+  const procurarRadio = async q => {
+    res.innerHTML = '<div class="muted">A procurar «' + esc(q) + '»…</div>';
+    if(typeof loadRadios !== "function"){ res.innerHTML = '<div class="muted">Rádio indisponível.</div>'; return; }
+    await loadRadios(q);
+    res.innerHTML = radioList.slice(0, 6).map((s, i) => '<button type="button" data-ri="' + i + '">' + esc(s.name) + '</button>').join("") || '<div class="muted">Nenhuma rádio encontrada.</div>';
+    res.querySelectorAll("[data-ri]").forEach(b => b.onclick = () => { playRadio(radioList[+b.dataset.ri]); fechar(); });
+  };
+  form.onsubmit = e => { e.preventDefault(); const q = inp.value.trim(); if(!q) return; tab === "amp" ? procurarAmp(q) : procurarRadio(q); };
+}catch(e){ console.log("v943 pesquisa média", e); } })();
+</script>
+<style>/* v944: nome da música/rádio maior na barra de média, e opção de esconder/mostrar a barra */
+#nvMedia{max-width:min(460px,74vw)}
+#nvMedia .tt{font-size:1.18em !important}
+#nvMedia button.tgl{flex:none;width:30px;height:30px;font-size:13px;opacity:.75;background:transparent}
+#nvMedia.mini{padding:8px 10px;gap:0}
+#nvMedia.mini>*:not(.tgl){display:none !important}
+</style>
+<script>/* v944: nome da música/rádio maior na barra de média, e opção de esconder/mostrar a barra */
+(function(){ try{
+  const bar = document.getElementById("nvMedia"); if(!bar) return;
+  const bT = document.createElement("button"); bT.type = "button"; bT.className = "tgl";
+  const aplicaMini = on => { bar.classList.toggle("mini", on); bT.textContent = on ? "♪" : "▾"; bT.setAttribute("aria-label", on ? "Mostrar barra de média" : "Esconder barra de média"); };
+  bT.onclick = () => { const on = !bar.classList.contains("mini"); LS.set("nvMediaMini", on); aplicaMini(on); };
+  bar.appendChild(bT);
+  aplicaMini(!!LS.get("nvMediaMini", false));
+}catch(e){ console.log("v944 barra de média maior/esconder", e); } })();
 </script>
 /* v866: em ecrãs estreitos ou baixos a barra de cima desliza em vez de alargar a página (o telemóvel encolhia tudo e ficavam margens pretas) */
 @media (max-width:1100px){
