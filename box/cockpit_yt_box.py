@@ -17,7 +17,7 @@ import urllib.error, urllib.parse, urllib.request
 try: import gzip
 except ImportError: gzip = None   # imagem sem python3-compression: o mapa fica só em memória
 
-VERSION = "1.51"
+VERSION = "1.52"
 CONF = os.environ.get("COCKPIT_YT_CONF", "/etc/cockpit-yt.conf")
 ALPH = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 MAXH = 480
@@ -60,6 +60,25 @@ def keys(sec):
     hb = hashlib.sha256(("cockpit-yt-box|" + sec).encode()).digest()
     bid = "".join(ALPH[b % 32] for b in hb[:6])
     return bid, tok
+
+def set_conf_value(key, value):
+    """Atualiza (ou acrescenta) uma linha key=valor em /etc/cockpit-yt.conf, mantendo as restantes."""
+    lines = []; found = False
+    try:
+        with open(CONF, encoding="utf-8") as f:
+            for l in f:
+                ls = l.rstrip("\n")
+                if not found and ls.split("=", 1)[0].strip() == key and not ls.strip().startswith("#"):
+                    lines.append("%s=%s" % (key, value)); found = True
+                else:
+                    lines.append(ls)
+    except FileNotFoundError:
+        pass
+    if not found: lines.append("%s=%s" % (key, value))
+    with open(CONF, "w", encoding="utf-8") as f:
+        f.write("\n".join(lines) + "\n")
+    try: os.chmod(CONF, 0o600)
+    except Exception: pass
 
 def relay_base(proxy):
     m = re.match(r"^https://[^./]+\.([^./]+)\.workers\.dev/*$", proxy.strip(), re.I)
@@ -640,6 +659,13 @@ def _route(resp, q, tok):
                 resp.full(code, hd.get("Content-Type") or "application/json", body)
             except Exception as e:
                 resp.full(502, "text/plain; charset=utf-8", "SolarCharge local: %s" % e)
+            return
+        if route == "setfsq":
+            try:
+                set_conf_value("fsqkey", (qs.get("k") or "").strip())
+                resp.full(200, "application/json; charset=utf-8", json.dumps({"ok": True}))
+            except Exception as e:
+                resp.full(500, "application/json; charset=utf-8", json.dumps({"ok": False, "erro": str(e)}))
             return
         if route == "places":
             try: lat = float(qs.get("lat") or 0)

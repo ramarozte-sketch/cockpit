@@ -3705,7 +3705,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v933";
+const APP_VERSION = "v934";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -27149,16 +27149,16 @@ body.layout-tesla .rail .nav[aria-current="page"] svg{color:var(--accent)}
 
     /* v933: Foursquare pela box de casa (grátis, chave só na box) — estrelas, preço, telefone, site, horário, categoria e fotos */
     { const fsqCache = new Map();
-      window.__fsqPlace = async g => {
-        const ck = g.name + "|" + (+g.lat).toFixed(3) + "," + (+g.lon).toFixed(3); if(fsqCache.has(ck)) return fsqCache.get(ck);
+      window.__fsqPlace = async (g, semChave) => {
+        const ck = g.name + "|" + (+g.lat).toFixed(3) + "," + (+g.lon).toFixed(3); if(!semChave && fsqCache.has(ck)) return fsqCache.get(ck);
         try{
           const K = ytPhoneKeys(); if(!K) return null; const b = await ytPhoneBase(); if(!b) return null;
           const r = await ytFetchT(b + "/t/" + K.tok + "/places?nome=" + encodeURIComponent(g.name) + "&lat=" + encodeURIComponent(g.lat) + "&lon=" + encodeURIComponent(g.lon), 8000);
-          if(!r.ok){ fsqCache.set(ck, null); return null; }
+          if(!r.ok){ if(!semChave) fsqCache.set(ck, null); return null; }
           const j = await r.json();
           const info = j && j.ok ? {rt:j.rt, pr:j.pr, tel:j.tel || "", web:j.web || "", horario:j.horario || "", categoria:j.categoria || "", fotos:j.fotos || []} : null;
-          fsqCache.set(ck, info); return info;
-        }catch(e){ fsqCache.set(ck, null); return null; }
+          if(!semChave) fsqCache.set(ck, info); return info;
+        }catch(e){ if(!semChave) fsqCache.set(ck, null); return null; }
       }; }
     /* v930: Google Places — estrelas, preço, telefone e site de restaurantes/hotéis, só a pedido (cartão de detalhe) */
     { const gCache = new Map(), PR930 = {PRICE_LEVEL_FREE:1, PRICE_LEVEL_INEXPENSIVE:1, PRICE_LEVEL_MODERATE:2, PRICE_LEVEL_EXPENSIVE:3, PRICE_LEVEL_VERY_EXPENSIVE:4};
@@ -27178,9 +27178,23 @@ body.layout-tesla .rail .nav[aria-current="page"] svg{color:var(--accent)}
           try{ const rs = await query({lat:38.7369, lon:-9.1427}, {lat:38.7071, lon:-9.1365}); r.textContent = rs.length ? "✓ A funcionar (" + fmtT(rs[0].t) + " Saldanha → Baixa agora)" : "Respondeu, mas sem percurso."; }
           catch(e){ r.textContent = "✗ " + e.message; } cfg.ttKey = old; };
       } }catch(e){}
+    /* v934: cartão «Avaliações e preços (Foursquare)» — chave guardada na box de casa (grátis, tentada primeiro) */
+    try{ const ttCard0 = $("setTtKey") && $("setTtKey").closest(".panel"); if(ttCard0 && !$("setFsqKey")){ const c0 = document.createElement("div"); c0.className = "panel setcard";
+        c0.innerHTML = '<h2>Avaliações e preços (Foursquare)</h2><p class="small muted setsub" style="margin:0">Estrelas, preço, telefone, site, horário, categoria e fotos de restaurantes e hotéis, gratuitos. A chave fica guardada na tua box de casa (nunca no telemóvel nem no browser do Tesla); precisa da box ligada e na versão 1.52 ou posterior.</p><label class="f">Chave da API da Foursquare<input type="password" id="setFsqKey" autocomplete="off"></label><details class="small"><summary>Como obter a chave (grátis)</summary><ol style="padding-left:20px;margin:8px 0;display:flex;flex-direction:column;gap:4px"><li>Abre location.foursquare.com/developer e cria uma conta.</li><li>Cria um projeto e copia a <b>Service API Key</b>.</li></ol></details><div class="row"><button class="btn primary" id="btnSaveFsq">Guardar na box</button><button class="btn" id="btnTestFsq">Testar</button><span class="small muted" id="fsqSaveRes"></span></div>';
+        ttCard0.after(c0);
+        $("btnSaveFsq").onclick = async () => { const r = $("fsqSaveRes"); const key = $("setFsqKey").value.trim(); r.textContent = "A enviar para a box…";
+          try{ const K = ytPhoneKeys(); if(!K) throw new Error("falta a chave do proxy nas Definições"); const b = await ytPhoneBase(); if(!b) throw new Error("a box não está a responder");
+            const rr = await ytFetchT(b + "/t/" + K.tok + "/setfsq?k=" + encodeURIComponent(key), 8000); const j = await rr.json().catch(() => null);
+            if(!rr.ok || !j || !j.ok) throw new Error("a box recusou (" + rr.status + ")");
+            r.textContent = key ? "✓ Chave guardada na box." : "✓ Chave apagada da box."; }
+          catch(e){ r.textContent = "✗ " + e.message; } };
+        $("btnTestFsq").onclick = async () => { const r = $("fsqSaveRes"); r.textContent = "A testar…";
+          try{ const info = await window.__fsqPlace({name:"Pastéis de Belém", lat:38.6973, lon:-9.2033}, true); r.textContent = info && (info.rt || info.pr || info.tel) ? "✓ A funcionar (" + (info.rt ? "★" + info.rt : "") + (info.pr ? " " + "€".repeat(info.pr) : "") + ")" : "Respondeu, mas sem avaliação (confirma se já guardaste a chave na box)."; }
+          catch(e){ r.textContent = "✗ " + e.message; } };
+      } }catch(e){}
     /* v930: cartão «Avaliações e preços (Google Places)» — estrelas, preço médio, telefone e site de restaurantes e hotéis */
-    try{ const ttCard = $("setTtKey") && $("setTtKey").closest(".panel"); if(ttCard && !$("setGKey")){ const c2 = document.createElement("div"); c2.className = "panel setcard";
-        c2.innerHTML = '<h2>Avaliações e preços (Google Places)</h2><p class="small muted setsub" style="margin:0">Estrelas, preço médio, telefone e site de restaurantes e hotéis no cartão de detalhe. Pedido só quando abres o cartão (não ao navegar a lista), para gastar o mínimo da quota gratuita.</p><label class="f">Chave da API do Google Places<input type="password" id="setGKey" autocomplete="off"></label><details class="small"><summary>Como obter a chave (grátis até um certo uso)</summary><ol style="padding-left:20px;margin:8px 0;display:flex;flex-direction:column;gap:4px"><li>Abre console.cloud.google.com e cria (ou escolhe) um projeto.</li><li><b>APIs &amp; Services › Library</b>: procura «Places API (New)» e ativa.</li><li><b>Billing</b>: associa um cartão (há quota mensal grátis; dá para pôr um limite de orçamento em «Budgets &amp; alerts»).</li><li><b>APIs &amp; Services › Credentials › Create Credentials › API key</b>: copia a chave e restringe-a à Places API.</li></ol></details><div class="row"><button class="btn primary" id="btnSaveGK">Guardar</button><button class="btn" id="btnTestGK">Testar</button><span class="small muted" id="gkTestRes"></span></div>';
+    try{ const ttCard = $("setFsqKey") ? $("setFsqKey").closest(".panel") : ($("setTtKey") && $("setTtKey").closest(".panel")); if(ttCard && !$("setGKey")){ const c2 = document.createElement("div"); c2.className = "panel setcard";
+        c2.innerHTML = '<h2>Avaliações e preços (Google Places)</h2><p class="small muted setsub" style="margin:0">Estrelas, preço médio, telefone e site de restaurantes e hotéis no cartão de detalhe. Usada só se a Foursquare não tiver o local, para gastar o mínimo da quota gratuita.</p><label class="f">Chave da API do Google Places<input type="password" id="setGKey" autocomplete="off"></label><details class="small"><summary>Como obter a chave (grátis até um certo uso)</summary><ol style="padding-left:20px;margin:8px 0;display:flex;flex-direction:column;gap:4px"><li>Abre console.cloud.google.com e cria (ou escolhe) um projeto.</li><li><b>APIs &amp; Services › Library</b>: procura «Places API (New)» e ativa.</li><li><b>Billing</b>: associa um cartão (há quota mensal grátis; dá para pôr um limite de orçamento em «Budgets &amp; alerts»).</li><li><b>APIs &amp; Services › Credentials › Create Credentials › API key</b>: copia a chave e restringe-a à Places API.</li></ol></details><div class="row"><button class="btn primary" id="btnSaveGK">Guardar</button><button class="btn" id="btnTestGK">Testar</button><span class="small muted" id="gkTestRes"></span></div>';
         ttCard.after(c2); $("setGKey").value = cfg.gKey || "";
         $("btnSaveGK").onclick = () => { cfg.gKey = $("setGKey").value.trim(); saveCfg(); toast(cfg.gKey ? "Chave do Google Places guardada." : "Chave do Google Places apagada."); };
         $("btnTestGK").onclick = async () => { const r = $("gkTestRes"); const old = cfg.gKey; cfg.gKey = $("setGKey").value.trim(); r.textContent = "A testar…";
