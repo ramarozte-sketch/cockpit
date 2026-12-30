@@ -17,7 +17,7 @@ import urllib.error, urllib.parse, urllib.request
 try: import gzip
 except ImportError: gzip = None   # imagem sem python3-compression: o mapa fica só em memória
 
-VERSION = "1.53"
+VERSION = "1.54"
 CONF = os.environ.get("COCKPIT_YT_CONF", "/etc/cockpit-yt.conf")
 ALPH = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 MAXH = 480
@@ -1297,6 +1297,14 @@ def px_upd(sid, n):
     if st: st["bytes"] += n; st["ultimo"] = int(time.time() * 1000)
 def px_unreg(sid):
     with PX_LOCK: PX_STREAMS.pop(sid, None)
+def px_troca(u, ip, ua):
+    """1.54: o mesmo aparelho pediu outro canal ou filme: fecha o anterior, que ficava a ocupar a conta até 3 min (só acontecia nos filmes)."""
+    x = _xt_parts(u)
+    if not x or not x.get("user"): return 0
+    with PX_LOCK: velhos = [s for s in PX_STREAMS.values() if s["cliente"] == ip and s["app"] == (ua or "")[:80] and s["servidor"] == x["host"] and s["canal"] and s["canal"] != x["id"]]
+    for s in velhos: _px_kill(s["_r"])
+    if velhos: ylog("proxy: fechei %d ligação(ões) anterior(es) do mesmo aparelho" % len(velhos)); time.sleep(0.5)
+    return len(velhos)
 def live_guess(path): return bool(re.search(r"/live/[^/]+/[^/]+/\d+(\.ts)?$", path))
 
 def _px_kill(r):
@@ -1416,6 +1424,9 @@ def box_proxy(h, q, head=False):
         if old is not None:
             _px_kill(old)
             time.sleep(0.5)
+    if not debug and not head and q.get("resolve") != "1":
+        try: px_troca(target, h.client_address[0], h.headers.get("User-Agent", ""))
+        except Exception: pass
     for i in range(8):
         r, err = None, None
         for a in range(3):
@@ -3070,6 +3081,10 @@ def lan_server(c):
                 ch = c.get("chave", "").strip()
                 if not ch or not hmac.compare_digest(q.get("k", "").encode(), ch.encode()): time.sleep(1); return self._j({"ok": False, "motivo": "chave errada"}, 403)
                 return atualizar(self, q, port)
+            if u.path in ("/iptv", "/iptv/fechar"):   # 1.54: quem ocupa a conta IPTV, e fechar o que for da box (Cockpit do carro)
+                ch = c.get("chave", "").strip()
+                if not ch or not hmac.compare_digest(q.get("k", "").encode(), ch.encode()): return self._j({"ok": False, "motivo": "chave errada"}, 403)
+                return self._j(iptv_estado() if u.path == "/iptv" else iptv_fechar(q.get("id", "")))
             if u.path == "/relatos":
                 ch = c.get("chave", "").strip()
                 if not ch or not hmac.compare_digest(q.get("k", "").encode(), ch.encode()): return self._j({"ok": False, "motivo": "chave errada"}, 403)

@@ -3708,7 +3708,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v955";
+const APP_VERSION = "v956";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -4583,12 +4583,14 @@ function playChannel(c, slot=tvTarget, auto=false){
   const isTs = /\.ts(\?|$)/i.test(c.url);
   const fext = fileExt(c.url), isFlv = fext === "flv", isDash = fext === "mpd", isFileTs = !live && /^(ts|m2ts|mts)$/.test(fext);
   const isHls = /\.m3u8(\?|$)/i.test(c.url) || (live && !isTs && !FILE_EXT(c.url) && !isDash);
-  const playId = ++playSeq[slot]; trkReset(slot);
+  const playId = ++playSeq[slot]; trkReset(slot); OCUP.fecha();
   const fail = async (stage, extra) => {
     if(playId !== playSeq[slot]) return;
     /* v362: 458 = a conta ainda tem a ligação anterior aberta; repetir ou trocar de alternativa só volta a bater no 458 */
-    if(Date.now() - (window.__last458 || 0) < 25000){ stopSlot(slot); try{ toast("Conta IPTV: ligação anterior ainda aberta (458). Espera 20 s e carrega o canal de novo."); }catch(e){} return; }
+    if(Date.now() - (window.__last458 || 0) < 25000){ stopSlot(slot); contaOcupada(c, slot); return; }
     stopSlot(slot);
+    /* v956: um filme recusado pelo fornecedor chegava aqui como «formato não suportado» e a app dizia que era HEVC. Pergunta primeiro se foi recusa da conta */
+    if(!live && !c.free && await conta458(c.url)){ if(playId === playSeq[slot] || !$("vid"+slot).currentSrc) contaOcupada(c, slot); return; }
     if(c.free && /manifestLoadError|manifestParsingError|network|CORS|HTTP 40[13]/i.test(String(extra||""))){
       autoTried[slot].add(c.url);
       const alt = freeAltQuality(c, autoTried[slot]);
@@ -4777,6 +4779,7 @@ function playChannel(c, slot=tvTarget, auto=false){
         }
         /* 458 = o servidor ainda tem a ligação anterior aberta (a conta só tem 1): espera um pouco e repete pela mesma rota, que é a mais estável, antes de passar à outra */
         if(code===458 && r458 < 1 && (d.type===Hls.ErrorTypes.NETWORK_ERROR)){ r458++; h.destroy(); setTimeout(()=>{ if(playId!==playSeq[slot]) return; h = mk(); wire(h); }, 1800); return; }
+        if(code===458){ window.__last458 = window.__auto458 = Date.now(); h.destroy(); fail(d.type + " · " + d.details, "conta ocupada (458)"); return; }   /* v956: outra versão do canal usa a mesma conta: só prolongava o bloqueio */
         if(direct){ fail("HLS", "ligação direta falhou: " + d.details + (code ? " " + code : "")); return; }
         // O servidor de vídeo recusa a Cloudflare (403): pergunta ao proxy para onde redireciona e liga o Tesla diretamente.
         // Falhou pelo 1.º proxy (bloqueio, resposta vazia ou manifesto inválido): tenta o 2.º proxy, se existir.
@@ -6475,7 +6478,7 @@ function mkvRun(slot, st, src, audio){
       let hb = null, e0 = null;
       for(let k = 0; k < 5; k++){
         if(k){ try{ window.__dbgEv && window.__dbgEv(slot, (audio ? "som" : "imagem") + " mkv: cabeçalho recusado, repete", {vez:k}); }catch(e){} await sleep(1500 * k); if(!alive()) return; }
-        try{ hb = await get(0, 1 << 18); }catch(e){ if(/Range/.test(String(e.message))) throw e; hb = null; }
+        try{ hb = await get(0, 1 << 18); }catch(e){ if(/Range/.test(String(e.message))) throw e; hb = null; if(/HTTP (458|429|509)/.test(String(e.message))) window.__last458 = window.__auto458 = Date.now(); }
         if(!alive()) return;
         e0 = hb && mkvHead(hb, 0); if(e0 && e0.id === 0x1A45DFA3) break;
       }
@@ -7602,7 +7605,7 @@ async function playTs(v, url, slot, onFail){
   p.on(mpegts.Events.ERROR, (t, d, info)=>{ if(failed) return; failed = true;
     /* v626: 458 = o fornecedor está a limitar a conta (ligação ainda aberta noutro sítio). Tentar outra rota usa a mesma conta e só prolonga o bloqueio: pára e avisa */
     const is458 = (info && +info.code === 458) || /458/.test(String(info && (info.msg || info.code) || "") + " " + String(d || ""));
-    if(is458){ window.__last458 = window.__auto458 = Date.now(); try{ window.__dbgEv && window.__dbgEv(slot, "TS: fornecedor a limitar (458): sem outras rotas", {}); }catch(e){} try{ p.unload(); }catch(e){} try{ toast("O fornecedor está a limitar a conta (458). Fecha o IPTV noutros aparelhos e tenta daqui a 20 s.", true); }catch(e){} return; }
+    if(is458){ window.__last458 = window.__auto458 = Date.now(); try{ window.__dbgEv && window.__dbgEv(slot, "TS: fornecedor a limitar (458): sem outras rotas", {}); }catch(e){} try{ p.unload(); }catch(e){} onFail(); return; }
     onFail(); });
   if(!window.ANDROID) tsCushionStart(v, slot, () => tsInst[slot] === p); else v.play().catch(()=>{});   /* v643: reserva no arranque em todos os browsers */
   return true;
@@ -7630,6 +7633,31 @@ async function xAccount(){
     const u = j?.user_info || {};
     return { active:+u.active_cons||0, max:+u.max_connections||0, status:u.status||"", exp:u.exp_date ? new Date(u.exp_date*1000) : null };
   }catch(e){ return null; }
+}
+/* v956: conta IPTV ocupada (458). Diz quem a ocupa e, se for uma ligação esquecida na box, fecha-a e volta a tentar sozinha */
+async function conta458(url){
+  if(!/\/(live|movie|series)\//.test(String(url || ""))) return false;
+  const ct = new AbortController(), t = setTimeout(() => ct.abort(), 7000);
+  try{ const r = await fetchPx(url, {headers:{Range:"bytes=0-1"}, signal:ct.signal}); const s = r.status; ct.abort(); if(s === 458 || s === 429 || s === 509){ window.__last458 = window.__auto458 = Date.now(); return true; } }catch(e){} finally{ clearTimeout(t); }
+  return false;
+}
+async function caixaIptv(cam){ const b = BOXPX(); if(!b) return null; const ct = new AbortController(), t = setTimeout(() => ct.abort(), 14000);
+  try{ const r = await fetch(b + cam + (cam.includes("?") ? "&" : "?") + "k=" + encodeURIComponent(cfg.pkey), {signal:ct.signal}); const j = await r.json(); return j && j.ok ? j : null; }catch(e){ return null; } finally{ clearTimeout(t); } }
+const OCUP = {n:0, auto:0, el:null, fecha(){ this.n++; if(this.el){ this.el.remove(); this.el = null; } }};
+async function contaOcupada(c, slot){
+  OCUP.fecha(); const my = OCUP.n, d = OCUP.el = document.createElement("div"); d.id = "ocupCart"; d.setAttribute("role", "alertdialog"); d.innerHTML = '<b>A conta IPTV está ocupada</b><p>A ver quem está a usá-la…</p><div></div>'; (document.fullscreenElement || document.body).appendChild(d);
+  const p = d.querySelector("p"), bs = d.querySelector("div"), bt = (t, f, k) => { const b = document.createElement("button"); b.type = "button"; b.className = "btn" + (k ? " primary" : ""); b.textContent = t; b.onclick = f; bs.appendChild(b); };
+  const outra = () => { OCUP.fecha(); window.__last458 = window.__auto458 = 0; playChannel(c, slot); };
+  const [bx, ac] = await Promise.all([caixaIptv("/iptv"), xAccount()]); if(my !== OCUP.n) return;
+  const L = bx ? bx.proxy || [] : [], extra = bx ? (bx.gravacoes || []).concat(bx.transferencias || [], bx.conversao || []) : [], rx = bx && bx.recetor && bx.recetor.iptv && !bx.recetor.em_espera ? bx.recetor : null;
+  LZ.log("conta IPTV ocupada", {conta:ac ? ac.active + "/" + ac.max : "?", box:bx ? bx.versao : "sem resposta ou anterior à 1.54", proxy:L.map(x => x.tipo + " " + x.canal + ", " + x.seg + " s, parado " + x.parado_s + " s").join("; "), gravacoes:extra.length, recetor:rx ? rx.nome : ""});
+  const liberta = async () => { p.textContent = "A libertar a conta…"; bs.textContent = ""; for(const x of L) await caixaIptv("/iptv/fechar?id=" + encodeURIComponent(x.id)); await new Promise(r => setTimeout(r, 4000)); if(my === OCUP.n) outra(); };
+  if(L.length && !extra.length && !rx && L.every(x => x.parado_s >= 15) && Date.now() - OCUP.auto > 60000){ OCUP.auto = Date.now(); return liberta(); }
+  if(rx) p.textContent = "O recetor de casa está a dar «" + (rx.nome || "um canal IPTV") + "». Põe-no em espera ou muda para um canal que não seja IPTV.";
+  else if(extra.length) p.textContent = "A box está a gravar ou a transferir: " + extra.map(x => x.titulo || x.canal_nome || x.origem).join(", ") + ".";
+  else if(L.length) p.textContent = "Há " + (L.length === 1 ? "uma ligação aberta" : L.length + " ligações abertas") + " através da box (" + L.map(x => x.tipo).join(", ") + ").";
+  else p.textContent = "A tua conta só deixa ver num aparelho de cada vez" + (ac && ac.max ? " e tem " + ac.active + " de " + ac.max + " em uso" : "") + ". " + (bx ? "Não é a box: é outro aparelho ou app. Fecha o IPTV na televisão, no telemóvel e noutros sítios." : "Fecha o IPTV na televisão, no telemóvel e noutros sítios. Para eu ver se é a box, atualiza-a para a versão 1.54.") + " Depois de fechado, o fornecedor pode demorar 1 a 2 minutos a libertar.";
+  if(L.length) bt("Libertar e tentar", liberta, 1); bt("Tentar de novo", outra, !L.length); bt("Fechar", () => OCUP.fecha());
 }
 const hideCreds = s => String(s||"").split(encodeURIComponent(cfg.xp||"\u0000")).join("•••").split(cfg.xp||"\u0000").join("•••");
 async function diagnoseStream(url, ch){
@@ -29921,7 +29949,7 @@ body.ckPick #ckCol,body.ckPick #nvBanner,body.ckPick #nfAlerts,body.ckPick #wzAs
 #ckCol #ckFila,#ckCol #ckDir{position:static;transform:none;box-sizing:border-box}#ckCol #ckFila{width:100%}
 #ckAvi{display:none;align-items:center;gap:11px;padding:8px 14px 8px 8px;border-radius:16px;background:rgba(12,17,26,.95);border:1px solid #ffffff1f;color:#fff;box-shadow:0 10px 26px #0008;font:600 16px/1.2 system-ui}#ckAvi.on{display:flex}#ckAvi i{width:42px;height:42px;flex:none}#ckAvi i svg{width:100%;height:100%;display:block}#ckAvi small{display:block;color:#b9c5d6;font-size:13px;font-weight:500}
 #ckEv{display:flex;flex-wrap:wrap;gap:8px;margin:2px 0 4px}#ckEv button{min-height:44px;padding:0 14px;border-radius:999px;border:1px solid var(--line);background:var(--panel-2);color:var(--fg);font:600 14px system-ui;cursor:pointer}#ckEv button.on{background:var(--accent);color:var(--accent-ink,#04121c);border-color:var(--accent)}#ckEv span{width:100%;font-size:13px;color:var(--muted)}
-.fsdMk2.lomba{--c:#e08a1e}.fsdMk2.pn{--c:#d23b3b}.fsdMk2.escola{--c:#2f7df6}.fsdMk2.posto{--c:#e2562f}#edCart{position:absolute;left:50%;top:16px;transform:translateX(-50%);z-index:1250;display:none;flex-direction:column;gap:12px;width:min(420px,calc(100% - 32px));background:#0c111af5;color:#fff;border:1px solid #ffffff24;border-radius:20px;padding:16px;box-shadow:0 12px 34px #0009;box-sizing:border-box}#edCart.on{display:flex}#edCart{max-height:calc(100% - 32px);overflow-y:auto;overscroll-behavior:contain}#edCart>button{flex:none}#edCart b{font:700 18px/1.25 system-ui;padding-right:44px}#edCart button{min-height:52px;border:0;border-radius:14px;background:#ffffff1c;color:#fff;font:700 16px system-ui;cursor:pointer}#edCart .x{position:absolute;right:8px;top:8px;width:44px;min-height:44px;border-radius:50%;font-size:18px}#edCart .tp,#edCart .bs{display:flex;gap:8px}#edCart .tp button,#edCart .bs button{flex:1}#edCart .on{background:#2f7df6}#edCart .ps{display:flex;align-items:center;gap:12px}#edCart .ps button{width:64px;font-size:26px}#edCart .ps span{flex:1;text-align:center;font:700 20px system-ui}#edCart .g{background:#12a150}.fsdMk2.portagem{--c:#1a63d8}
+.fsdMk2.lomba{--c:#e08a1e}.fsdMk2.pn{--c:#d23b3b}.fsdMk2.escola{--c:#2f7df6}.fsdMk2.posto{--c:#e2562f}#edCart{position:absolute;left:50%;top:16px;transform:translateX(-50%);z-index:1250;display:none;flex-direction:column;gap:12px;width:min(420px,calc(100% - 32px));background:#0c111af5;color:#fff;border:1px solid #ffffff24;border-radius:20px;padding:16px;box-shadow:0 12px 34px #0009;box-sizing:border-box}#edCart.on{display:flex}#ocupCart{position:fixed;left:50%;bottom:28px;transform:translateX(-50%);z-index:10050;width:min(520px,calc(100% - 32px));box-sizing:border-box;padding:18px;border-radius:20px;background:#0c111afa;color:#fff;border:1px solid #ffffff2e;box-shadow:0 14px 40px #000b;font:500 16px/1.45 system-ui}#ocupCart b{font-size:18px}#ocupCart p{margin:8px 0 14px}#ocupCart div{display:flex;flex-wrap:wrap;gap:10px}#edCart{max-height:calc(100% - 32px);overflow-y:auto;overscroll-behavior:contain}#edCart>button{flex:none}#edCart b{font:700 18px/1.25 system-ui;padding-right:44px}#edCart button{min-height:52px;border:0;border-radius:14px;background:#ffffff1c;color:#fff;font:700 16px system-ui;cursor:pointer}#edCart .x{position:absolute;right:8px;top:8px;width:44px;min-height:44px;border-radius:50%;font-size:18px}#edCart .tp,#edCart .bs{display:flex;gap:8px}#edCart .tp button,#edCart .bs button{flex:1}#edCart .on{background:#2f7df6}#edCart .ps{display:flex;align-items:center;gap:12px}#edCart .ps button{width:64px;font-size:26px}#edCart .ps span{flex:1;text-align:center;font:700 20px system-ui}#edCart .g{background:#12a150}.fsdMk2.portagem{--c:#1a63d8}
 .nvWzR .pg{color:#ffb35c;font-weight:600}
 #nvRepMenu .larga{grid-column:1/-1;height:auto;min-height:50px;flex-direction:row}#nvRepMenu .on{background:var(--accent,#3d9bff);color:#04121c}#nvRepMenu h3{grid-column:1/-1;margin:0;font:700 17px system-ui;color:#fff}#nvRepMenu .lin{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;gap:8px;color:#fff;font:500 14px system-ui}#nvRepMenu .lin b{flex:1 1 100%;font-weight:600}#nvRepMenu .lin button{height:46px;min-width:46px;padding:0 12px;flex:1 1 auto}
 </style>
