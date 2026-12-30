@@ -3708,7 +3708,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v960";
+const APP_VERSION = "v961";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -14978,7 +14978,7 @@ const VC = (() => {
 })();
 
 /* Fica de fora só o que é temporário ou próprio deste aparelho: sessões OAuth (expiram em 1 h), estado do ecrã, caches e o registo de canais. */
-const VAULT_SKIP = /^(cfg|oauthState|tok_.*|pvState|view|last\d*|solarFc|rotation|freeTv|dbgLog|dbgSent|ahCovers|chHealth|engPhotos|chT)$/;
+const VAULT_SKIP = /^(cfg|oauthState|tok_.*|pvState|view|last\d*|solarFc|rotation|freeTv|dbgLog|dbgSent|ahCovers|chHealth|engPhotos|chT|semBarra|sbPar|sbOk|sbUlt|sbH|sbPed)$/;
 const VAULT_CFG_SKIP = ["passenger","layout","srBroken","pvState","pinHash","pinSalt","__proto__","constructor","prototype"];
 const vaultMsg = (t, bad) => { const e = $("vaultMsg"); e.textContent = t || ""; e.style.color = bad ? "var(--bad)" : ""; };
 const vaultBase = () => ($("vaultProxy").value.trim() || cfg.proxy || "").replace(/\/+$/,"");
@@ -31117,6 +31117,11 @@ body.ckLivre #spdW,body.ckLivre #ckPe{display:none !important}.ckAqui{display:fl
 #vNoBar{display:none;position:fixed;right:12px;top:132px;z-index:221;padding:13px 18px;border:0;border-radius:12px;background:#000c;color:#fff;font:700 16px/1 inherit;opacity:0;pointer-events:none;transition:opacity .3s}
 body.pfull.comBarra #vNoBar{display:block}body.pfull.comBarra.ctlOn #vNoBar{opacity:1;pointer-events:auto}
 html.semBarra #teslaFs{display:none!important}
+#sbCart{position:fixed;inset:0;z-index:100000;background:#05080ef5;color:#fff;display:flex;align-items:center;justify-content:center;padding:20px;overflow:auto;outline:none}
+#sbCart .cx{width:min(620px,100%);margin:auto;text-align:center}#sbCart h2{margin:0 0 10px;font-size:30px;color:#fff;text-transform:none;letter-spacing:0;-webkit-text-fill-color:#fff}#sbCart p{margin:0 auto 14px;font-size:18px;line-height:1.4;color:#ffffffc4;min-height:1.4em}
+#sbCart .cod{font:700 clamp(30px,6vw,52px)/1.2 ui-monospace,Menlo,monospace;letter-spacing:.04em;margin:14px 0 20px;white-space:nowrap}
+#sbCart .bt{display:flex;gap:12px;justify-content:center;flex-wrap:wrap}#sbCart .btn{min-height:60px;font-size:19px;padding:10px 24px;justify-content:center}
+#sbCart .tec{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;max-width:420px;margin:0 auto 14px}#sbCart .tec .btn{font-size:26px}
 html.nightUi body.cnV #nightDim{opacity:0}
 body.cnV #avBox,body.cnV #avSay{display:none!important}
 </style>
@@ -31131,20 +31136,76 @@ body.cnV #avBox,body.cnV #avSay{display:none!important}
   /* v959: 1575x886 (1921x1081 pontos) é a janela larga COM a barra (fotografia e registo de 30/12 22:14); a v958 tomava-a por já estar sem barra e escondia os botões. Sem barra a página tem de ser mais alta */
   const ja = () => { const d = window.devicePixelRatio || 1; return innerWidth * d >= 1880 && innerHeight * d >= 1110; };
   const pinta = () => { document.documentElement.classList.toggle("semBarra", T && ja()); document.body.classList.toggle("comBarra", T && !ja()); if(!T) return; const bf = $("btnFull"), tf = $("teslaFs"); if(bf) bf.textContent = ja() ? "Ecrã inteiro" : "⛶ Sem barra"; if(tf && !ja()) tf.textContent = innerWidth < 1200 ? "⛶" : "⛶ Sem barra"; };
-  const url = () => "https://www.youtube.com/redirect?q=" + encodeURIComponent(location.origin + location.pathname);
+  const url = q => "https://www.youtube.com/redirect?q=" + encodeURIComponent(location.origin + location.pathname + (q ? "?" + q : ""));
+  /* ---------- v961: a janela sem barra tem armazenamento próprio (o Tesla trata-a como outra app): abria sem definições nenhumas.
+     As definições e o que está a dar passam pelo Worker do Rui (/vault), cifrados aqui. Da primeira vez escreve-se lá um código de 12 algarismos;
+     pelo endereço do YouTube só passa um número de envio e, até as janelas estarem ligadas, o endereço e a chave do Worker cifrados com esse código. ---------- */
+  const TE = new TextEncoder(), TD = new TextDecoder(), SUB = !!(window.crypto && crypto.subtle), rnd = n => hex(crypto.getRandomValues(new Uint8Array(n)));
+  const u64 = u => b64e(u).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""), d64 = t => b64d(t.replace(/-/g, "+").replace(/_/g, "/"));
+  const chave = async (seg, sal, it) => crypto.subtle.deriveKey({name:"PBKDF2", salt:sal, iterations:it, hash:"SHA-256"}, await crypto.subtle.importKey("raw", TE.encode(seg), "PBKDF2", false, ["deriveKey"]), {name:"AES-GCM", length:256}, false, ["encrypt", "decrypt"]);
+  const cifra = async (seg, it, u) => { const sal = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12)); return catBytes(sal, iv, new Uint8Array(await crypto.subtle.encrypt({name:"AES-GCM", iv}, await chave(seg, sal, it), u))); };
+  const decifra = async (seg, it, u) => new Uint8Array(await crypto.subtle.decrypt({name:"AES-GCM", iv:u.slice(16, 28)}, await chave(seg, u.slice(0, 16), it), u.slice(28)));
+  const SC = 600000, SD = 1000, rid = (jp, x) => hex(VC.sha256(TE.encode("cockpit-semBarra:" + jp + ":" + x))).slice(0, 32);
+  const vlt = (id, m, body) => { const c = new AbortController(), t = setTimeout(() => c.abort(), 12000); return fetch(String(cfg.proxy).replace(/\/+$/, "") + "/vault?" + (cfg.pkey ? "k=" + encodeURIComponent(cfg.pkey) + "&" : "") + "id=" + id, {method:m || "GET", body, cache:"no-store", signal:c.signal}).finally(() => clearTimeout(t)); };
+  const cartao = html => { let d = $("sbCart"); if(!d){ d = document.createElement("div"); d.id = "sbCart"; document.body.appendChild(d); } d.innerHTML = '<div class="cx">' + html + '</div>'; return d; };
+  const fechaC = () => { const d = $("sbCart"); if(d) d.remove(); };
+  /* janela normal: envia definições + o que está a dar; devolve o que vai no endereço */
+  const envia = async h => {
+    if(!SUB || !cfg.proxy || LS.get("sbPar", 0) === "igual") return "";
+    let P = LS.get("sbPar", null); if(!P || !P.jp || !P.cod){ let c = ""; for(const b of crypto.getRandomValues(new Uint32Array(12))) c += b % 10; P = {jp:rnd(16), cod:c}; LS.set("sbPar", P); LS.set("sbOk", null); LS.set("sbUlt", null); }
+    const ult = LS.get("sbUlt", null); let ok = !!LS.get("sbOk", null);
+    try{ if(!ok) ok = (await vlt(rid(P.jp, "ok"))).ok; else if(ult && Date.now() - ult.t > 90000 && (await vlt(rid(P.jp, ult.n))).ok) ok = false; }catch(e){ throw new Error("o Worker não respondeu"); }   /* o último envio ficou por ler: a janela perdeu os dados e precisa do código outra vez */
+    if(ult) vlt(rid(P.jp, ult.n), "DELETE").catch(() => {});
+    LS.set("sbOk", ok || null);
+    if(!ok){ if(!(await requirePin("PIN para passar as definições à janela sem barra"))) return null;
+      const vai = await new Promise(z => { const g = P.cod.replace(/(\d{4})(?=\d)/g, "$1 "), d = cartao('<h2>Só desta vez: aponta este código</h2><p>A janela sem barra guarda os dados à parte. Escreve lá este código e ela fica com todas as tuas definições. Podes tirar uma fotografia ao ecrã.</p><div class="cod">' + g + '</div><div class="bt"><button class="btn primary" data-v="1">Já apontei, abrir</button><button class="btn" data-v="0">Cancelar</button></div>'); d.onclick = e => { const b = e.target.closest("[data-v]"); if(b){ fechaC(); z(b.dataset.v === "1"); } }; });
+      if(!vai) return null; }
+    toast("A passar as definições…");
+    const D = await vaultCollect(); D.extra = {layout:cfg.layout, pinHash:cfg.pinHash, pinSalt:cfg.pinSalt};
+    const {resume, tvRecent, ...est} = D.store; D.h = hex(VC.sha256(TE.encode(JSON.stringify([est, D.raw, D.extra, Object.keys(D.idb)])))).slice(0, 24); D.ir = h;
+    const n = rnd(8), pac = async x => JSON.stringify({v:1, c:b64e(await cifra(P.jp, SD, await gz(TE.encode(JSON.stringify(x)), "z")))});
+    let b = await pac(D); if(b.length > 880000){ D.idb = {}; b = await pac(D); }
+    const r = await vlt(rid(P.jp, n), "PUT", b); if(!r.ok) throw new Error(r.status === 501 ? "o Worker não tem o KV «SYNC»" : r.status === 413 ? "as definições são grandes de mais" : "erro " + r.status + " do Worker");
+    LS.set("sbUlt", {n, t:Date.now()}); h.n = n; log("definições enviadas", {kb:Math.round(b.length / 1024), ligada:ok});
+    return "sb=" + n + (ok ? "" : "&sbp=" + u64(await cifra(P.cod, SC, TE.encode(JSON.stringify({p:cfg.proxy, k:cfg.pkey || "", j:P.jp})))));
+  };
+  /* janela sem barra: recebe */
+  const recebe = async n => { const P = LS.get("sbPar", null); let r = null;
+    for(let i = 0; i < 8; i++){ r = await vlt(rid(P.jp, n)); if(r.ok || r.status !== 404) break; await new Promise(z => setTimeout(z, 2500)); }
+    if(!r.ok) throw new Error(r.status === 404 ? "o envio já não está no Worker" : "erro " + r.status + " do Worker");
+    const D = JSON.parse(TD.decode(await gz(await decifra(P.jp, SD, b64d((await r.json()).c)), "d")));
+    vlt(rid(P.jp, n), "DELETE").catch(() => {});
+    const igual = D.h && D.h === LS.get("sbH", ""), cr = LS.get("resume", {}) || {}, nr = D.store.resume || {}, R = Object.assign({}, nr); for(const k of Object.keys(cr)) if(!R[k] || cr[k].t > R[k].t) R[k] = cr[k]; D.store.resume = R;
+    if(igual) LS.set("resume", R);
+    else { await vaultApply(D); for(const k of ["layout", "pinHash", "pinSalt"]) if(D.extra && D.extra[k] !== undefined) cfg[k] = D.extra[k]; else delete cfg[k]; saveCfg(); LS.set("sbH", D.h); }
+    log("definições recebidas", {iguais:igual, ha_s:Math.round((Date.now() - D.t) / 1000)}); return {igual, ir:D.ir}; };
+  const entra = async n => { try{ if(!LS.get("sbH", "")) cartao('<h2>A receber as tuas definições…</h2>'); const R = await recebe(n); if(R.ir) R.ir.t = Date.now();
+      if(!R.igual){ if(R.ir){ R.ir.n = ""; LS.set("semBarra", R.ir); } LS.set("sbPed", null); await vlt(rid(LS.get("sbPar", {}).jp, "ok"), "PUT", "{}").catch(() => {}); location.replace(location.pathname); return; }
+      fechaC(); if(R.ir) repoe(R.ir); }catch(e){ fechaC(); log("não recebi as definições", {erro:String(e && e.message || e).slice(0, 120)}); toast("Não recebi as definições: " + (e && e.message || "erro") + ". Volta à janela normal e toca outra vez em «Sem barra».", true); } };
+  const pede = (n, pc) => { let c = "";
+    const d = cartao('<h2>Escreve o código</h2><p>É o código de 12 algarismos que apareceu na janela normal. Só é preciso desta vez.</p><div class="cod" id="sbCod"></div><div class="tec">' + [1, 2, 3, 4, 5, 6, 7, 8, 9, "⌫", 0, "OK"].map(x => '<button class="btn" data-n="' + x + '">' + x + '</button>').join("") + '</div><p id="sbMsg" role="status"></p><div class="bt"><button class="btn" data-n="x">Agora não</button></div>');
+    const pin = () => { $("sbCod").textContent = (c + "············".slice(c.length)).replace(/(.{4})(?=.)/g, "$1 "); }; pin(); let oc = false;
+    const ok = async () => { if(oc) return; if(c.length < 12){ $("sbMsg").textContent = "Faltam " + (12 - c.length) + " algarismos."; return; } oc = true; $("sbMsg").textContent = "A verificar…"; let o;
+      try{ o = JSON.parse(TD.decode(await decifra(c, SC, d64(pc)))); }catch(e){ oc = false; c = ""; pin(); $("sbMsg").textContent = "Código errado. Confirma os algarismos e tenta outra vez."; return; }
+      cfg.proxy = o.p; cfg.pkey = o.k; saveCfg(); LS.set("sbPar", {jp:o.j}); entra(n); };
+    d.onclick = e => { const b = e.target.closest("[data-n]"); if(!b || oc) return; const x = b.dataset.n; if(x === "x"){ LS.set("sbPed", null); fechaC(); return; } if(x === "OK") return ok(); if(x === "⌫") c = c.slice(0, -1); else if(c.length < 12) c += x; pin(); $("sbMsg").textContent = ""; if(c.length === 12) ok(); };
+    d.tabIndex = -1; d.focus(); d.onkeydown = e => { if(/^\d$/.test(e.key) || e.key === "Backspace" || e.key === "Enter"){ e.preventDefault(); const b = d.querySelector('[data-n="' + (e.key === "Backspace" ? "⌫" : e.key === "Enter" ? "OK" : e.key) + '"]'); b && b.click(); } }; };
   const guarda = tudo => { let c = null, cheio = false;
     try{ const s = lastPlayed[tvTarget] ? tvTarget : lastPlayed[0] ? 0 : 1; c = lastPlayed[s] || null; cheio = !!c && (tudo || document.body.classList.contains("pfull"));
       const v = $("vid" + s); if(c && window.RES && c.kind !== "live" && isFinite(v.duration)) window.RES.save(c, v.currentTime, v.duration);
       if(c && c.yt) c = null; }catch(e){}
     LS.set("semBarra", {t:Date.now(), alt:innerHeight, larg:innerWidth, view:currentView, c, cheio, cine:!!window.__fsFromCine, inicio:!!window.__fsFromHome});
-    log("a pedir", {ecra:innerWidth + "x" + innerHeight, vista:currentView, a_dar:c ? c.kind : null}); };
+    const hh = LS.get("semBarra", null); log("a pedir", {ecra:innerWidth + "x" + innerHeight, vista:currentView, a_dar:c ? c.kind : null}); return hh; };
   const vai = tudo => {
     if(!T || ja()) return false;
     if(typeof DRIVE !== "undefined" && DRIVE.state === "moving"){ toast("Sem a barra só com o carro parado: o Tesla fecha essa janela em andamento."); return false; }
-    guarda(tudo === true); toast("A abrir sem a barra… Se o YouTube perguntar, toca em «Aceder ao site».");
-    /* a conta IPTV só aceita uma ligação: fecha esta antes de abrir a outra janela */
-    window.__fsFromCine = window.__fsFromHome = false; try{ tvHaltPlayback(); }catch(e){}
-    setTimeout(() => { location.href = url(); }, 700); return true; };
+    if(vai.b) return true; vai.b = 1; const h = guarda(tudo === true);
+    (async () => { let q = ""; try{ q = await envia(h); }catch(e){ log("definições por enviar", {erro:String(e && e.message || e).slice(0, 120)}); toast("Não consegui passar as definições (" + (e && e.message || "erro") + "). Abro a janela na mesma.", true); await new Promise(z => setTimeout(z, 2500)); }
+      if(q === null){ vai.b = 0; LS.set("semBarra", null); return; }
+      LS.set("semBarra", h); toast("A abrir sem a barra… Se o YouTube perguntar, toca em «Aceder ao site».");
+      /* a conta IPTV só aceita uma ligação: fecha esta antes de abrir a outra janela */
+      window.__fsFromCine = window.__fsFromHome = false; try{ tvHaltPlayback(); }catch(e){}
+      setTimeout(() => { vai.b = 0; location.href = url(q); }, 700); })(); return true; };
   window.__semBarra = {ja, vai, url};
   pinta(); addEventListener("resize", pinta); setTimeout(pinta, 1500);
   const b = document.createElement("button"); b.id = "vNoBar"; b.type = "button"; b.textContent = "⛶ Tirar a barra"; b.onclick = e => { e.stopPropagation(); vai(); }; document.body.appendChild(b);
@@ -31153,14 +31214,21 @@ body.cnV #avBox,body.cnV #avSay{display:none!important}
   const bf = $("btnFull"), antes = bf && bf.onclick;
   if(bf && T) bf.onclick = function(){ if(!ja() && vai(true)) return; return antes && antes.apply(this, arguments); };
   /* de volta, já sem barra: repõe o que estava a dar */
-  const h = LS.get("semBarra", null);
-  if(h){ LS.set("semBarra", null);
-    if(Date.now() - h.t < 180000){ log("voltou", {antes:h.larg + "x" + h.alt, ecra:innerWidth + "x" + innerHeight, janela:outerWidth + "x" + outerHeight, monitor:screen.width + "x" + screen.height, sem_barra:ja(), demorou_s:Math.round((Date.now() - h.t) / 1000)});
+  const repoe = h => { log("voltou", {antes:h.larg + "x" + h.alt, ecra:innerWidth + "x" + innerHeight, janela:outerWidth + "x" + outerHeight, monitor:screen.width + "x" + screen.height, sem_barra:ja(), demorou_s:Math.round((Date.now() - h.t) / 1000)});
       setTimeout(() => { try{
         if(T && !ja() && innerHeight <= h.alt && innerWidth <= h.larg) toast("O Tesla manteve a barra desta vez. Tenta outra vez com o carro em P.", true);
         if(h.c && !(lastPlayed[0] || lastPlayed[1])){ if(window.__ah) window.__ah.pass = Date.now() + 3000; if(h.cheio || h.cine) show("tv"); else show(h.view); window.playChannel(h.c, 0); if(h.cheio){ window.__fsFromCine = !!h.cine; window.__fsFromHome = !h.cine && !!h.inicio; if(currentView !== "tv") show("tv"); setCinema(true); } }
         else if(h.view && currentView !== h.view) show(h.view);
-      }catch(e){ log("não repôs", {erro:String(e).slice(0, 120)}); } }, 1200); } }
+      }catch(e){ log("não repôs", {erro:String(e).slice(0, 120)}); } }, 1200); };
+  { const qs = new URLSearchParams(location.search), n = /^[0-9a-f]{16}$/.test(qs.get("sb") || "") ? qs.get("sb") : "", pc = qs.get("sbp") || "";
+    if(n) history.replaceState(null, "", location.pathname);
+    const h = LS.get("semBarra", null), P = LS.get("sbPar", null); LS.set("semBarra", null);
+    if(n && h && h.n === n){ LS.set("sbPar", "igual"); log("o armazenamento é o mesmo nas duas janelas"); repoe(h); }   /* afinal partilham os dados: não há nada para passar */
+    else if(n && P && P.jp) entra(n);
+    else if(n && pc){ LS.set("sbPed", {n, pc, t:Date.now()}); pede(n, pc); }
+    else if(!n && h && !h.n && Date.now() - h.t < 180000) repoe(h);
+    else if(n) toast("Esta janela ainda não tem as tuas definições. Volta à janela normal e toca outra vez em «Sem barra».", true);
+    else { const q = LS.get("sbPed", null); if(q && Date.now() - q.t < 864e5) pede(q.n, q.pc); } }
   }catch(e){ console.log("sem barra", e); }
 })();
 </script>
