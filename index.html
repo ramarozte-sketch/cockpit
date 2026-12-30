@@ -3708,7 +3708,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v958";
+const APP_VERSION = "v959";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -31121,20 +31121,20 @@ body.cnV #avBox,body.cnV #avSay{display:none!important}
   if(window.ANDROID) return;
   try{
   const T = !!window.__TESLA, log = (e, d) => { try{ LZ.log("ecrã sem barra: " + e, d || {}); }catch(x){} };
-  /* medido nos registos: com barra 968x756, sem barra 1575x886 (1921x1081 pontos) */
-  const ja = () => { const d = window.devicePixelRatio || 1; return innerWidth * d >= 1880 && innerHeight * d >= 1040; };
-  const pinta = () => { document.documentElement.classList.toggle("semBarra", T && ja()); document.body.classList.toggle("comBarra", T && !ja()); };
+  /* v959: 1575x886 (1921x1081 pontos) é a janela larga COM a barra (fotografia e registo de 30/12 22:14); a v958 tomava-a por já estar sem barra e escondia os botões. Sem barra a página tem de ser mais alta */
+  const ja = () => { const d = window.devicePixelRatio || 1; return innerWidth * d >= 1880 && innerHeight * d >= 1110; };
+  const pinta = () => { document.documentElement.classList.toggle("semBarra", T && ja()); document.body.classList.toggle("comBarra", T && !ja()); if(!T) return; const bf = $("btnFull"), tf = $("teslaFs"); if(bf) bf.textContent = ja() ? "Ecrã inteiro" : "⛶ Sem barra"; if(tf && !ja()) tf.textContent = innerWidth < 1200 ? "⛶" : "⛶ Sem barra"; };
   const url = () => "https://www.youtube.com/redirect?q=" + encodeURIComponent(location.origin + location.pathname);
-  const guarda = () => { let c = null, cheio = false;
-    try{ const s = lastPlayed[tvTarget] ? tvTarget : lastPlayed[0] ? 0 : 1; c = lastPlayed[s] || null; cheio = document.body.classList.contains("pfull");
+  const guarda = tudo => { let c = null, cheio = false;
+    try{ const s = lastPlayed[tvTarget] ? tvTarget : lastPlayed[0] ? 0 : 1; c = lastPlayed[s] || null; cheio = !!c && (tudo || document.body.classList.contains("pfull"));
       const v = $("vid" + s); if(c && window.RES && c.kind !== "live" && isFinite(v.duration)) window.RES.save(c, v.currentTime, v.duration);
       if(c && c.yt) c = null; }catch(e){}
-    LS.set("semBarra", {t:Date.now(), view:currentView, c, cheio, cine:!!window.__fsFromCine, inicio:!!window.__fsFromHome});
+    LS.set("semBarra", {t:Date.now(), alt:innerHeight, larg:innerWidth, view:currentView, c, cheio, cine:!!window.__fsFromCine, inicio:!!window.__fsFromHome});
     log("a pedir", {ecra:innerWidth + "x" + innerHeight, vista:currentView, a_dar:c ? c.kind : null}); };
-  const vai = () => {
+  const vai = tudo => {
     if(!T || ja()) return false;
     if(typeof DRIVE !== "undefined" && DRIVE.state === "moving"){ toast("Sem a barra só com o carro parado: o Tesla fecha essa janela em andamento."); return false; }
-    guarda(); toast("A abrir sem a barra… Se o YouTube perguntar, toca em «Aceder ao site».");
+    guarda(tudo === true); toast("A abrir sem a barra… Se o YouTube perguntar, toca em «Aceder ao site».");
     /* a conta IPTV só aceita uma ligação: fecha esta antes de abrir a outra janela */
     window.__fsFromCine = window.__fsFromHome = false; try{ tvHaltPlayback(); }catch(e){}
     setTimeout(() => { location.href = url(); }, 700); return true; };
@@ -31142,15 +31142,15 @@ body.cnV #avBox,body.cnV #avSay{display:none!important}
   pinta(); addEventListener("resize", pinta); setTimeout(pinta, 1500);
   const b = document.createElement("button"); b.id = "vNoBar"; b.type = "button"; b.textContent = "⛶ Tirar a barra"; b.onclick = e => { e.stopPropagation(); vai(); }; document.body.appendChild(b);
   const tf = $("teslaFs"); if(tf){ tf.href = url(); tf.addEventListener("click", e => { if(T){ e.preventDefault(); vai(); } }); }
-  /* botão «Ecrã inteiro» da TV: tenta primeiro o ecrã inteiro do browser; se a barra ficar, abre a janela sem barra */
+  /* botão da TV: com a barra à vista abre logo a janela sem barra, já em ecrã total */
   const bf = $("btnFull"), antes = bf && bf.onclick;
-  if(bf && T) bf.onclick = function(){ const r = antes && antes.apply(this, arguments); setTimeout(() => { if(!ja()) vai(); }, 900); return r; };
+  if(bf && T) bf.onclick = function(){ if(!ja() && vai(true)) return; return antes && antes.apply(this, arguments); };
   /* de volta, já sem barra: repõe o que estava a dar */
   const h = LS.get("semBarra", null);
   if(h){ LS.set("semBarra", null);
-    if(Date.now() - h.t < 180000){ log("voltou", {ecra:innerWidth + "x" + innerHeight, sem_barra:ja(), demorou_s:Math.round((Date.now() - h.t) / 1000)});
+    if(Date.now() - h.t < 180000){ log("voltou", {antes:h.larg + "x" + h.alt, ecra:innerWidth + "x" + innerHeight, janela:outerWidth + "x" + outerHeight, monitor:screen.width + "x" + screen.height, sem_barra:ja(), demorou_s:Math.round((Date.now() - h.t) / 1000)});
       setTimeout(() => { try{
-        if(T && !ja()) toast("O Tesla manteve a barra desta vez. Tenta outra vez com o carro em P.", true);
+        if(T && !ja() && innerHeight <= h.alt && innerWidth <= h.larg) toast("O Tesla manteve a barra desta vez. Tenta outra vez com o carro em P.", true);
         if(h.c && !(lastPlayed[0] || lastPlayed[1])){ if(window.__ah) window.__ah.pass = Date.now() + 3000; if(h.cheio || h.cine) show("tv"); else show(h.view); window.playChannel(h.c, 0); if(h.cheio){ window.__fsFromCine = !!h.cine; window.__fsFromHome = !h.cine && !!h.inicio; if(currentView !== "tv") show("tv"); setCinema(true); } }
         else if(h.view && currentView !== h.view) show(h.view);
       }catch(e){ log("não repôs", {erro:String(e).slice(0, 120)}); } }, 1200); } }
