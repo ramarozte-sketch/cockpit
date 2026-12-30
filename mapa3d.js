@@ -24,11 +24,14 @@
   /* toque: só quando o modo explorar está ligado, fora da vista de rua e sem viagem ativa */
   const pode = () => { const LV = window.__ckLiv; return !!(LV && LV.on && !LV.rua && typeof nvPlan === "function" && !(typeof nv !== "undefined" && nv.active)); };
   let d0 = null;
+  /* v954: só conta o toque dado no próprio mapa. Antes ouvia o ecrã todo: tocar em «Pôr casa», nas setas do cartão ou em qualquer botão também abria um percurso.
+     Com um cartão aberto por cima do mapa também não conta */
+  const noMapa = e => { const t = e.target; if(!t || !t.closest || !t.closest(".maplibregl-canvas-container") || t.closest("button,a,input,.maplibregl-marker")) return false; const c = document.getElementById("edCart"), LV = window.__ckLiv; return !(c && c.classList.contains("on")) && !(LV && LV.esc); };
   const onde = e => { const box = document.querySelector(".navmapbox"); if(!box) return null; const q = box.getBoundingClientRect(); return {x:e.clientX - q.left, y:e.clientY - q.top}; };
-  addEventListener("pointerdown", e => { if(!pode()) { d0 = null; return; } const p = onde(e); d0 = p ? {x:e.clientX, y:e.clientY, t:Date.now(), ...p} : null; }, true);
+  addEventListener("pointerdown", e => { if(!pode() || !noMapa(e)) { d0 = null; return; } const p = onde(e); d0 = p ? {x:e.clientX, y:e.clientY, t:Date.now(), ...p} : null; }, true);
   addEventListener("pointerup", e => {
     const a = d0; d0 = null;
-    if(!a || !pode()) return;
+    if(!a || !pode() || !noMapa(e)) return;
     if(Date.now() - a.t > 350 || Math.hypot(e.clientX - a.x, e.clientY - a.y) > 12) return;   /* foi arrasto, não toque */
     const LV = window.__ckLiv, p = LV.sob ? LV.sob(e.clientX, e.clientY) : null;
     if(!p) return;
