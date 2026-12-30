@@ -579,7 +579,11 @@
     B.forEach(q => { q.a = no(keys(q)[0], q.X[0]); q.b = no(keys(q)[q.X.length - 1], q.X[q.X.length - 1]); q.a.deg++; q.b.deg++; q.a.e.push([q.b, q.L]); q.b.e.push([q.a, q.L]); });
     if(B.length) R.forEach(q => { if(!q.br) q.r.pts.forEach((p, i) => { const n = N.get(keys(q)[i]); if(n) n.fix = true; }); });
     const livre = []; N.forEach(n => { if(n.deg < 2) n.fix = true; if(!n.fix) livre.push(n); });
-    for(let k = 0; k < 300 && livre.length; k++){ let mv = 0; livre.forEach(n => { let a = 0, w = 0; n.e.forEach(([m, l]) => { if(m === n) return; const q = 1 / Math.max(1, l); a += m.h * q; w += q; }); if(!w) return; const h = a / w; mv = Math.max(mv, Math.abs(h - n.h)); n.h = h; }); if(mv < .01) break; }
+    /* v948: num nó com muitos viadutos a juntarem-se (vários tabuleiros, várias interseções) esta rede de nós livres podia ter
+       centenas deles — e os 300 ciclos corriam todos de seguida, sem respirar, travando a imagem bem mais de um segundo.
+       Acima de 60 nós, larga a imagem de vez em quando (nos nós normais, poucos, converge logo e isto nunca entra em ação) */
+    for(let k = 0, y = 0; k < 300 && livre.length; k++){ let mv = 0; livre.forEach(n => { let a = 0, w = 0; n.e.forEach(([m, l]) => { if(m === n) return; const q = 1 / Math.max(1, l); a += m.h * q; w += q; }); if(!w) return; const h = a / w; mv = Math.max(mv, Math.abs(h - n.h)); n.h = h; }); if(mv < .01) break;
+      if(livre.length > 60 && !(++y % 15) && await resp()) return null; }
     livre.forEach(n => { n.h = Math.max(n.h, n.g); });
     B.forEach(q => { const w = DWf(q.r) / 2, n = Math.max(2, Math.ceil(q.L / (q.L > 2500 ? 20 : 8))); q.P = []; const cs = new Set(q.c.map(c => +c.toFixed(2))); for(let i = 0; i <= n; i++) cs.add(+(q.L * i / n).toFixed(2)); let u = -1; [...cs].sort((a, b) => a - b).forEach(c => { if(c - u < .8 && c < q.L - .01) return; u = c; const p = ptAt(q, c); q.P.push({...p, c}); });
       arred(q.P); q.P.forEach(p => { p.g = hAt(p.x, p.z); p.gm = Math.max(p.g, hAt(p.x - p.uz * w, p.z + p.ux * w), hAt(p.x + p.uz * w, p.z - p.ux * w)); }); q.rq = [];
@@ -1053,8 +1057,13 @@
     if(tk !== TUN.tk || po !== PO) return;
     const N = new Map(), no = q => { const k = nKey(q); let n = N.get(k); if(!n){ const h = rl ? elevRaw(q[0], q[1]) : 0; N.set(k, n = {h, ok:h != null, e:[]}); } return n; }, E = W.map(({r, p}) => { const cum = [0]; for(let i = 1; i < p.length; i++) cum.push(cum[i - 1] + Math.hypot(p[i].x - p[i - 1].x, p[i].z - p[i - 1].z)); const a = no(r.pts[0]), b = no(r.pts[r.pts.length - 1]), L = cum[cum.length - 1]; a.e.push([b, L]); b.e.push([a, L]); return {r, p, cum, L, a, b}; }).filter(e => e.L > .5);
     const ns = [...N.values()], kn = ns.filter(n => n.ok), h0 = kn.length ? kn.reduce((q, n) => q + n.h, 0) / kn.length : 0; ns.forEach(n => { n.fix = n.e.length < 2 && n.ok; if(!n.ok) n.h = h0; });
-    for(let k = 0; k < 400; k++){ let mv = 0; ns.forEach(n => { if(n.fix) return; let a = 0, w = 0; n.e.forEach(([m, l]) => { if(m === n) return; const q = 1 / Math.max(1, l); a += m.h * q; w += q; }); if(!w) return; const h = a / w; mv = Math.max(mv, Math.abs(h - n.h)); n.h = h; }); if(mv < .01) break; }
-    for(let k = 0; k < 40; k++){ let mv = 0; E.forEach(({a, b, L}) => { const M = .06 * L, d = b.h - a.h; if(Math.abs(d) > M + .01){ mv = 1; if(d > 0) b.h = a.h + M; else a.h = b.h + M; } }); if(!mv) break; }
+    /* v948: numa interseção grande (vários troços de túnel e viaduto a juntarem-se) esta conta tinha centenas de nós/arestas
+       e corria toda de uma vez, sem respirar — travava a imagem por mais de um segundo ao entrar no túnel. Acima de 60 só,
+       larga a imagem de vez em quando (sem efeito nos túneis normais, pequenos, onde converge logo nas primeiras voltas) */
+    { let y = 0; for(let k = 0; k < 400; k++){ let mv = 0; ns.forEach(n => { if(n.fix) return; let a = 0, w = 0; n.e.forEach(([m, l]) => { if(m === n) return; const q = 1 / Math.max(1, l); a += m.h * q; w += q; }); if(!w) return; const h = a / w; mv = Math.max(mv, Math.abs(h - n.h)); n.h = h; }); if(mv < .01) break;
+        if(ns.length > 60 && !(++y % 20)){ await new Promise(r => setTimeout(r, 0)); if(tk !== TUN.tk || po !== PO) return; } } }
+    { let y = 0; for(let k = 0; k < 40; k++){ let mv = 0; E.forEach(({a, b, L}) => { const M = .06 * L, d = b.h - a.h; if(Math.abs(d) > M + .01){ mv = 1; if(d > 0) b.h = a.h + M; else a.h = b.h + M; } }); if(!mv) break;
+        if(E.length > 60 && !(++y % 10)){ await new Promise(r => setTimeout(r, 0)); if(tk !== TUN.tk || po !== PO) return; } } }
     const G = new T.Group(), chao = [], uv = [], wall = [], topo = [], luz = [], marca = [], seg = [], q4 = (A, a, b, c, d) => A.push(...a, ...b, ...c, ...a, ...c, ...d);
     E.forEach(({r, p, cum, L, a, b}) => { const w = DWf(r) / 2 + .35, n = p.map((_, j) => { const u = p[Math.max(0, j - 1)], v = p[Math.min(p.length - 1, j + 1)], l = Math.hypot(v.x - u.x, v.z - u.z) || 1; return [-(v.z - u.z) / l, (v.x - u.x) / l]; }), Y = cum.map(c => a.h + (b.h - a.h) * c / L), lanes = r.lanes || 0, off = []; if(lanes > 1) for(let j = 1; j < lanes; j++) off.push(j * 2 * w / lanes - w); else if(!r.oneway) off.push(0);
       const at = (j, t, o, y) => { const k = j - 1, ex = n[k][0] + (n[j][0] - n[k][0]) * t, ez = n[k][1] + (n[j][1] - n[k][1]) * t; return [p[k].x + (p[j].x - p[k].x) * t + ex * o, Y[k] + (Y[j] - Y[k]) * t + y, p[k].z + (p[j].z - p[k].z) * t + ez * o]; };
