@@ -1266,7 +1266,7 @@ body.layout-atv .rail{display:none}
           </div>
           <div class="tvfind">
             <label class="tvsearch"><span aria-hidden="true">🔎</span><input type="search" id="tvSearch" placeholder="Procurar canal, filme ou série" aria-label="Procurar"></label>
-            <div class="tvscope" id="tvScope" role="tablist" aria-label="Onde pesquisar"><button class="tab" data-sc="">esta lista</button><button class="tab" data-sc="all">tudo</button><button class="tab" data-sc="live">canais</button><button class="tab" data-sc="movie">filmes</button><button class="tab" data-sc="series">séries</button></div>
+            <div class="tvscope" id="tvScope" role="tablist" aria-label="Onde pesquisar"><button class="tab" data-sc="">esta lista</button><button class="tab" data-sc="all">tudo</button><button class="tab" data-sc="live">canais</button><button class="tab" data-sc="movie">filmes</button><button class="tab" data-sc="series">séries</button><button class="tab" data-toda="1">toda a lista, com ocultos</button></div>
           </div>
           <div class="tvcatrow"><select id="tvGroup" aria-label="Categoria"></select><button class="btn" id="btnOrg" title="Organizar categorias e canais" aria-label="Organizar categorias e canais">⚙</button></div>
           <div id="freeTools" hidden style="display:flex;gap:6px;flex-wrap:wrap;align-items:center"><button class="btn" id="btnHealth">🩺 Testar canais</button><label class="small muted" style="display:flex;gap:4px;align-items:center"><input type="checkbox" id="hideDead" checked> esconder em baixo</label><span class="small muted" id="healthMsg"></span></div>
@@ -3705,7 +3705,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v952";
+const APP_VERSION = "v953";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -3898,15 +3898,17 @@ const LZ = {
   hideNow(){ try{ return window.__cty ? (window.__cty.state().hide || []).slice().sort() : null; }catch(e){ return null; } },
   async trim(pk){
     const hide = this.hideNow(); if(!hide) return pk;
-    const cnt = Object.assign({}, pk.hidCnt || {}), out = Object.assign({}, pk, {hid:hide, hidCnt:cnt});
+    const cnt = Object.assign({}, pk.hidCnt || {}), out = Object.assign({}, pk, {hid:hide, hidCnt:cnt}), fora = {live:{g:pk.live.g, rows:[]}, movie:{g:pk.movie.g, rows:[]}, series:{g:pk.series.g, rows:[]}};
     if(hide.length){
       for(const k of ["live", "movie", "series"]){
         const T = pk[k], rows = []; let q = 0, tq = performance.now();
-        for(const r of T.rows){ if(++q % 200 === 0 && performance.now() - tq > 7){ await new Promise(z => setTimeout(z, 12)); tq = performance.now(); } const c = window.__cty.ctyOfItem({ctry:r[3] || "", name:r[0], group:T.g[r[2]] || "Sem categoria"}); if(hide.indexOf(c) >= 0){ cnt[c] = (cnt[c] || 0) + 1; continue; } rows.push(r); }
+        for(const r of T.rows){ if(++q % 200 === 0 && performance.now() - tq > 7){ await new Promise(z => setTimeout(z, 12)); tq = performance.now(); } const c = window.__cty.ctyOfItem({ctry:r[3] || "", name:r[0], group:T.g[r[2]] || "Sem categoria"}); if(hide.indexOf(c) >= 0){ cnt[c] = (cnt[c] || 0) + 1; fora[k].rows.push(r); continue; } rows.push(r); }
         out[k] = Object.assign({}, T, {rows});
       }
     }
     for(const c of Object.keys(cnt)) if(hide.indexOf(c) < 0) delete cnt[c];
+    /* v953: o que fica de fora guarda-se à parte no aparelho, para a pesquisa «Toda a lista» */
+    if(!pk.hidCnt || fora.live.rows.length || fora.movie.rows.length || fora.series.rows.length) TODA.guarda(fora, pk.ext, !pk.hidCnt);
     return out;
   },
   /* v914: em andamento não se faz trabalho pesado com a lista (guardar e refazer 50 mil entradas parava o mapa 1,5 s): espera que o carro pare, no máximo 40 min */
@@ -3944,10 +3946,31 @@ const LZ = {
     try{ afterIptv("Lista: " + channels.length + " entradas" + (LZ.skipped ? " (" + LZ.skipped + " de países escondidos ficam fora da memória)" : "") + "."); }catch(e){}
   }
 };
+/* v953: pesquisa em toda a lista do fornecedor, sem os filtros do «Mostrar e ocultar». Os países escondidos não estão em «channels» (a memória não chegava):
+   ficam comprimidos no aparelho, são lidos só quando se pesquisa e largados 3 min depois. Cada resultado só passa a objeto completo quando aparece na lista. */
+const TODA = {KEY:"chzH", pk:null, nm:null, b:null, sv:Promise.resolve(), tl:0,
+  conta(){ try{ return new URL(xBase()).host + "|" + cfg.xu; }catch(e){ return ""; } },
+  guarda(fora, ext, novo){ const conta = this.conta(); this.larga(); return this.sv = this.sv.then(async () => { try{ if(!this.ja) await LZ.calmo(); const o = {v:1, ext, conta, live:fora.live, movie:fora.movie, series:fora.series};
+      if(!novo){ const a = await this.le(); if(!a) return; for(const k of ["live", "movie", "series"]) o[k] = {g:o[k].g, rows:a[k].rows.concat(o[k].rows)}; }
+      const rec = await LZ.gz(JSON.stringify(o)); rec.conta = conta; await IDB.set(this.KEY, rec); LZ.log("lista: escondidos guardados à parte", {canais:o.live.rows.length, filmes:o.movie.rows.length, series:o.series.rows.length}); }catch(e){ LZ.log("lista: escondidos por guardar", {erro:String(e && e.message || e).slice(0, 120)}); } }); },
+  async le(){ try{ const rec = await IDB.get(this.KEY); if(!rec || rec.conta !== this.conta()) return null; const o = await LZ.ungz(rec); return o && o.v === 1 ? o : null; }catch(e){ return null; } },
+  larga(){ clearTimeout(this.tl); this.pk = this.nm = null; },
+  toca(){ clearTimeout(this.tl); this.tl = setTimeout(() => this.larga(), 180000); },
+  /* prepara a pesquisa; da primeira vez descarrega a lista do servidor, sem mexer na que está em uso */
+  prepara(diz){ if(this.nm){ this.toca(); return Promise.resolve(true); } if(this.b) return this.b; return this.b = (async () => { try{
+      if(!(cfg.xs && cfg.xu && cfg.xp)) return true;   /* lista M3U: já está toda em memória */
+      const h = LZ.hideNow(); if(!h || !h.length) return true;
+      await this.sv; diz("A abrir a lista completa…"); let o = await this.le();
+      if(!o){ diz("A descarregar a lista completa. Só acontece da primeira vez e pode demorar uns minutos…"); this.ja = 1; try{ await LZ.trim(await lerXtream()); updShow(false); await this.sv; }finally{ this.ja = 0; } o = await this.le(); if(!o) throw new Error("não consegui guardar a lista neste aparelho"); }
+      const nm = {}; let t = performance.now(); for(const k of ["live", "movie", "series"]){ const R = o[k].rows, N = nm[k] = new Array(R.length); for(let i = 0; i < R.length; i++){ N[i] = norm(String(R[i][0] || "")); if(i % 500 === 499 && performance.now() - t > 12){ await new Promise(z => setTimeout(z, 0)); t = performance.now(); } } }
+      this.pk = o; this.nm = nm; this.toca(); return true; }finally{ this.b = null; try{ updShow(false); }catch(e){} } })(); },
+  acha(q, sc, max){ if(!this.nm) return []; this.toca(); const W = q.split(" ").filter(Boolean), m = {v:1, ext:this.pk.ext}; if(!W.length) return []; for(const k of ["live", "movie", "series"]){ const T = this.pk[k], N = this.nm[k], rows = []; if(sc === "all" || sc === k) for(let i = 0; i < N.length && rows.length < max; i++) if(W.every(w => N[i].includes(w))) rows.push(T.rows[i]); m[k] = {g:T.g, rows}; }
+    const a = LZ.skipped, b = LZ.skipCty; let L; try{ L = LZ.unpack(m, true); }finally{ LZ.skipped = a; LZ.skipCty = b; } L.forEach(c => { c.oculto = 1; }); return L.filter(c => !(window.__parHide && window.__parHide(c))); }};
+window.__toda = TODA;
 /* países escondidos mudaram: filmes e séries refeitos a partir da cópia compacta (2 s depois da última mudança) */
 window.__ctyChanged = (() => { let t = 0, last = null; return () => { clearTimeout(t); t = setTimeout(() => { let h = ""; try{ h = JSON.stringify((window.__cty.state().hide || []).slice().sort()); }catch(e){} if(last === null) last = LZ.hide0 || ""; if(h === last) return; last = h; LZ.rebuild(); }, 2000); }; })();
 /* lê do servidor Xtream (em fluxo) e devolve os objetos de sempre; guarda a cópia compacta */
-async function loadXtream(){
+async function lerXtream(){
   const auth = await (await fetchPx(`${xBase()}/player_api.php?${xQ()}`)).json();
   if(auth?.user_info && String(auth.user_info.auth)==="0") throw new Error("utilizador ou palavra-passe errados");
   if(auth?.user_info?.status && auth.user_info.status!=="Active") throw new Error("conta "+auth.user_info.status);
@@ -3957,7 +3980,7 @@ async function loadXtream(){
   const fmts = auth?.user_info?.allowed_output_formats || [];
   const ext = (!fmts.length || fmts.includes("m3u8")) ? "m3u8" : "ts";
   LS.set("xfmts", fmts);
-  let pk = LZ.newPack(ext); const idx = {live:new Map(), movie:new Map(), series:new Map()}; LZ.pack0 = pk;
+  const pk = LZ.newPack(ext), idx = {live:new Map(), movie:new Map(), series:new Map()}; LZ.pack0 = pk;
   const cat = list => Object.fromEntries((Array.isArray(list)?list:[]).map(c=>[String(c.category_id), c.category_name]));
   const t0 = Date.now();
   updSet(0, "A pedir canais ao servidor (1 de 3)…");
@@ -3972,6 +3995,10 @@ async function loadXtream(){
   if(!Object.keys(scm).length) scm = cat(await xApiR("get_series_categories", 6).catch(()=>[]));
   await again(async () => { pk.series.rows = []; return LZ.streamArr("get_series", "Séries (3 de 3)", s => pk.series.rows.push([cleanTag(s.name), s.cover || "", LZ.gi("series", cleanTag(scm[s.category_id]) || "Sem categoria", idx), ctryPrefix(s.name), s.series_id])); }).catch(() => {});
   LZ.log("lista: lida do servidor em fluxo", {canais:pk.live.rows.length, filmes:pk.movie.rows.length, series:pk.series.rows.length, ms:Date.now() - t0});
+  return pk;
+}
+async function loadXtream(){
+  let pk = await lerXtream();
   if(!pk.live.rows.length && !pk.movie.rows.length && !pk.series.rows.length) return [];
   pk = await LZ.trim(pk); LZ.pack0 = null; LZ.fresh = true; if(channels && channels.length) await LZ.calmo(); LZ.pack = pk;
   try{ await LZ.save(pk); pk = LZ.pack; }catch(e){ LZ.log("lista: não consegui guardar a cópia compacta", {erro:String(e && e.message || e).slice(0, 120)}); }
@@ -4271,7 +4298,7 @@ function tvScopeSearch(q, sc){
   if(kinds.includes("live")){ const extra = (freeChans || []).filter(c => words.every(w => norm(c.name || "").includes(w))); out.live = out.live.concat(extra); }
   return kinds.flatMap(k => out[k]);
 }
-function syncTvScope(){ document.querySelectorAll("#tvScope .tab").forEach(b => b.setAttribute("aria-selected", String(b.dataset.sc === tvScope))); }
+function syncTvScope(){ document.querySelectorAll("#tvScope .tab").forEach(b => b.setAttribute("aria-selected", String(!b.dataset.toda && b.dataset.sc === tvScope))); }
 function renderTvScoped(q){ return renderTvList(tvScopeSearch(q, tvScope)); }
 function renderTvList(pre){
   const q = norm($("tvSearch").value||""), g=$("tvGroup").value;
@@ -7748,7 +7775,7 @@ $("btnFull").onclick = ()=>{ const s=$("stage"); (s.requestFullscreen||s.webkitR
 { let tvT = 0; $("tvSearch").oninput = () => { clearTimeout(tvT); tvT = setTimeout(() => renderTvList(), tvScope ? 250 : 0); }; }   /* v446: na base completa espera 250 ms entre teclas */
 $("tvGroup").onchange = () => renderTvList();
 syncTvScope();
-document.querySelectorAll("#tvScope .tab").forEach(b => b.onclick = () => { tvScope = b.dataset.sc; LS.set("tvScope", tvScope); syncTvScope();
+document.querySelectorAll("#tvScope .tab").forEach(b => b.onclick = () => { if(b.dataset.toda){ window.__ahPesq && window.__ahPesq($("tvSearch").value || "", true); return; } tvScope = b.dataset.sc; LS.set("tvScope", tvScope); syncTvScope();
   if(tvScope && !channels.length) toast("A lista IPTV ainda não está carregada.");
   else if(tvScope && TVIDX.src !== channels){ toast("A preparar a pesquisa…"); setTimeout(() => { tvIdx(); renderTvList(); }, 30); return; }
   renderTvList(); try{ $("tvSearch").focus(); }catch(e){} });
@@ -17229,7 +17256,7 @@ function renderMaint(){
 #ahSrch{position:fixed;inset:0;z-index:9999;background:rgba(5,9,16,.9);display:flex;justify-content:center;padding:4vh 3vw}
 #ahSrch[hidden]{display:none}
 #ahSrch .box{width:min(900px,100%);display:flex;flex-direction:column;gap:12px;max-height:92vh}
-#ahSrch .top{display:flex;gap:10px}#ahSrch input{flex:1;font-size:20px;padding:12px 16px;border-radius:14px;border:1px solid #ffffff40;background:#141e32;color:#fff}
+#ahSrch .top{display:flex;gap:10px}#ahSrch #ahSrK{flex-wrap:wrap}#ahSrch input{min-width:0}#ahSrch input{flex:1;font-size:20px;padding:12px 16px;border-radius:14px;border:1px solid #ffffff40;background:#141e32;color:#fff}
 #ahSrch .res{overflow:auto;display:flex;flex-direction:column;gap:6px}
 #ahSrch .res .ahBtn{text-align:left;display:flex;gap:8px;align-items:center}#ahSrch .res small{opacity:.65}
 @media (max-width:900px){.ahHero{flex-direction:column;align-items:stretch}.ahHeroArt{flex:none;width:100%}.ahCard{flex-basis:46vw}.ahCard.poster{flex-basis:36vw}}
@@ -17254,7 +17281,7 @@ function renderMaint(){
   try{ const tb = sec.querySelector("#tMirror"); if(tb){ tb.onclick = toggleMirror; syncMirrorBtns(); } }catch(e){}
   $("v-tv").parentNode.insertBefore(sec, $("v-tv"));
   const srch = document.createElement("div"); srch.id = "ahSrch"; srch.hidden = true;
-  srch.innerHTML = '<div class="box"><div class="top"><input id="ahSrIn" type="text" placeholder="Pesquisar canais, filmes, séries…" autocomplete="off"><button class="ahBtn" id="ahSrX"><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" style="vertical-align:-2px"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" fill="none"/></svg> Fechar</button></div><div class="top" id="ahSrK"><button class="ahBtn" data-sk="all">🔎 Tudo</button><button class="ahBtn" data-sk="live">📺 Canais</button><button class="ahBtn" data-sk="movie">🎬 Filmes</button><button class="ahBtn" data-sk="series">🍿 Séries</button></div><div class="small" id="ahSrN" style="opacity:.7"></div><div class="res" id="ahSrRes"></div></div>';
+  srch.innerHTML = '<div class="box"><div class="top"><input id="ahSrIn" type="text" placeholder="Pesquisar canais, filmes, séries…" autocomplete="off"><button class="ahBtn" id="ahSrX"><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" style="vertical-align:-2px"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" fill="none"/></svg> Fechar</button></div><div class="top" id="ahSrK"><button class="ahBtn" data-sk="all">🔎 Tudo</button><button class="ahBtn" data-sk="live">📺 Canais</button><button class="ahBtn" data-sk="movie">🎬 Filmes</button><button class="ahBtn" data-sk="series">🍿 Séries</button></div><button class="ahBtn" id="ahSrT" aria-pressed="false" style="align-self:flex-start">Toda a lista, com os ocultos</button><div class="small" id="ahSrN" style="opacity:.7"></div><div class="res" id="ahSrRes"></div></div>';
   document.body.appendChild(srch);
 
   /* botão para voltar ao Início a partir da lista */
@@ -17445,24 +17472,33 @@ function renderMaint(){
   /* pesquisa global */
   let found = [];
   const nz = t => String(t || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
-  function openSearch(){ srch.hidden = false; $("ahSrIn").value = ""; runSearch(); setTimeout(() => { try{ $("ahSrIn").focus(); }catch(e){} }, 50); }
+  function openSearch(){ srch.hidden = false; $("ahSrIn").value = ""; todaSync(); runSearch(); setTimeout(() => { try{ $("ahSrIn").focus(); }catch(e){} }, 50); }
+  /* v953: «Toda a lista»: junta os canais, filmes e séries dos países escondidos, que não estão em memória */
+  let toda = !!LS.get("ahSrToda", false), todaMsg = "", lim = 150, ultQ = "";
+  const todaSync = () => { const b = $("ahSrT"); b.classList.toggle("pri", toda); b.setAttribute("aria-pressed", String(toda)); };
+  const todaIr = () => { if(!toda || TODA.nm || TODA.b) return; TODA.prepara(m => { todaMsg = m; $("ahSrN").textContent = m; }).then(() => { todaMsg = ""; if(!srch.hidden) runSearch(); }, e => { todaMsg = ""; toda = false; todaSync(); LZ.log("pesquisa em toda a lista falhou", {erro:String(e && e.message || e).slice(0, 120)}); toast("Não consegui abrir a lista completa: " + (e && e.message || "erro") + ".", true); if(!srch.hidden) runSearch(); }); };
+  $("ahSrT").onclick = () => { toda = !toda; LS.set("ahSrToda", toda); todaSync(); runSearch(); };
+  window.__ahPesq = (q, t) => { if(t){ toda = true; LS.set("ahSrToda", true); } openSearch(); if(q){ $("ahSrIn").value = q; runSearch(); } };
   function runSearch(){
-    const q = nz($("ahSrIn").value).split(/\s+/).filter(Boolean), res = $("ahSrRes");
-    if(!q.length){ res.innerHTML = '<p class="ahEmpty">Escreve para pesquisar.</p>'; found = []; return; }
+    const q = nz($("ahSrIn").value).split(/\s+/).filter(Boolean), res = $("ahSrRes"); todaIr();
+    if(!q.length){ res.innerHTML = '<p class="ahEmpty">Escreve para pesquisar.</p>'; found = []; $("ahSrN").textContent = todaMsg; return; }
     /* v447: base completa (inclui categorias ocultas), escolhida nos botões Tudo / Canais / Filmes / Séries; nomes já preparados (rápido em ~340 mil títulos) */
-    const sk = LS.get("ahSrK", "all") || "all"; let all;
-    try{ all = typeof tvScopeSearch === "function" ? tvScopeSearch(norm($("ahSrIn").value || ""), sk) : null; }catch(e){ all = null; }
+    const sk = LS.get("ahSrK", "all") || "all", qn = norm($("ahSrIn").value || ""), ch = sk + "|" + toda + "|" + qn; let all; if(ch !== ultQ){ ultQ = ch; lim = 150; }
+    try{ all = typeof tvScopeSearch === "function" ? tvScopeSearch(qn, sk) : null; }catch(e){ all = null; }
     if(!all) all = [...channels, ...freeChans].filter(c => c && (sk === "all" || c.kind === sk) && q.every(w => nz(c.name).includes(w)) && !(window.__parHide && window.__parHide(c)));
-    all = uniq(all); found = all.slice(0, 150);
-    $("ahSrN").textContent = all.length ? all.length + (all.length > found.length ? " (mostra " + found.length + ")" : "") + " resultados na base completa, incluindo categorias ocultas" : "";
+    if(toda) try{ all = all.concat(TODA.acha(qn, sk, 600)); }catch(e){ LZ.log("pesquisa em toda a lista falhou", {erro:String(e).slice(0, 120)}); }
+    all = uniq(all);
+    if(sk === "all"){ const K = ["live", "movie", "series"].map(k => all.filter(c => (c.kind || "live") === k)), n = 50; all = K.flatMap(l => l.slice(0, n)).concat(K.flatMap(l => l.slice(n))); }   /* os três tipos aparecem logo na primeira página */
+    found = all.slice(0, lim);
+    $("ahSrN").textContent = todaMsg || (all.length ? all.length + (all.length > found.length ? " (mostra " + found.length + ")" : "") + (all.length === 1 ? " resultado" : " resultados") + (toda ? " em toda a lista, com países e categorias ocultos" : ", incluindo categorias ocultas" + (LZ.skipped ? ". Faltam os países ocultos: liga «Toda a lista»" : "")) : "");
     const ic = c => c.kind === "movie" ? "🎬" : c.kind === "series" ? "🍿" : "📺";
-    res.innerHTML = found.length ? found.map((c, i) => '<button class="ahBtn" data-i="' + i + '">' + ic(c) + ' <b>' + sx(c.name) + '</b><small> ' + sx(c.group || "") + '</small></button>').join("") : '<p class="ahEmpty">Sem resultados.</p>';
+    res.innerHTML = found.length ? found.map((c, i) => '<button class="ahBtn" data-i="' + i + '">' + ic(c) + ' <b>' + sx(c.name) + '</b><small> ' + sx(c.group || "") + (c.oculto ? " · oculto" : "") + '</small></button>').join("") + (all.length > found.length ? '<button class="ahBtn" data-mais="1">Mostrar mais</button>' : "") : '<p class="ahEmpty">' + (todaMsg ? "A preparar…" : "Sem resultados.") + "</p>";
   }
   let st = 0; $("ahSrIn").addEventListener("input", () => { clearTimeout(st); st = setTimeout(runSearch, 180); });
   $("ahSrX").onclick = () => { srch.hidden = true; };
   const skSync = () => { const k = LS.get("ahSrK", "all") || "all"; srch.querySelectorAll("[data-sk]").forEach(b => { const on = b.dataset.sk === k; b.classList.toggle("pri", on); b.setAttribute("aria-pressed", String(on)); }); };
   skSync(); srch.querySelectorAll("[data-sk]").forEach(b => b.onclick = () => { LS.set("ahSrK", b.dataset.sk); skSync(); runSearch(); try{ $("ahSrIn").focus(); }catch(e){} });
-  $("ahSrRes").addEventListener("click", e => { const b = e.target.closest("[data-i]"); if(!b) return; const c = found[+b.dataset.i]; srch.hidden = true; watch(c); });
+  $("ahSrRes").addEventListener("click", e => { if(e.target.closest("[data-mais]")){ const t = $("ahSrRes").scrollTop; lim += 150; runSearch(); $("ahSrRes").scrollTop = t; return; } const b = e.target.closest("[data-i]"); if(!b) return; const c = found[+b.dataset.i]; srch.hidden = true; watch(c); });
 
   /* Definições → TV e IPTV */
   /* v282: controlos do Início estão em Aspeto e layout (ids estáticos); mantém aliases ahSet* se existirem */
@@ -29882,7 +29918,7 @@ body.ckPick #ckCol,body.ckPick #nvBanner,body.ckPick #nfAlerts,body.ckPick #wzAs
 #ckCol #ckFila,#ckCol #ckDir{position:static;transform:none;box-sizing:border-box}#ckCol #ckFila{width:100%}
 #ckAvi{display:none;align-items:center;gap:11px;padding:8px 14px 8px 8px;border-radius:16px;background:rgba(12,17,26,.95);border:1px solid #ffffff1f;color:#fff;box-shadow:0 10px 26px #0008;font:600 16px/1.2 system-ui}#ckAvi.on{display:flex}#ckAvi i{width:42px;height:42px;flex:none}#ckAvi i svg{width:100%;height:100%;display:block}#ckAvi small{display:block;color:#b9c5d6;font-size:13px;font-weight:500}
 #ckEv{display:flex;flex-wrap:wrap;gap:8px;margin:2px 0 4px}#ckEv button{min-height:44px;padding:0 14px;border-radius:999px;border:1px solid var(--line);background:var(--panel-2);color:var(--fg);font:600 14px system-ui;cursor:pointer}#ckEv button.on{background:var(--accent);color:var(--accent-ink,#04121c);border-color:var(--accent)}#ckEv span{width:100%;font-size:13px;color:var(--muted)}
-.fsdMk2.lomba{--c:#e08a1e}.fsdMk2.pn{--c:#d23b3b}.fsdMk2.escola{--c:#2f7df6}.fsdMk2.posto{--c:#e2562f}#edCart{position:absolute;left:50%;top:16px;transform:translateX(-50%);z-index:1250;display:none;flex-direction:column;gap:12px;width:min(420px,calc(100% - 32px));background:#0c111af5;color:#fff;border:1px solid #ffffff24;border-radius:20px;padding:16px;box-shadow:0 12px 34px #0009;box-sizing:border-box}#edCart.on{display:flex}#edCart b{font:700 18px/1.25 system-ui;padding-right:44px}#edCart button{min-height:52px;border:0;border-radius:14px;background:#ffffff1c;color:#fff;font:700 16px system-ui;cursor:pointer}#edCart .x{position:absolute;right:8px;top:8px;width:44px;min-height:44px;border-radius:50%;font-size:18px}#edCart .tp,#edCart .bs{display:flex;gap:8px}#edCart .tp button,#edCart .bs button{flex:1}#edCart .on{background:#2f7df6}#edCart .ps{display:flex;align-items:center;gap:12px}#edCart .ps button{width:64px;font-size:26px}#edCart .ps span{flex:1;text-align:center;font:700 20px system-ui}#edCart .g{background:#12a150}.fsdMk2.portagem{--c:#1a63d8}
+.fsdMk2.lomba{--c:#e08a1e}.fsdMk2.pn{--c:#d23b3b}.fsdMk2.escola{--c:#2f7df6}.fsdMk2.posto{--c:#e2562f}#edCart{position:absolute;left:50%;top:16px;transform:translateX(-50%);z-index:1250;display:none;flex-direction:column;gap:12px;width:min(420px,calc(100% - 32px));background:#0c111af5;color:#fff;border:1px solid #ffffff24;border-radius:20px;padding:16px;box-shadow:0 12px 34px #0009;box-sizing:border-box}#edCart.on{display:flex}#edCart{max-height:calc(100% - 32px);overflow-y:auto;overscroll-behavior:contain}#edCart>button{flex:none}#edCart b{font:700 18px/1.25 system-ui;padding-right:44px}#edCart button{min-height:52px;border:0;border-radius:14px;background:#ffffff1c;color:#fff;font:700 16px system-ui;cursor:pointer}#edCart .x{position:absolute;right:8px;top:8px;width:44px;min-height:44px;border-radius:50%;font-size:18px}#edCart .tp,#edCart .bs{display:flex;gap:8px}#edCart .tp button,#edCart .bs button{flex:1}#edCart .on{background:#2f7df6}#edCart .ps{display:flex;align-items:center;gap:12px}#edCart .ps button{width:64px;font-size:26px}#edCart .ps span{flex:1;text-align:center;font:700 20px system-ui}#edCart .g{background:#12a150}.fsdMk2.portagem{--c:#1a63d8}
 .nvWzR .pg{color:#ffb35c;font-weight:600}
 #nvRepMenu .larga{grid-column:1/-1;height:auto;min-height:50px;flex-direction:row}#nvRepMenu .on{background:var(--accent,#3d9bff);color:#04121c}#nvRepMenu h3{grid-column:1/-1;margin:0;font:700 17px system-ui;color:#fff}#nvRepMenu .lin{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;gap:8px;color:#fff;font:500 14px system-ui}#nvRepMenu .lin b{flex:1 1 100%;font-weight:600}#nvRepMenu .lin button{height:46px;min-width:46px;padding:0 12px;flex:1 1 auto}
 </style>
@@ -30846,11 +30882,12 @@ window.__ckMud = () => { try{ const d = (car && car.drive_state) || {}, g = RD.g
   const cartao = (id, t, s, h) => { const c = document.createElement("div"); c.className = "panel setcard"; c.id = id; c.innerHTML = `<h2>${t}</h2><p class="small muted setsub" style="margin:0">${s}</p>${h}`; box.appendChild(c); return c; };
   cartao("m3Asp", "Aspeto do mapa", "Dia e noite, estilo, relevo e chão.", es("tema") + op("simples") + op("relevo") + op("orto"));
   cartao("m3Cam", "Câmara e arranque", "Ângulo, zoom e o que se vê ao iniciar a viagem.", es("vista") + op("zoom") + op("intro") + op("livre"));
-  const obj = cartao("m3Obj", "O que aparece no mapa", "Desligar um destes alivia o mapa.", gr("Paisagem e edifícios") + op("mon") + op("imagem") + op("perto") + op("flora") + op("telh") + op("baixa") + gr("Carros e estacionamento") + op("traf") + op("parq") + op("estac") + '<p class="small muted" style="margin:6px 0">Falta um? Toca sem largar no chão do mapa, nesse sítio. Ou, se estiveres lá:</p><button type="button" class="btn" id="m3Es">Criar onde está o carro</button> <button type="button" class="btn" id="m3Eo">Mostrar os escondidos</button>' + gr("Postos em 3D") + op("posto") + op("carga") + gr("Marcas com nome e distância") + op("carr") + op("supe") + op("rest") + '<div id="m3Ed">' + gr("Edifícios corrigidos por ti") + '<p class="small muted" style="margin:6px 0"></p><button type="button" class="btn">Apagar correções</button></div>');
+  const obj = cartao("m3Obj", "O que aparece no mapa", "Desligar um destes alivia o mapa.", gr("Paisagem e edifícios") + op("mon") + op("imagem") + op("perto") + op("flora") + op("telh") + op("baixa") + gr("Carros e estacionamento") + op("traf") + op("parq") + op("estac") + '<p class="small muted" style="margin:6px 0">Falta um? Toca sem largar no chão do mapa, nesse sítio. Ou, se estiveres lá:</p><button type="button" class="btn" id="m3Es">Criar onde está o carro</button> <button type="button" class="btn" id="m3Eo">Mostrar os escondidos</button>' + gr("Postos em 3D") + op("posto") + op("carga") + gr("Marcas com nome e distância") + op("carr") + op("supe") + op("rest") + gr("Casas à medida") + '<p class="small muted" style="margin:6px 0">As tuas casas, desenhadas a partir de fotografias. Abre o mapa 3D no sítio certo e toca aqui.</p><button type="button" class="btn" id="m3Ca">Pôr ou acertar uma casa</button>' + '<div id="m3Ed">' + gr("Edifícios corrigidos por ti") + '<p class="small muted" style="margin:6px 0"></p><button type="button" class="btn">Apagar correções</button></div>');
   const aj = cartao("m3Aj", "Ajudas à condução", "Velocidade, cruzamentos, estacionamento e trajetos habituais.", es("vel") + op("velv") + op("cruz") + op("onde") + op("cans") + op("hab") + op("rel") + '<div class="row"><button type="button" class="btn">Apagar trajetos aprendidos</button></div>');
   const fl = cartao("m3Fl", "Qualidade e fluidez", "Ajuste automático e teste de velocidade.", op("qual") + '<p class="small muted" style="margin:8px 0">Com o carro parado, o teste mede quanto custa cada parte do mapa 3D. Demora cerca de um minuto e o resultado fica no log.</p><div class="row"><button type="button" class="btn">Fazer o teste de fluidez</button></div>');
   aj.querySelector("button").onclick = () => { window.__hab && window.__hab.apaga(); toast("Trajetos apagados deste aparelho."); }; fl.querySelector("button").onclick = () => window.__ckTesteFluidez && window.__ckTesteFluidez();
   obj.querySelector("#m3Eo").onclick = () => { cfg.estacOff = []; saveCfg(); refaz(); pinta(); toast("Os estacionamentos escondidos voltam a aparecer."); };
+  obj.querySelector("#m3Ca").onclick = () => { if(!window.__ckCasas){ toast("Abre primeiro o mapa 3D e espera que o bairro apareça.", true); return; } show("nav"); setTimeout(() => { if(!window.__ckCasas()) toast("Ainda não sei onde está o carro.", true); }, 400); };
   obj.querySelector("#m3Es").onclick = () => { const p = typeof rdPos === "function" ? rdPos() : null, q = p && isFinite(p.lat) ? p : nv.pos ? {lat:nv.pos.lat, lon:nv.pos.lon == null ? nv.pos.lng : nv.pos.lon} : null; if(!q || !window.__ckEstac){ toast(q ? "Abre primeiro o mapa 3D e espera que o bairro apareça." : "Ainda não sei onde está o carro.", true); return; } show("nav"); setTimeout(() => window.__ckEstac(+q.lat, +q.lon), 400); };
   const eb = obj.querySelector("#m3Ed button"); let et = 0; eb.onclick = () => { if(Date.now() - et > 5000){ et = Date.now(); eb.textContent = "Toca outra vez para apagar"; setTimeout(() => { eb.textContent = "Apagar correções"; }, 5000); return; } et = 0; cfg.edif = {}; saveCfg(); window.__ckFixo && window.__ckFixo.clear(); refaz(); pinta(); toast("Correções apagadas."); };
   const pinta = () => { box.querySelectorAll("[data-o]").forEach(i => { i.checked = O[i.dataset.o][2].le(); }); box.querySelectorAll("[data-e]").forEach(s => { s.value = E[s.dataset.e][2](); }); const n = Object.keys(cfg.edif || {}).length; obj.querySelector("#m3Ed .muted").textContent = n ? n + (n === 1 ? " edifício corrigido." : " edifícios corrigidos.") + " Toca sem largar num edifício do mapa para o corrigir." : "Nenhum. Toca sem largar num edifício do mapa para mudar o tipo ou os pisos."; eb.hidden = !n; obj.querySelector("#m3Eo").hidden = !(cfg.estacOff || []).length; };
