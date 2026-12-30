@@ -17,7 +17,7 @@ import urllib.error, urllib.parse, urllib.request
 try: import gzip
 except ImportError: gzip = None   # imagem sem python3-compression: o mapa fica só em memória
 
-VERSION = "1.52"
+VERSION = "1.53"
 CONF = os.environ.get("COCKPIT_YT_CONF", "/etc/cockpit-yt.conf")
 ALPH = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 MAXH = 480
@@ -132,18 +132,18 @@ def fsq_place(nome, lat, lon):
     def guarda(v):
         FSQ_CACHE[ck] = (time.time(), v); return v
     try:
+        hh = {"Authorization": "Bearer " + k, "Accept": "application/json", "X-Places-Api-Version": "2025-06-17"}
         qp = urllib.parse.urlencode({"query": nome, "ll": "%.6f,%.6f" % (lat, lon), "radius": 400, "limit": 1})
-        code, hd, r1 = http("https://api.foursquare.com/v3/places/search?" + qp, {"Authorization": k, "Accept": "application/json"}, timeout=8)
+        code, hd, r1 = http("https://places-api.foursquare.com/places/search?" + qp, hh, timeout=8)
         body = r1.read(); r1.close()
-        if code != 200: raise IOError("busca HTTP %d" % code)
+        if code != 200: raise IOError("busca HTTP %d: %s" % (code, body[:200].decode("utf-8", "replace")))
         res = json.loads(body).get("results") or []
         if not res: return guarda({"ok": False})
-        fid = res[0]["fsq_id"]
+        fid = res[0].get("fsq_place_id") or res[0].get("fsq_id")   # a API nova chama-lhe fsq_place_id (fsq_id era o nome antigo)
         qp2 = urllib.parse.urlencode({"fields": "rating,price,tel,website,hours,categories,photos"})
-        code, hd, r2 = http("https://api.foursquare.com/v3/places/" + urllib.parse.quote(fid, safe="") + "?" + qp2,
-                             {"Authorization": k, "Accept": "application/json"}, timeout=8)
+        code, hd, r2 = http("https://places-api.foursquare.com/places/" + urllib.parse.quote(fid, safe="") + "?" + qp2, hh, timeout=8)
         body = r2.read(); r2.close()
-        if code != 200: raise IOError("detalhe HTTP %d" % code)
+        if code != 200: raise IOError("detalhe HTTP %d: %s" % (code, body[:200].decode("utf-8", "replace")))
         d = json.loads(body)
         fotos = []
         for ft in (d.get("photos") or [])[:3]:
