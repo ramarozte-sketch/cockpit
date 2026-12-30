@@ -17,7 +17,7 @@ import urllib.error, urllib.parse, urllib.request
 try: import gzip
 except ImportError: gzip = None   # imagem sem python3-compression: o mapa fica só em memória
 
-VERSION = "1.50"
+VERSION = "1.51"
 CONF = os.environ.get("COCKPIT_YT_CONF", "/etc/cockpit-yt.conf")
 ALPH = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 MAXH = 480
@@ -100,6 +100,52 @@ def get_bytes(url, ua, a=None, b=None, timeout=20, tries=3):
         except Exception as e:
             last = e; time.sleep(0.3 * (i + 1))
     raise last
+
+# ------------------------------------------------------------------ Foursquare (avaliações/preços de restaurantes e hotéis, grátis)
+FSQ_CACHE = {}
+def fsq_place(nome, lat, lon):
+    k = (read_conf().get("fsqkey") or "").strip()
+    if not k or not nome: return {"ok": False}
+    ck = "%s|%.3f,%.3f" % (nome, lat, lon)
+    hit = FSQ_CACHE.get(ck)
+    if hit and time.time() - hit[0] < 3600: return hit[1]
+    if len(FSQ_CACHE) > 1000: FSQ_CACHE.clear()   # a box tem pouca RAM: não deixa crescer sem limite
+    def guarda(v):
+        FSQ_CACHE[ck] = (time.time(), v); return v
+    try:
+        qp = urllib.parse.urlencode({"query": nome, "ll": "%.6f,%.6f" % (lat, lon), "radius": 400, "limit": 1})
+        code, hd, r1 = http("https://api.foursquare.com/v3/places/search?" + qp, {"Authorization": k, "Accept": "application/json"}, timeout=8)
+        body = r1.read(); r1.close()
+        if code != 200: raise IOError("busca HTTP %d" % code)
+        res = json.loads(body).get("results") or []
+        if not res: return guarda({"ok": False})
+        fid = res[0]["fsq_id"]
+        qp2 = urllib.parse.urlencode({"fields": "rating,price,tel,website,hours,categories,photos"})
+        code, hd, r2 = http("https://api.foursquare.com/v3/places/" + urllib.parse.quote(fid, safe="") + "?" + qp2,
+                             {"Authorization": k, "Accept": "application/json"}, timeout=8)
+        body = r2.read(); r2.close()
+        if code != 200: raise IOError("detalhe HTTP %d" % code)
+        d = json.loads(body)
+        fotos = []
+        for ft in (d.get("photos") or [])[:3]:
+            try: fotos.append(ft["prefix"] + "300x300" + ft["suffix"])
+            except Exception: pass
+        cats = [c.get("name") for c in (d.get("categories") or []) if c.get("name")]
+        hrs = d.get("hours") or {}
+        rt = d.get("rating")
+        return guarda({
+            "ok": True,
+            "rt": round(rt / 2, 1) if isinstance(rt, (int, float)) else None,   # a Foursquare usa 0-10; o Cockpit mostra em estrelas de 0-5
+            "pr": d.get("price") if isinstance(d.get("price"), int) else None,
+            "tel": d.get("tel") or "",
+            "web": d.get("website") or "",
+            "horario": hrs.get("display") or ("Aberto agora" if hrs.get("open_now") else ""),
+            "categoria": ", ".join(cats[:2]),
+            "fotos": fotos,
+        })
+    except Exception as e:
+        ylog("foursquare: %s" % e)
+        return guarda({"ok": False, "erro": str(e)})
 
 # ------------------------------------------------------------------ YouTube
 _vdata = [None, 0]
@@ -595,6 +641,12 @@ def _route(resp, q, tok):
             except Exception as e:
                 resp.full(502, "text/plain; charset=utf-8", "SolarCharge local: %s" % e)
             return
+        if route == "places":
+            try: lat = float(qs.get("lat") or 0)
+            except ValueError: lat = 0
+            try: lon = float(qs.get("lon") or 0)
+            except ValueError: lon = 0
+            resp.full(200, "application/json; charset=utf-8", json.dumps(fsq_place(qs.get("nome", ""), lat, lon), ensure_ascii=False)); return
         if route == "yl" and qs.get("url"):
             proxy_any(resp, qs["url"], UA_IOS, rng); return
         resp.full(404, "text/plain", "nao encontrado")

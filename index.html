@@ -3705,7 +3705,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v932";
+const APP_VERSION = "v933";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -27147,6 +27147,19 @@ body.layout-tesla .rail .nav[aria-current="page"] svg{color:var(--accent)}
       }catch(e){ TT.busy = false; }
     }, 30000);
 
+    /* v933: Foursquare pela box de casa (grátis, chave só na box) — estrelas, preço, telefone, site, horário, categoria e fotos */
+    { const fsqCache = new Map();
+      window.__fsqPlace = async g => {
+        const ck = g.name + "|" + (+g.lat).toFixed(3) + "," + (+g.lon).toFixed(3); if(fsqCache.has(ck)) return fsqCache.get(ck);
+        try{
+          const K = ytPhoneKeys(); if(!K) return null; const b = await ytPhoneBase(); if(!b) return null;
+          const r = await ytFetchT(b + "/t/" + K.tok + "/places?nome=" + encodeURIComponent(g.name) + "&lat=" + encodeURIComponent(g.lat) + "&lon=" + encodeURIComponent(g.lon), 8000);
+          if(!r.ok){ fsqCache.set(ck, null); return null; }
+          const j = await r.json();
+          const info = j && j.ok ? {rt:j.rt, pr:j.pr, tel:j.tel || "", web:j.web || "", horario:j.horario || "", categoria:j.categoria || "", fotos:j.fotos || []} : null;
+          fsqCache.set(ck, info); return info;
+        }catch(e){ fsqCache.set(ck, null); return null; }
+      }; }
     /* v930: Google Places — estrelas, preço, telefone e site de restaurantes/hotéis, só a pedido (cartão de detalhe) */
     { const gCache = new Map(), PR930 = {PRICE_LEVEL_FREE:1, PRICE_LEVEL_INEXPENSIVE:1, PRICE_LEVEL_MODERATE:2, PRICE_LEVEL_EXPENSIVE:3, PRICE_LEVEL_VERY_EXPENSIVE:4};
       window.__gPlace = async (g, semChave) => { const k = (cfg.gKey || "").trim(); if(!k) return null;
@@ -30393,11 +30406,20 @@ body.nvFull #spdW{bottom:84px !important}body.nvFull #ckRua{bottom:150px}
     /* ---------- cartão ---------- */
     const mb = document.querySelector(".navmapbox"), cart = document.createElement("div"); cart.id = "lugCart"; mb.appendChild(cart); let tC = 0; const fecha = () => { clearTimeout(tC); cart.classList.remove("on"); };
     const abre = g => { if(g.k) g = item(g, pos() ? dist(g, pos()) : 0); cart.innerHTML = '<button type="button" class="x" aria-label="Fechar">✕</button><b></b><span></span><span></span><div class="bs"><button type="button" class="p">Navegar</button></div>'; const S = cart.querySelectorAll("span"); cart.querySelector("b").textContent = g.name; S[0].textContent = g.sub.replace(/ · [\d,]+ k?m$/, ""); S[1].textContent = [g.ab ? g.ab.t : "", pos() ? "a " + fmtKm(dist(g, pos()) / 1000) + " em linha reta" : ""].filter(Boolean).join(" · "); if((g.poi === "r" || g.poi === "d") && (g.rt || g.pr)){ const st = document.createElement("span"); st.className = "rst rstC"; st.innerHTML = (g.rt ? '<span class="rstS">★ ' + g.rt.toFixed(1).replace(".", ",") + "</span>" : "") + (g.pr ? '<span class="rstP">' + "€".repeat(g.pr) + "</span>" : ""); S[1].after(st); } if((g.poi === "r" || g.poi === "d") && (g.tel || g.web)){ const dd = document.createElement("div"); dd.className = "small gInfo"; dd.style.margin = "6px 0 0"; const parts = []; if(g.tel){ const tl = String(g.tel).replace(/[^+\d]/g, ""); if(tl.length > 8) parts.push('<span>Telefone: <a href="tel:' + tl + '">' + esc(g.tel) + "</a></span>"); } if(g.web){ let h2 = ""; try{ h2 = new URL(g.web).hostname.replace(/^www\./, ""); }catch(e){ h2 = g.web; } parts.push('<span>Site: <a href="' + esc(g.web) + '" target="_blank" rel="noopener">' + esc(h2) + "</a></span>"); } dd.innerHTML = parts.join(" · "); if(parts.length) cart.querySelector(".bs").before(dd); }
-      /* v930: Google Places — só quando o cartão de detalhe abre, nunca ao navegar a lista */
-      if((g.poi === "r" || g.poi === "d") && window.__gPlace && (!g.rt && !g.pr || !g.tel && !g.web)){ const nome0 = g.name;
-        window.__gPlace(g).then(info => { if(!info || !cart.classList.contains("on") || cart.querySelector("b").textContent !== nome0) return;
+      /* v933: Foursquare (box de casa, grátis) primeiro; Google Places (se houver chave) só se a Foursquare não responder — só quando o cartão de detalhe abre, nunca ao navegar a lista */
+      if((g.poi === "r" || g.poi === "d") && (window.__fsqPlace || window.__gPlace) && (!g.rt && !g.pr || !g.tel && !g.web)){ const nome0 = g.name;
+        (async () => { let info = window.__fsqPlace ? await window.__fsqPlace(g) : null;
+          if((!info || (!info.rt && !info.pr && !info.tel && !info.web)) && window.__gPlace){ const g2 = await window.__gPlace(g); if(g2) info = Object.assign({}, g2, info && (info.horario || info.categoria || (info.fotos || []).length) ? {horario:info.horario, categoria:info.categoria, fotos:info.fotos} : {}); }
+          if(!info || !cart.classList.contains("on") || cart.querySelector("b").textContent !== nome0) return;
           const rt = info.rt || g.rt, pr = info.pr || g.pr; if(rt || pr){ let st = cart.querySelector(".rstC"); const html = (rt ? '<span class="rstS">★ ' + rt.toFixed(1).replace(".", ",") + "</span>" : "") + (pr ? '<span class="rstP">' + "€".repeat(pr) + "</span>" : ""); if(st) st.innerHTML = html; else { st = document.createElement("span"); st.className = "rst rstC"; st.innerHTML = html; S[1].after(st); } }
-          const tel = info.tel || g.tel, web = info.web || g.web; if(tel || web){ let dd = cart.querySelector(".gInfo"); const parts = []; if(tel){ const tl = String(tel).replace(/[^+\d]/g, ""); if(tl.length > 8) parts.push('<span>Telefone: <a href="tel:' + tl + '">' + esc(tel) + "</a></span>"); } if(web){ let h2 = ""; try{ h2 = new URL(web).hostname.replace(/^www\./, ""); }catch(e){ h2 = web; } parts.push('<span>Site: <a href="' + esc(web) + '" target="_blank" rel="noopener">' + esc(h2) + "</a></span>"); } if(parts.length){ if(!dd){ dd = document.createElement("div"); dd.className = "small gInfo"; dd.style.margin = "6px 0 0"; cart.querySelector(".bs").before(dd); } dd.innerHTML = parts.join(" · "); } } }).catch(() => {}); }
+          const tel = info.tel || g.tel, web = info.web || g.web, parts = [];
+          if(tel){ const tl = String(tel).replace(/[^+\d]/g, ""); if(tl.length > 8) parts.push('<span>Telefone: <a href="tel:' + tl + '">' + esc(tel) + "</a></span>"); }
+          if(web){ let h2 = ""; try{ h2 = new URL(web).hostname.replace(/^www\./, ""); }catch(e){ h2 = web; } parts.push('<span>Site: <a href="' + esc(web) + '" target="_blank" rel="noopener">' + esc(h2) + "</a></span>"); }
+          if(info.categoria) parts.push("<span>" + esc(info.categoria) + "</span>");
+          if(info.horario) parts.push("<span>" + esc(info.horario) + "</span>");
+          if(parts.length){ let dd = cart.querySelector(".gInfo"); if(!dd){ dd = document.createElement("div"); dd.className = "small gInfo"; dd.style.margin = "6px 0 0"; cart.querySelector(".bs").before(dd); } dd.innerHTML = parts.join(" · "); }
+          if((info.fotos || []).length){ let fp = cart.querySelector(".gFotos"); if(!fp){ fp = document.createElement("div"); fp.className = "row gFotos"; fp.style.cssText = "gap:6px;margin:6px 0 0;overflow-x:auto"; cart.querySelector(".bs").before(fp); } fp.innerHTML = info.fotos.slice(0, 3).map(u => '<img src="' + esc(u) + '" loading="lazy" style="width:72px;height:72px;object-fit:cover;border-radius:8px;flex:none">').join(""); }
+        })().catch(() => {}); }
       const q = {name:g.name, sub:g.sub, full:g.full || g.name, lat:g.lat, lon:g.lon}; cart.querySelector(".x").onclick = fecha; cart.querySelector(".p").onclick = () => { fecha(); tiraR(); openNav(q); }; if(nv.dest && nv.r && window.__juntaPar){ const s = document.createElement("button"); s.type = "button"; s.textContent = "Juntar como paragem"; s.onclick = () => { fecha(); tiraR(); window.__juntaPar(q); }; cart.querySelector(".bs").prepend(s); } cart.classList.add("on"); clearTimeout(tC); tC = setTimeout(fecha, 20000); };
 
     /* ---------- marcas no mapa ---------- */
