@@ -3708,7 +3708,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v959";
+const APP_VERSION = "v960";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -6407,14 +6407,19 @@ window.__mkvMse = (slot, c, playId, v, src1, onFail) => {
         return true; }catch(e){ M.fail("addSourceBuffer: " + (e && e.message || e)); return false; } };
     v._mkvMse = M;
     /* v957: a descarga a chegar ao ritmo do filme dava 1 s de imagem e 1 s de espera, sem parar (log de 30/12 21:43). Quando acaba a reserva, junta uns segundos antes de retomar: menos paragens e som seguido */
-    { let vez = 0, ult = -1e9; const frente = () => { try{ const b = v.buffered, t = v.currentTime; for(let i = 0; i < b.length; i++) if(b.start(i) <= t + 0.3 && b.end(i) >= t) return b.end(i) - t; }catch(e){} return 0; };
+    /* o som já chega ao ponto da imagem? (sem som por software, não há que esperar) */
+    M.somPronto = () => { const A = window.__mka && window.__mka[slot]; if(!A || A.pid !== playId || A.dead || (A.err && !A.ldec)) return true; const t = v.currentTime * 1e6; if(A.clock && A.clock.endT * 1e6 > t + 3e5) return true; return !!(A.aq && A.aq.length && A.aq[0].ts <= t + 4e5 && A.aq[A.aq.length - 1].ts > t + 4e5); };
+    { let vez = 0, ult = -1e9; const frente = M.frente = () => { try{ const b = v.buffered, t = v.currentTime; for(let i = 0; i < b.length; i++) if(b.start(i) <= t + 0.3 && b.end(i) >= t) return b.end(i) - t; }catch(e){} return 0; };
       const espera = () => { if(!M.alive()){ v.removeEventListener("waiting", espera); return; } if(M.hold || v.paused || v.seeking || M.eos || window.__anda(slot) || v.currentTime < 0.3 || frente() > 1) return;
-        const n0 = performance.now(); vez = n0 - ult < 90000 ? Math.min(3, vez + 1) : 0; const alvo = 6 + vez * 3; M.hold = true; try{ v.playbackRate = 0; }catch(e){}
-        try{ window.__dbgEv && window.__dbgEv(slot, "filme mkv por MSE: sem reserva, junta antes de retomar", {em_s:+v.currentTime.toFixed(1), alvo_s:alvo}); }catch(e){} if(vez === 1) toast("A ligação está a chegar à justa para este filme: junto uns segundos antes de continuar.");
-        const iv = setInterval(() => { const f = frente(), el = performance.now() - n0, vivo = M.alive(); if(vivo && !v.seeking && !M.eos && !window.__anda(slot) && f < alvo && el < 25000) return;
+        const n0 = performance.now(); vez = n0 - ult < 90000 ? Math.min(3, vez + 1) : 0; junta(6 + vez * 3, 25000, "sem reserva, junta antes de retomar"); if(vez === 1) toast("A ligação está a chegar à justa para este filme: junto uns segundos antes de continuar."); };
+      /* v960: depois de um salto a imagem tocava logo do que já tinha e o som ficava segundos atrás: espera por ele */
+      const salto = () => { if(!M.alive()){ v.removeEventListener("seeked", salto); return; } if(M.hold || M.eos || v.paused || window.__anda(slot)) return; if(!M.somPronto()) junta(1, 12000, "salto, espera pelo som"); };
+      const junta = (alvo, max, porque) => { const n0 = performance.now(); M.hold = true; try{ v.playbackRate = 0; }catch(e){}
+        try{ window.__dbgEv && window.__dbgEv(slot, "filme mkv por MSE: " + porque, {em_s:+v.currentTime.toFixed(1), alvo_s:alvo}); }catch(e){}
+        const iv = setInterval(() => { const f = frente(), el = performance.now() - n0, vivo = M.alive(); if(vivo && !window.__anda(slot) && el < max && (v.seeking || !M.eos && (f < alvo || !M.somPronto()))) return;
           clearInterval(iv); M.hold = false; ult = performance.now(); if(vivo || v._mkvMse === M || !v._mkvMse) try{ v.playbackRate = 1; }catch(e){}
           try{ vivo && window.__dbgEv && window.__dbgEv(slot, "filme mkv por MSE: retoma", {esperou_ms:Math.round(el), reserva_s:+f.toFixed(1)}); }catch(e){} }, 150); };
-      v.addEventListener("waiting", espera); }
+      v.addEventListener("waiting", espera); v.addEventListener("seeked", salto); }
     ms.addEventListener("sourceopen", () => { M.opened = true;
       if(!M.alive()) return;
       try{ URL.revokeObjectURL(M.url); }catch(e){}
@@ -6427,12 +6432,12 @@ window.__mkvMse = (slot, c, playId, v, src1, onFail) => {
     M.url = URL.createObjectURL(ms);
     try{ v.removeAttribute("crossorigin"); }catch(e){}
     /* v502: começa só quando o som por software já tem o bloco do ponto atual (antes arrancava, o som chegava 1,5–5 s depois e a imagem recuava: pausa de ~2,4 s) */
-    M.hold = true; const tH = performance.now();
-    const hold = setInterval(() => { try{ if(!M.alive()){ clearInterval(hold); M.hold = false; return; }
+    M.hold = true; const tH = performance.now(), solta = () => { try{ if(v._mkvMse === M || !v._mkvMse) v.playbackRate = 1; }catch(e){} };
+    const hold = setInterval(() => { try{ if(!M.alive()){ clearInterval(hold); M.hold = false; solta(); return; }
         const A = window.__mka && window.__mka[slot], ct = v.currentTime, el = performance.now() - tH;
-        const ready = A && A.pid === playId && A.ldec && A.aq && A.aq.length && A.aq[0].ts / 1e6 <= ct + 1.5 && (v.readyState >= 3 || !!window.__anda(slot));
-        if(ready || el > 7000 || (!A && el > 4000 && v.readyState >= 3) || (A && A.err && /sem faixa/.test(A.err))){ clearInterval(hold); M.hold = false; try{ v.play().catch(() => {}); }catch(e){}
-          try{ window.__dbgEv && window.__dbgEv(slot, "filme mkv por MSE: arranque", {esperou_ms:Math.round(el), comSom:!!ready}); }catch(e){} } }catch(e){ clearInterval(hold); M.hold = false; } }, 100);
+        const anda = !!window.__anda(slot); if(!anda && v.playbackRate) v.playbackRate = 0;   /* v960: outra parte da app chamava play() e a imagem andava sem som durante a espera */ const ready = A && A.pid === playId && A.ldec && A.aq && A.aq.length && (anda ? A.aq[0].ts / 1e6 <= ct + 1.5 : M.somPronto()) && (v.readyState >= 3 && (M.eos || M.frente() >= 3) || anda);   /* v960: começa com 3 s de reserva e com o som do ponto certo; antes arrancava ao fim de 7 s sem nada e parava logo */
+        if(ready || el > (anda ? 7000 : 16000) || (!A && el > 4000 && v.readyState >= 3) || (A && A.err && /sem faixa/.test(A.err))){ clearInterval(hold); M.hold = false; solta(); try{ v.play().catch(() => {}); }catch(e){}
+          try{ window.__dbgEv && window.__dbgEv(slot, "filme mkv por MSE: arranque", {esperou_ms:Math.round(el), comSom:!!ready}); }catch(e){} } }catch(e){ clearInterval(hold); M.hold = false; solta(); } }, 100);
     v.src = M.url; try{ v.load(); }catch(e){}
     return true;
   }catch(e){ return false; }
@@ -6551,6 +6556,8 @@ function mkvRun(slot, st, src, audio){
         const drain = async () => { if(st.abusy) return; st.abusy = true; st.busyAt = performance.now(); try{ while(st.aq.length && alive()){ { const vh = v._mkvMse, cv = st.clock.v;
               /* v957: imagem à espera de dados (ou em pausa): o som destes pacotes era descodificado e deitado fora, e ao retomar ficava calado. Agora pára com ela e repõe na fila o que ainda não se ouviu */
               if(vh && vh.hold || window.__segura(slot) || cv.paused || cv.seeking || cv.readyState < 2){ if(st.lastOut) st.lastOut = performance.now(); if(st.hist && st.hist.length){ const c1 = ct() - 0.03, h = st.hist.filter(x => x.ts / 1e6 >= c1); st.hist = []; st.clock.reset(); if(h.length){ st.aq = h.concat(st.aq); st.repostos = (st.repostos || 0) + h.length; } } break; } }
+              /* v960: som já passado à cabeça da fila (juntou-se durante a espera): salta-o. Descodificá-lo fazia recuar a imagem 1 a 3 s, com nova descarga e som calado (log de 30/12 22:18) */
+              { const c2 = (ct() - 0.12) * 1e6; if(st.aq[0].ts < c2 && st.aq[st.aq.length - 1].ts > c2){ let k = 0; while(k + 1 < st.aq.length && st.aq[k + 1].ts <= c2) k++; if(k) st.aq.splice(0, k); } }
               if(st.aq[0].ts / 1e6 - ct() > 5) break;   /* não agenda som com mais de 5 s de avanço (o relógio descartava-o e o som calava-se) */
               const x = st.aq.shift(); (st.hist = st.hist || []).push(x); if(st.hist.length > 600) st.hist.splice(0, 300); const fr = st.aac ? [(() => { const n = x.data.length + 7, a = st.adts, o = new Uint8Array(n); o[0] = 0xFF; o[1] = 0xF1; o[2] = (a.prof << 6) | (a.fi << 2) | (a.ch >> 2); o[3] = ((a.ch & 3) << 6) | (n >> 11); o[4] = (n >> 3) & 0xFF; o[5] = ((n & 7) << 5) | 0x1F; o[6] = 0xFC; o.set(x.data, 7); return o; })()] : st.xc ? [x.data] : __ac3Frames(x.data); if(!fr.length) continue; const [, c, pkt, frm] = st.ldec;
               st.pk = (st.pk || 0) + 1; const out = await Promise.race([L.ff_decode_multi(c, pkt, frm, fr.map(d => ({data:d})), {ignoreErrors:true}), new Promise((_, rj) => setTimeout(() => rj(new Error("descodificador de som parado")), 6000))]); let t = x.ts / 1e6; st.lastDec = performance.now(); if(!out.length){ st.vazios = (st.vazios || 0) + 1; if(!st.vzLog || st.vzLog.length < 3) (st.vzLog = st.vzLog || []).push({len:fr[0].length, b:Array.from(fr[0].subarray(0, 12)).map(x => x.toString(16).padStart(2, "0")).join("")}); }
