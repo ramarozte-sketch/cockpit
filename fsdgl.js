@@ -23,7 +23,7 @@
   const C = {
     bg:["#eceeec", "#07090d"], land:["#e6e8e4", "#0d1117"], green:["#c9ddbb", "#0f1a13"], water:["#a7c8de", "#081622"],
     road:["#bfc5cc", "#3b424c"], kerb:["#d9d7d0", "#565e69"], tun:["#7d8186", "#1b2029"], tun0:["#8c8f93", "#20252f"], tunE:["#6f767e", "#565f69"], walk:["#eeebe4", "#262b32"], line:["#f6c445", "#c9a23a"], dash:["#ffffff", "#c9d3df"],
-    bld:["#f1efea", "#3d4550"], vb0:["#ece7dc", "#23272e"], vb1:["#e3dac6", "#26282c"], vb2:["#d8d6d0", "#1f2329"], vb3:["#e9dfc4", "#292a2b"], vb4:["#c9c8c4", "#1c2026"], rail:["#9aa1a8", "#3a414b"],
+    bld:["#f1efea", "#3d4550"], vb0:["#ece7dc", "#23272e"], vb1:["#e3dac6", "#26282c"], vb2:["#d8d6d0", "#1f2329"], vb3:["#e9dfc4", "#292a2b"], vb4:["#c9c8c4", "#1c2026"], vb5:["#ddc9b0", "#272423"], vb6:["#cdd6d8", "#20262b"], vb7:["#f0e9d6", "#2b2924"], rail:["#9aa1a8", "#3a414b"],
     route:["#2f8cff", "#3ea0ff"], routeGlow:["#2f8cff", "#2f8cff"], roof:["#7d848c", "#1d2128"], roof2:["#9a9f9f", "#23272e"], roof3:["#6c7075", "#191c22"]
   };
   const pick = (k, th) => C[k][th === "night" ? 1 : 0];
@@ -138,10 +138,10 @@
       /* v764: edifícios como moradias modernas de 2 pisos (rés-do-chão + 1.º andar) */
       /* v774: altura real quando o OpenStreetMap a tem (mínimo 2 pisos), fachadas com janelas (3 cores), cobertura à parte */
       {id:"bld", type:"fill-extrusion", source:"omt", "source-layer":"building", minzoom:14,
-        /* v841: cor lisa — com o desenho das janelas, ao longe, tremiam (o MapLibre não tem versões reduzidas da imagem) */ paint:{"fill-extrusion-color":["match", ["%", ["to-number", ["id"], 0], 5], 0, pick("vb0", th), 1, pick("vb1", th), 2, pick("vb2", th), 3, pick("vb3", th), pick("vb4", th)], "fill-extrusion-height":BH, "fill-extrusion-base":0, "fill-extrusion-opacity":1, "fill-extrusion-vertical-gradient":true}},
+        /* v841: cor lisa — com o desenho das janelas, ao longe, tremiam (o MapLibre não tem versões reduzidas da imagem) */ paint:{"fill-extrusion-color":["match", ["%", ["to-number", ["id"], 0], 8], 0, pick("vb0", th), 1, pick("vb1", th), 2, pick("vb2", th), 3, pick("vb3", th), 4, pick("vb4", th), 5, pick("vb5", th), 6, pick("vb6", th), pick("vb7", th)], "fill-extrusion-height":BH, "fill-extrusion-base":0, "fill-extrusion-opacity":1, "fill-extrusion-vertical-gradient":true}},
       /* v798: prédios (altura estimada pela área) — camada própria, com fachadas de prédio */
       {id:"bldT", type:"fill-extrusion", source:"omt", "source-layer":"building", minzoom:14, filter:["in", ["id"], ["literal", [-1]]],
-        paint:{"fill-extrusion-color":["match", ["%", ["to-number", ["id"], 0], 5], 0, pick("vb0", th), 1, pick("vb1", th), 2, pick("vb2", th), 3, pick("vb3", th), pick("vb4", th)], "fill-extrusion-height":BH, "fill-extrusion-base":0, "fill-extrusion-opacity":1, "fill-extrusion-vertical-gradient":true}},
+        paint:{"fill-extrusion-color":["match", ["%", ["to-number", ["id"], 0], 8], 0, pick("vb0", th), 1, pick("vb1", th), 2, pick("vb2", th), 3, pick("vb3", th), 4, pick("vb4", th), 5, pick("vb5", th), 6, pick("vb6", th), pick("vb7", th)], "fill-extrusion-height":BH, "fill-extrusion-base":0, "fill-extrusion-opacity":1, "fill-extrusion-vertical-gradient":true}},
       {id:"roof", type:"fill-extrusion", source:"omt", "source-layer":"building", minzoom:14,
         paint:{"fill-extrusion-color":["match", ["%", ["to-number", ["id"], 0], 3], 0, pick("roof", th), 1, pick("roof2", th), pick("roof3", th)], "fill-extrusion-height":["+", BH, .35], "fill-extrusion-base":["-", BH, .02], "fill-extrusion-opacity":1, "fill-extrusion-vertical-gradient":false}}
     ]
