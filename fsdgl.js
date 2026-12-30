@@ -2523,6 +2523,23 @@ float dkN(highp vec2 p, float n){ p *= n / 2048.; highp vec2 i = floor(p), f = p
         /* halo à volta da lâmpada */
         const h = new T.BufferGeometry(), hp = []; LP.forEach(x => hp.push(x.x + Math.sin(x.a) * .9, 6.95, x.z + Math.cos(x.a) * .9)); h.setAttribute("position", new T.Float32BufferAttribute(hp, 3)); G.add(new T.Points(h, new T.PointsMaterial({map:props.pool, size:3.4, transparent:true, depthWrite:false, blending:T.AdditiveBlending}))); } }catch(e){}
     if(await pausa(tok)) return;
+    /* v928: bancos e paragens de autocarro, registados no OpenStreetMap — mobiliário simples, só onde o mapa tem mesmo um (sem inventar) */
+    if(avL("mobiliario")) try{
+      const BN = (D.benches || []).filter(p => near(p, 260)).slice(0, 80).map(p => { const q = mx(p[0], p[1]), o = brg(p); return {x:q.x, z:q.z, a:Math.atan2(o.nx - q.x, o.nz - q.z)}; });
+      if(BN.length){ const wood = new T.MeshStandardMaterial({color:0x8a5a34, roughness:.85});
+        inst(new T.BoxGeometry(1.3, .05, .42).translate(0, .46, 0), wood, BN, x => { M4.compose(V.set(x.x, 0, x.z), Q.setFromAxisAngle(up, x.a), S.set(1, 1, 1)); });
+        inst(new T.BoxGeometry(1.3, .4, .05).translate(0, .78, -.19), wood, BN, x => { M4.compose(V.set(x.x, 0, x.z), Q.setFromAxisAngle(up, x.a), S.set(1, 1, 1)); });
+        inst(new T.BoxGeometry(.05, .46, .4).translate(-.6, .23, 0), poleM, BN, x => { M4.compose(V.set(x.x, 0, x.z), Q.setFromAxisAngle(up, x.a), S.set(1, 1, 1)); });
+        inst(new T.BoxGeometry(.05, .46, .4).translate(.6, .23, 0), poleM, BN, x => { M4.compose(V.set(x.x, 0, x.z), Q.setFromAxisAngle(up, x.a), S.set(1, 1, 1)); }); }
+      const PG = (D.busstops || []).filter(p => near(p, 350)).slice(0, 40).map(p => { const q = mx(p[0], p[1]), o = brg(p); return {x:q.x, z:q.z, a:Math.atan2(o.nx - q.x, o.nz - q.z)}; });
+      if(PG.length){ const vidro = new T.MeshPhysicalMaterial({color:night ? 0x4a5a66 : 0xbfd6dd, transparent:true, opacity:.28, roughness:.15, metalness:0, side:T.DoubleSide});
+        inst(new T.CylinderGeometry(.04, .04, 2.3, 6).translate(-1, 1.15, .55), poleM, PG, x => { M4.compose(V.set(x.x, 0, x.z), Q.setFromAxisAngle(up, x.a), S.set(1, 1, 1)); });
+        inst(new T.CylinderGeometry(.04, .04, 2.3, 6).translate(1, 1.15, .55), poleM, PG, x => { M4.compose(V.set(x.x, 0, x.z), Q.setFromAxisAngle(up, x.a), S.set(1, 1, 1)); });
+        inst(new T.BoxGeometry(2.4, .06, .9).translate(0, 2.32, .55), poleM, PG, x => { M4.compose(V.set(x.x, 0, x.z), Q.setFromAxisAngle(up, x.a), S.set(1, 1, 1)); });
+        inst(new T.PlaneGeometry(2.3, 1.9).translate(0, 1.1, 0), vidro, PG, x => { M4.compose(V.set(x.x, 0, x.z), Q.setFromAxisAngle(up, x.a), S.set(1, 1, 1)); }); }
+      if(BN.length || PG.length) log("vista 3D: mobiliário urbano", {bancos:BN.length, paragens:PG.length});
+    }catch(e){ log("vista 3D: mobiliário urbano falhou", {e:String(e).slice(0, 90)}); }
+    if(await pausa(tok)) return;
     /* v780: telhados de telha (de quatro águas) nas moradias até 2 pisos — o mapa vetorial só faz coberturas planas */
     let nRoof = 0; props.fase = "casas"; H3.pc = null; try{ H3.pc = juntoAoCaminho(75, 40, 260); }catch(e){} try{ nRoof = await buildHouses(D, G, near, night, tok, (x, z, m) => { const o = brg(unmx(x, z)); return m == null ? o.d : o.d > o.w * RK / 2 + m && !estDentro(x, z, .3); }); if(tok !== props.tok) return; checkSoon(); }catch(e){ H3.rz = 0; H3.v = (H3.v || 0) + 1; log("vista 3D: edifícios 3D falharam", {e:String(e).slice(0, 90)}); }
     if(night && !cfg.fsdLite && !cfg.fsdSimples){ luzMapa(G, NLZ.P); try{ /* luz das portas e das janelas grandes no chão: um só desenho */ const L = NLZ.P.filter(q => q.n && Math.hypot(q.x - mx(cen().lat, cen().lng).x, q.z - mx(cen().lat, cen().lng).z) < 230).slice(0, 420); if(L.length && props.pool){ const P = [], U = [], C = []; L.forEach(q => { const R = q.n === 2 ? 3.4 : 2.8, k = q.c.split(",").map(v => v / 255 * (q.n === 2 ? .62 : .4)); [[-1, -1], [1, -1], [1, 1], [-1, -1], [1, 1], [-1, 1]].forEach(([a, b]) => { P.push(q.x + a * R, .11, q.z + b * R); U.push((a + 1) / 2, (b + 1) / 2); C.push(...k); }); });
