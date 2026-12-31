@@ -17,7 +17,7 @@ import urllib.error, urllib.parse, urllib.request
 try: import gzip
 except ImportError: gzip = None   # imagem sem python3-compression: o mapa fica só em memória
 
-VERSION = "1.58"
+VERSION = "1.59"
 CONF = os.environ.get("COCKPIT_YT_CONF", "/etc/cockpit-yt.conf")
 ALPH = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 MAXH = 480
@@ -120,14 +120,14 @@ def get_bytes(url, ua, a=None, b=None, timeout=20, tries=3):
             last = e; time.sleep(0.3 * (i + 1))
     raise last
 
-# ------------------------------------------------------------------ Foursquare (avaliações/preços de restaurantes e hotéis, grátis)
-FSQ_CACHE = {}
+# ------------------------------------------------------------------ Foursquare (restaurantes e hotéis: telefone, site e categoria grátis até um limite por mês; estrelas, preço, horário e fotos só com créditos na conta)
+FSQ_CACHE = {}; FSQ_DIA = [0, 0]; FSQ_MAX = 60; FSQ_SEM = [0]   # até quando não vale a pena pedir os campos pagos (estrelas, preço, horário e fotos)
 def fsq_place(nome, lat, lon):
     k = (read_conf().get("fsqkey") or "").strip()
     if not k or not nome: return {"ok": False}
     ck = "%s|%.3f,%.3f" % (nome, lat, lon)
     hit = FSQ_CACHE.get(ck)
-    if hit and time.time() - hit[0] < 3600: return hit[1]
+    if hit and time.time() - hit[0] < (86400 if hit[1].get("pago") else 21600 if hit[1].get("ok") else 3600 if not hit[1].get("erro") else 60): return hit[1]   # cada consulta paga custa uns 2 cêntimos: o mesmo sítio só se paga uma vez por dia; os erros não ficam guardados
     if len(FSQ_CACHE) > 1000: FSQ_CACHE.clear()   # a box tem pouca RAM: não deixa crescer sem limite
     def guarda(v):
         FSQ_CACHE[ck] = (time.time(), v); return v
@@ -141,10 +141,16 @@ def fsq_place(nome, lat, lon):
         if not res: return guarda({"ok": False})
         fid = res[0].get("fsq_place_id") or res[0].get("fsq_id")   # a API nova chama-lhe fsq_place_id (fsq_id era o nome antigo)
         qp2 = urllib.parse.urlencode({"fields": "rating,price,tel,website,hours,categories,photos"})
-        code, hd, r2 = http("https://places-api.foursquare.com/places/" + urllib.parse.quote(fid, safe="") + "?" + qp2, hh, timeout=8)
-        body = r2.read(); r2.close()
-        if code != 200: raise IOError("detalhe HTTP %d: %s" % (code, body[:200].decode("utf-8", "replace")))
-        d = json.loads(body)
+        d = None; pago = True; hoje = int(time.time() // 86400)
+        if FSQ_DIA[0] != hoje: FSQ_DIA[:] = [hoje, 0]
+        if time.time() > FSQ_SEM[0] and FSQ_DIA[1] < FSQ_MAX:   # no máximo 60 consultas pagas por dia
+            FSQ_DIA[1] += 1
+            code, hd, r2 = http("https://places-api.foursquare.com/places/" + urllib.parse.quote(fid, safe="") + "?" + qp2, hh, timeout=8)
+            body = r2.read(); r2.close()
+            if code == 200: d = json.loads(body)
+            elif code == 402 or code == 429 and b"credit" in body.lower(): FSQ_SEM[0] = time.time() + 1800; ylog("foursquare: conta sem créditos, ficam só os dados grátis")
+            else: raise IOError("detalhe HTTP %d: %s" % (code, body[:200].decode("utf-8", "replace")))
+        if d is None: d = res[0]; pago = False   # v1.59: a própria pesquisa já traz telefone, site e categoria
         fotos = []
         for ft in (d.get("photos") or [])[:3]:
             try: fotos.append(ft["prefix"] + "300x300" + ft["suffix"])
@@ -153,7 +159,7 @@ def fsq_place(nome, lat, lon):
         hrs = d.get("hours") or {}
         rt = d.get("rating")
         return guarda({
-            "ok": True,
+            "ok": True, "pago": pago,
             "rt": round(rt / 2, 1) if isinstance(rt, (int, float)) else None,   # a Foursquare usa 0-10; o Cockpit mostra em estrelas de 0-5
             "pr": d.get("price") if isinstance(d.get("price"), int) else None,
             "tel": d.get("tel") or "",
@@ -662,7 +668,7 @@ def _route(resp, q, tok):
             return
         if route == "setfsq":
             try:
-                set_conf_value("fsqkey", (qs.get("k") or "").strip())
+                set_conf_value("fsqkey", (qs.get("k") or "").strip()); FSQ_SEM[0] = 0; FSQ_CACHE.clear()
                 resp.full(200, "application/json; charset=utf-8", json.dumps({"ok": True}))
             except Exception as e:
                 resp.full(500, "application/json; charset=utf-8", json.dumps({"ok": False, "erro": str(e)}))
@@ -2023,7 +2029,7 @@ def _prepara(P, vez):
             if len(t) < 2: continue
             if QE: _est(QE.pop(0))   # v1.47
             res, errs, tinha = _osm_corredor([[round(a, 5), round(b, 5)] for a, b in t], False); E["troços"] += 1
-            _tel_pede([k for k in _tel_rota(t) if not _tel_le(k)])   # v1.46: telhados e alturas pela fotografia aérea, já com as casas deste troço
+            _tel_pede([k for k in _tel_rota(t) if not _tel_ok(k)])   # v1.46: telhados e alturas pela fotografia aérea, já com as casas deste troço
             if res is None: E["falhas"] += 1; time.sleep(20)
             elif not tinha: time.sleep(4)   # sem pressa: o OpenStreetMap é um serviço gratuito
         mapa_limpa()
@@ -2045,7 +2051,7 @@ def _mapa_noite():
                 if v and not v["pre"]: continue
                 la, lo = [float(c) for c in k.split(",")]; j, _ = _osm_fetch(_osm_query("%.5f,%.5f" % (la, lo), [700, 320, 600, 260, 450, 400], 25), 40); n += 1
                 if j is not None and not j.get("remark"): _osm_put(k, _osm_parse(j), False)
-                _blocos(_blocos_rota([[la, lo]]), 2); _tel_pede([k for k in _tel_rota([[la, lo]]) if not _tel_le(k)]); time.sleep(15)
+                _blocos(_blocos_rota([[la, lo]]), 2); _tel_pede([k for k in _tel_rota([[la, lo]]) if not _tel_ok(k)]); time.sleep(15)
             mapa_limpa()
         except Exception: pass
 
@@ -2113,6 +2119,10 @@ def _tel_le(k):
         return v if time.time() - v["t"] < 200 * 86400 else None
     except Exception: return None
 
+def _tel_ok(k):
+    """feito e já com o chão e as árvores (v1.59)"""
+    v = _tel_le(k); return bool(v and "a" in v)
+
 def _tel_pede(L, urgente=False):
     """manda quadrados para o processo que faz as contas (arranca-o se preciso)"""
     with TEL["lk"]:
@@ -2141,13 +2151,15 @@ def _tel_rota(P):
 
 def telhados(h, q):
     try:
-        o, _ = _ler_pts(h, 0); L = [k for k in dict.fromkeys(o.get("t") or []) if isinstance(k, str) and TEL_T.match(k)][:80]; R = {}; F = []
+        o, _ = _ler_pts(h, 0); L = [k for k in dict.fromkeys(o.get("t") or []) if isinstance(k, str) and TEL_T.match(k)][:80]; R = {}; F = []; S = {}; solo = bool(o.get("s"))
         for k in L:
             v = _tel_le(k)
-            if v: R[k] = v["r"]
-            if not v or not v.get("z") and time.time() - v["t"] > 3600: F.append(k)
+            if v:
+                R[k] = v["r"]
+                if solo and "a" in v: S[k] = [v.get("g") or "", v["a"]]
+            if not v or "a" not in v or not v.get("z") and time.time() - v["t"] > 3600: F.append(k)
         if F: _tel_pede(F, True)
-        return _json_out(h, 200, {"ok": True, "r": R, "f": [k for k in F if k not in R]})
+        return _json_out(h, 200, {"ok": True, "r": R, "f": [k for k in F if k not in R or solo and k not in S], "s": S})
     except Exception as e: h.close_connection = True; return _json_out(h, 500, {"ok": False, "motivo": type(e).__name__})
 
 # ===== v1.56: casas que faltam no OpenStreetMap (como em São Bartolomeu de Messines), do banco mundial de edifícios da Microsoft
@@ -2444,6 +2456,96 @@ def _mvt_casas(b, z, x, y):
                 if (A > 0) == sin: O.append({"pts": [proj(*p) for p in P], "lv": _jr(hh / 3.1) if hh > 7.5 else 0})
     return O
 
+def _chao_arvores(d, x, y, casas):
+    """v1.59: cor do chão (64 x 64, RGB565) e copas das árvores (x, y, raio e tom) lidas na fotografia aérea de um quadrado.
+    Copa = mancha mais escura do que o que a rodeia e com mais verde do que vermelho e azul. Uma sombra solta também denuncia uma árvore, que está a sul dela
+    (as fotografias são tiradas perto do meio-dia)."""
+    M = TEL_N // 2; mpp = 40075016.7 / 65536 / M * math.cos(math.atan(math.sinh(math.pi * (1 - 2 * (y + .5) / 65536)))); lin = TEL_N * 3
+    Rr, Gg, Bb, L = [], [], [], []
+    for j in range(M):   # média de dois pontos em diagonal de cada 2 x 2
+        a = j * 2 * lin; b = a + lin + 3; u, v = d[a:a + lin], d[b:a + 2 * lin] + d[a + 2 * lin - 3:a + 2 * lin]
+        r = [p + q for p, q in zip(u[0::6], v[0::6])]; g = [p + q for p, q in zip(u[1::6], v[1::6])]; w = [p + q for p, q in zip(u[2::6], v[2::6])]
+        Rr.append(r); Gg.append(g); Bb.append(w); L.append([p + q + s for p, q, s in zip(r, g, w)])   # soma das três cores em dois pontos: 0 a 1530
+    # casas (com 2 m de folga): nem chão nem árvore
+    casa = [bytearray(M) for _ in range(M)]; fg = 2 / mpp
+    for P in casas:
+        X = [(_tx(p[1]) - x) * M for p in P]; Y = [(_ty(p[0]) - y) * M for p in P]; x0, x1 = max(0, int(min(X) - fg)), min(M, int(max(X) + fg) + 1); y0, y1 = max(0, int(min(Y) - fg * 2.5)), min(M, int(max(Y) + fg) + 1)   # a norte há a sombra da casa
+        if x1 > x0 and (x1 - x0) * (y1 - y0) < 9000:
+            for j in range(y0, y1): casa[j][x0:x1] = b"\1" * (x1 - x0)
+    # luz à volta: mediana de blocos de 16 x 16 e média com os vizinhos (uns 60 m)
+    K = M // 16; med = [[0] * K for _ in range(K)]; liso = [[0] * K for _ in range(K)]   # liso: campo regado ou lavrado por igual, sem copas
+    for j in range(K):
+        for i in range(K):
+            q = sorted(v for n in range(j * 16, j * 16 + 16, 3) for v in L[n][i * 16:i * 16 + 16:3]); med[j][i] = q[len(q) * 6 // 10]; liso[j][i] = q[len(q) * 9 // 10] - q[len(q) // 10] < .28 * med[j][i]
+    todos = sorted(v for q in med for v in q); geral = todos[len(todos) // 2]; loc = []
+    for j in range(K):
+        l = []
+        for i in range(K):
+            q = [med[b][a] for b in range(max(0, j - 1), min(K, j + 2)) for a in range(max(0, i - 1), min(K, i + 2))]; l.append(med[j][i] if liso[j][i] else max(sum(q) / len(q), geral * .8))
+        loc.append(l)
+    viz = [[[med[b][a] * .8 for b in range(max(0, j - 1), min(K, j + 2)) for a in range(max(0, i - 1), min(K, i + 2)) if liso[b][a]] for i in range(K)] for j in range(K)]   # na extrema de um campo liso, a cor dele não é copa
+    pis = [[min(q) if q else 1e9 for q in l] for l in viz]
+    m = [bytearray(M) for _ in range(M)]
+    for j in range(M):
+        r, g, w, l, c, o, t, z = Rr[j], Gg[j], Bb[j], L[j], casa[j], m[j], loc[j // 16], pis[j // 16]
+        for i in range(M):
+            v = l[i]; k = t[i >> 4]
+            if v < k * .80 and v < z[i >> 4] and v > 90 and not c[i] and 2 * g[i] - r[i] - w[i] > v * (.05 if v < k * .7 else .08) and w[i] <= g[i]: o[i] = 1
+            elif v < k * .6 and v < z[i >> 4] and not c[i]: o[i] = 1   # sombra da copa: diz que há ali uma árvore, do lado de onde vem o sol
+    # limpar pontos soltos (maioria de 3 x 3) e distância à orla da copa
+    D = [[0] * M for _ in range(M)]
+    for j in range(1, M - 1):
+        a, b, c, o = m[j - 1], m[j], m[j + 1], D[j]
+        for i in range(1, M - 1):
+            if b[i - 1] + b[i] + b[i + 1] + a[i - 1] + a[i] + a[i + 1] + c[i - 1] + c[i] + c[i + 1] >= 4 and b[i]: o[i] = 99
+    for j in range(1, M - 1):
+        a, o = D[j - 1], D[j]
+        for i in range(1, M - 1):
+            if o[i]: o[i] = min(o[i], a[i] + 3, o[i - 1] + 3, a[i - 1] + 4, a[i + 1] + 4)
+    for j in range(M - 2, 0, -1):
+        c, o = D[j + 1], D[j]
+        for i in range(M - 2, 0, -1):
+            if o[i]: o[i] = min(o[i], c[i] + 3, o[i + 1] + 3, c[i + 1] + 4, c[i - 1] + 4)
+    C = []
+    for j in range(1, M - 1):
+        a, o, c = D[j - 1], D[j], D[j + 1]
+        for i in range(1, M - 1):
+            v = o[i]
+            if v >= 3 and v >= a[i] and v >= c[i] and v >= o[i - 1] and v >= o[i + 1] and v >= a[i - 1] and v >= a[i + 1] and v >= c[i - 1] and v >= c[i + 1]: C.append((v, j, i))
+    C.sort(reverse=True); cx = 5.2 / mpp; G = {}; A = bytearray(); n = 0; q0 = cx * 1.5; junto = 3.4 / mpp
+    for v, j, i in C:
+        rr = min(cx, v / 3.0); k = (int(i / q0), int(j / q0)); lim = False
+        for a in (-1, 0, 1):
+            for b in (-1, 0, 1):
+                for p, q, s in G.get((k[0] + a, k[1] + b), ()):
+                    if (p - i) ** 2 + (q - j) ** 2 < max(junto, max(s, rr) * 1.15 + min(s, rr) * .35) ** 2: lim = True; break
+                if lim: break
+            if lim: break
+        if lim: continue
+        G.setdefault(k, []).append((i, j, rr))
+        def verde(b): return 2 * Gg[b][i] - Rr[b][i] - Bb[b][i] > L[b][i] * .06 and L[b][i] > 90
+        if not verde(j): j = next((b for b in range(j + 1, min(M, j + 6)) if verde(b)), min(M - 1, j + _jr(rr * .9)))
+        s = L[j][i] or 1; ex = (2 * Gg[j][i] - Rr[j][i] - Bb[j][i]) / s; tom = 0 if ex < .11 else 1 if s > geral * .5 else 2   # 0 acinzentada, 1 verde viva, 2 verde escura
+        A += bytes((min(255, int((i + .5) * 256 / M)), min(255, int((j + .5) * 256 / M)), min(31, _jr(rr * mpp * 3)) | tom << 5)); n += 1
+        if n >= 900: break
+    # cor do chão sem copas, sombras nem casas; onde não sobra nada fica a cor média do quadrado, mais escura
+    T = bytearray(); N = 64; q = M // N; W = []; S0 = [0, 0, 0, 0]
+    for b in range(N):
+        for a in range(N):
+            s0 = s1 = s2 = c = 0
+            for j in range(b * q, b * q + q):
+                D1, h, l, r, g, w = D[j], casa[j], L[j], Rr[j], Gg[j], Bb[j]
+                for i in range(a * q, a * q + q):
+                    if not D1[i] and not h[i] and l[i] > loc[j >> 4][i >> 4] * .74: s0 += r[i]; s1 += g[i]; s2 += w[i]; c += 1
+            W.append((s0, s1, s2, c)); S0[0] += s0; S0[1] += s1; S0[2] += s2; S0[3] += c
+    md = [v / S0[3] / 2 for v in S0[:3]] if S0[3] else [120, 112, 90]
+    for n, (s0, s1, s2, c) in enumerate(W):
+        if c < 4:   # os quadradinhos à volta
+            v = [W[k] for k in (n - 1, n + 1, n - N, n + N, n - N - 1, n - N + 1, n + N - 1, n + N + 1) if 0 <= k < N * N and abs(k % N - n % N) < 2]; s0, s1, s2, c = (sum(p[k] for p in v) for k in range(4))
+        r, g, w = (s0 / c / 2, s1 / c / 2, s2 / c / 2) if c else [v * .8 for v in md]
+        v = (min(31, int(r) >> 3) << 11) | (min(63, int(g) >> 2) << 5) | min(31, int(w) >> 3); T += bytes((v >> 8, v & 255))
+    return base64.b64encode(bytes(T)).decode(), base64.b64encode(bytes(A)).decode()
+
 class Telhados:
     """as contas da fotografia aérea, iguais às do Cockpit"""
     KY = 110540
@@ -2624,7 +2726,7 @@ class Telhados:
                 for q in self.zonas[(a, b)]: mete(q, True)
         return O, nz >= len(Z) * .6
     def quadrado(self, k):
-        x, y = [int(v) for v in TEL_T.match(k).groups()]; O, z = self.casas(x, y); R = {}
+        x, y = [int(v) for v in TEL_T.match(k).groups()]; O, z = self.casas(x, y); R = {}; g = a = ""
         if O:
             for i in (0, 1, -1):   # os vizinhos servem para as casas da borda e para as sombras
                 for j in (0, 1, -1):
@@ -2640,7 +2742,9 @@ class Telhados:
                 for q, b in O.items():
                     v, c, me = b["v"]; s = v if v == "?" else v + "".join("%x" % max(0, min(15, _jr(n / 17))) for n in c) + str(me)
                     R[q] = s + ("h" + _b36(_jr(b["hs"] * 2)) if b.get("hs") else "")
-        _guarda(os.path.join(_tel_pasta(), "%d-%d.json" % (x, y)), json.dumps({"t": time.time(), "z": 1 if z else 0, "r": R}, separators=(",", ":")).encode()); return len(R)
+        f = self.foto(x, y)   # também onde não há casas: é aí que o campo se vê mais
+        if f: g, a = _chao_arvores(f, x, y, [b["pts"] for b in O.values()])
+        _guarda(os.path.join(_tel_pasta(), "%d-%d.json" % (x, y)), json.dumps({"t": time.time(), "z": 1 if z else 0, "r": R, "g": g, "a": a}, separators=(",", ":")).encode()); return len(R)
 
 def telhados_processo():
     """processo à parte: lê quadrados do stdin e faz as contas, com a prioridade mais baixa"""
@@ -2666,7 +2770,7 @@ def telhados_processo():
             if fim[0]: return   # o serviço principal parou
             k = A.popleft() if A else B.popleft()
         v = _tel_le(k)
-        if v and (v.get("z") or time.time() - v["t"] < 3600): continue
+        if v and "a" in v and (v.get("z") or time.time() - v["t"] < 3600): continue
         try: T.quadrado(k); mal = 0; time.sleep(.2)
         except Exception:
             mal += 1

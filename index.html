@@ -3708,7 +3708,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v976";
+const APP_VERSION = "v977";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -4525,6 +4525,7 @@ function playChannel(c, slot=tvTarget, auto=false){
   /* v614: sem rede não se tenta abrir canais (nem as reaberturas automáticas): avisa uma vez e espera pelo regresso da ligação */
   if(navigator.onLine === false){ try{ toast("Sem ligação à internet. Os canais voltam quando o Wi-Fi ou os dados regressarem.", true); }catch(e){} return; }
   if(!c) return;
+  if(window.__mirTol && window.__mirTol !== c.url){ window.__mirTol = null; const q = LS.get("mirror", false); if(mirrorOn !== q){ mirrorOn = q; syncMirrorBtns(); } }
   /* canais pela box (transcodificados): a box recebe o canal do IPTV e envia-o ao carro pelo relay; os YouTube não passam por aqui */
   if(c.__box && !c.__tc && LS.get("tcOn","0")==="1" && ytPhoneKeys()){   /* ficheiro do disco da box em versão leve (mesmas definições dos canais) */
     const K = ytPhoneKeys(), sid = "s" + Date.now().toString(36), h = +LS.get("tcH", 720) || 720, fps = +LS.get("tcFps", 25) || 25;
@@ -4668,6 +4669,7 @@ function playChannel(c, slot=tvTarget, auto=false){
         if(sndA && tl && tl.length > 1){ window.__mkaTracks = window.__mkaTracks || [null, null]; window.__mkaTracks[slot] = {seq:playSeq[slot], list:tl.map(t => ({n:t.n, codec:"A_" + t.kind.toUpperCase(), nome:"Faixa " + t.n, lang:"", ts:t})), cur:sndA.n, quer:null, ts:true}; } }
       if(isFileTs && window.__tsAbre) window.__tsAbre(slot, src, sndA, playId);
       const mcfg = {type: isFlv ? "flv" : "mpegts", isLive:false, url:src}; if(sndA) mcfg.hasAudio = false;
+      const tol = isFileTs && WC_OK && window.__tsTol && window.__tsTol(src); if(tol && !mirrorOn){ mirrorOn = true; window.__mirTol = c.url; syncMirrorBtns(); try{ window.__dbgEv && window.__dbgEv(slot, "filme .ts com imagem estragada: imagem e som por software", {}); }catch(e){} }
       /* v502: em andamento o fluxo do filme .ts é duplicado para o leitor da imagem (como nos canais); sem isto o andamento não tinha imagem */
       const tapF = typeof mirrorOn !== "undefined" && mirrorOn && WC_OK && !window.ANDROID && !isFlv;
       const acNat = !!(window.MediaSource && MediaSource.isTypeSupported('audio/mp4;codecs="ac-3"'));
@@ -4676,8 +4678,15 @@ function playChannel(c, slot=tvTarget, auto=false){
       if(tapF){ mopts.enableWorker = false; mopts.lazyLoadMaxDuration = 60; mopts.lazyLoadRecoverDuration = 30; }
       const p = mpegts.createPlayer(mcfg, mopts); tsInst[slot] = p; p.__url = src;
       p.attachMediaElement(isFileTs && window.__tsElem ? window.__tsElem(v) : v); p.load(); let bad = false;
-      p.on(mpegts.Events.ERROR, (t, d, info) => { try{ window.__dbgEv && window.__dbgEv(slot, "erro do leitor de .ts (filme)", {tipo:String(t), det:String(d && (d.msg || d.code || d) || "").slice(0, 160), info:String(info && (info.msg || info.code) || "").slice(0, 200), somNoLeitor:!sndA}); }catch(e){} if(bad) return; bad = true; fail("vídeo", "formato ." + fext + " HINT:" + fmtHint(c.url)); });
+      const tolera = () => { if(!isFileTs || !WC_OK || !window.__tsTol || window.__tsTol(src) || playId !== playSeq[slot]) return false; window.__tsTolPoe(src); const A = window.__anda(slot), t0 = A ? window.__andaT(A) : v.currentTime || 0; try{ window.__dbgEv && window.__dbgEv(slot, "filme .ts com imagem estragada: repete por software", {em_s:Math.round(t0)}); if(t0 > 20 && window.RES) window.RES.save(c, t0, isFinite(v.duration) && v.duration > 0 ? v.duration : t0 + 3600); }catch(e){} toast("Este ficheiro tem a imagem com defeitos. A abrir de outra forma…"); setTimeout(() => { if(playId === playSeq[slot]) playChannel(c, slot, true); }, 300); return true; };
+      if(isFileTs){ const eV = () => { if(playId !== playSeq[slot]){ v.removeEventListener("error", eV); return; } if(v.error && v.error.code === 3 && !bad && tolera()){ bad = true; v.removeEventListener("error", eV); } }; v.addEventListener("error", eV); }
+      p.on(mpegts.Events.ERROR, (t, d, info) => { try{ window.__dbgEv && window.__dbgEv(slot, "erro do leitor de .ts (filme)", {tipo:String(t), det:String(d && (d.msg || d.code || d) || "").slice(0, 160), info:String(info && (info.msg || info.code) || "").slice(0, 200), somNoLeitor:!sndA}); }catch(e){} if(bad) return; bad = true;
+        /* v977: erro de descodificação num .ts: repete uma vez pelo descodificador por software, que passa por cima dos blocos estragados */
+        if(/appendBuffer|MSE|decode/i.test(String(d) + (info && info.msg || "")) && tolera()) return;
+        fail("vídeo", "formato ." + fext + " HINT:" + fmtHint(c.url)); });
       if(sndA && window.__tsMovieSound) window.__tsMovieSound(slot, src, sndA, playId);
+      /* v977: com a imagem por software, o som AAC/MP2 do .ts também sai por software, da mesma descarga e pelo mesmo relógio. Antes saía do leitor do carro, que em andamento é travado e com imagem estragada pára */
+      else if(isFileTs && tapF && mopts.customLoader && window.__tsMovieSound && window.__tsNat && window.__tsNat[src] && (window.__useSoft && window.__useSoft() || !WC_NATIVE)){ if(window.__tsV[slot]) window.__tsV[slot].nat = window.__tsNat[src]; window.__tsMovieSound(slot, src, window.__tsNat[src], playId); }
       if(tapF) startMirror(slot);   /* v872: o fluxo era duplicado mas o leitor da imagem nunca arrancava: em andamento os filmes .ts ficavam nos 0 s */
       v.play().catch(()=>{});
     });
@@ -7353,7 +7362,7 @@ function syncMirror(){
 function syncMirrorBtns(){ for(const id of ["btnMirror", "hMirror", "tMirror"]){ const b = $(id); if(b){ b.setAttribute("aria-pressed", mirrorOn?"true":"false"); b.classList.toggle("on", mirrorOn); } } }
 function toggleMirror(ev){
   if(typeof ev !== "string") window.__mirAuto = false;
-  mirrorOn = !mirrorOn; LS.set("mirror", mirrorOn); syncMirror();
+  mirrorOn = window.__mirTol ? true : !mirrorOn; LS.set("mirror", mirrorOn); window.__mirTol = null; syncMirror();
   /* v434: regista cada mudança e de onde veio (botão, telemóvel ligado, outro separador) */
   try{ const src = ev && ev.currentTarget && ev.currentTarget.id ? "botão " + ev.currentTarget.id : (typeof ev === "string" ? ev : "outro"); window.__dbgEv && window.__dbgEv(typeof tvTarget !== "undefined" ? tvTarget : 0, "andamento: " + (mirrorOn ? "ligado" : "desligado"), {origem:src}); }catch(e){}
   if(mirrorOn && !WC_OK) toast("Imagem em andamento ligada, mas este browser não suporta o descodificador — a imagem só aparece parado.", true);
@@ -20141,7 +20150,8 @@ try{ window.HW = HW; window.eac3Mode = eac3Mode; window.probeHardwareEac3 = prob
         const sl = ((d[p + 1] & 0xf) << 8) | d[p + 2], pil = ((d[p + 10] & 0xf) << 8) | d[p + 11], L = [];
         for(let i = p + 12 + pil; i < p + 3 + sl - 4;){ const st = d[i], ep = ((d[i + 1] & 0x1f) << 8) | d[i + 2], il = ((d[i + 3] & 0xf) << 8) | d[i + 4]; let kind = "";
           if(st === 0x0f || st === 0x11) kind = "aac"; else if(st === 0x03 || st === 0x04) kind = "mpa"; else if(st === 0x81) kind = "ac3"; else if(st === 0x87) kind = "eac3";
-          else if(st === 0x06){ for(let k = i + 5; k < i + 5 + il;){ const tg = d[k], ln = d[k + 1]; if(tg === 0x6A) kind = "ac3"; if(tg === 0x7A) kind = "eac3"; if(tg === 0x05 && ln >= 4){ const r = String.fromCharCode(d[k + 2], d[k + 3], d[k + 4], d[k + 5]); if(r === "AC-3") kind = "ac3"; if(r === "EAC3") kind = "eac3"; } k += 2 + ln; } }
+          if(kind === "aac" && st === 0x11){ L.push({pid:ep, kind, latm:1}); i += 5 + il; continue; }
+          if(!kind && st === 0x06){ for(let k = i + 5; k < i + 5 + il;){ const tg = d[k], ln = d[k + 1]; if(tg === 0x6A) kind = "ac3"; if(tg === 0x7A) kind = "eac3"; if(tg === 0x05 && ln >= 4){ const r = String.fromCharCode(d[k + 2], d[k + 3], d[k + 4], d[k + 5]); if(r === "AC-3") kind = "ac3"; if(r === "EAC3") kind = "eac3"; } k += 2 + ln; } }
           if(kind) L.push({pid:ep, kind}); i += 5 + il; }
         return L;
       }
@@ -20182,6 +20192,7 @@ try{ window.HW = HW; window.eac3Mode = eac3Mode; window.probeHardwareEac3 = prob
       const L = pmtAudio(buf); const dl = L ? L.filter(t => t.kind === "ac3" || t.kind === "eac3") : [];
       /* v475: todas as faixas AC-3/E-AC-3 do .ts ficam guardadas para o botão Áudio; a primeira toca por defeito */
       window.__tsTrackList = window.__tsTrackList || {}; window.__tsTrackList[url] = dl.map((t, i) => Object.assign({}, t, {n: i + 1}));
+      (window.__tsNat = window.__tsNat || {})[url] = !dl.length && L && L.find(t => t.kind === "aac" || t.kind === "mpa") || null;
       return window.__tsTrackList[url][0] || null;
     }catch(e){ return null; } };
   /* v875: PTS da imagem num bloco: o primeiro que aparece e o menor */
@@ -20241,6 +20252,7 @@ try{ window.HW = HW; window.eac3Mode = eac3Mode; window.probeHardwareEac3 = prob
       const n = Math.floor(buf.length / 188) * 188; this._carry = buf.slice(n); this._emit(buf.subarray(0, n)); }
     _emit(b){ this._patch(b); const ab = b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength); try{ for(const V of window.__tsV || []) if(V && this._ds && V.url === this._ds.url){ const u = window.__tsUlt(b); if(u != null) V.ult = u; if(V.acha) V.acha(new Uint8Array(ab.slice(0))); } }catch(e){} const start = this._total; this._total += b.byteLength;
       try{ for(const k in window.__tsTaps){ const t = window.__tsTaps[k]; if(!t || !t.on || !t.directo || !this._ds || t.url !== this._ds.url) continue; const sk = Math.ceil(Math.max(0, t.pos - start) / 188) * 188; if(sk < b.byteLength) t.fn(new Uint8Array(ab.slice(sk))); t.pos = Math.max(t.pos, this._total); } }catch(e){}
+      try{ for(const t of window.__tsSomTap || []) if(t && this._ds && t.url === this._ds.url && start >= t.pos){ t.fn(new Uint8Array(ab.slice(0))); t.pos = this._total; } if(this._ds && window.__tsTol && window.__tsTol(this._ds.url)) this._semImagem(new Uint8Array(ab)); }catch(e){}
       /* v476: débito real do ficheiro (Mbps) a cada 5 s, para saber se a rede chega para o vídeo */
       const now = Date.now(); if(!this._dt0){ this._dt0 = now; this._db0 = 0; } this._db0 += b.byteLength;
       if(now - this._dt0 >= 5000){ try{ window.__dbgEv && window.__dbgEv(0, "filme .ts: débito", {mbps: Math.round(this._db0 * 8 / ((now - this._dt0) / 1000) / 1e5) / 10, bytes: this._db0, total: this._total}); }catch(e){} this._dt0 = now; this._db0 = 0; } if(this.onDataArrival) this.onDataArrival(ab, start - this._z, this._total - this._z); }
@@ -20251,16 +20263,20 @@ try{ window.HW = HW; window.eac3Mode = eac3Mode; window.probeHardwareEac3 = prob
           for(let i = sec + 8; i + 4 <= end; i += 4){ const prog = (b[i] << 8) | b[i + 1]; if(prog){ this._pmtPid = ((b[i + 2] & 0x1f) << 8) | b[i + 3]; break; } } }
         else if(this._pmtPid >= 0 && pid === this._pmtPid){ this._patchPmt(b, p, pe); if(!this._pmtOk){ this._pmtOk = true; try{ window.__dbgEv && window.__dbgEv(0, "carregador .ts: PMT lida", {pid:this._pmtPid, total:this._total}); }catch(e){} } }
       } }
-    _patchPmt(b, p, pe){
+    /* v977: ficheiro com imagem estragada: o leitor do carro recebe só o som (a imagem sai da tabela), porque ao primeiro bloco mau parava tudo */
+    _semImagem(b){ for(let o = 0; o + 188 <= b.length; o += 188){ if(b[o] !== 0x47 || (((b[o + 1] & 0x1f) << 8) | b[o + 2]) !== this._pmtPid || !(b[o + 1] & 0x40)) continue; const afc = (b[o + 3] >> 4) & 3; if(!(afc & 1)) continue; let p = o + 4; if(afc & 2) p += 1 + b[o + 4]; if(p < o + 188) this._patchPmt(b, p, o + 188, true); } }
+    _patchPmt(b, p, pe, img){
       const sec = p + 1 + b[p]; if(sec + 12 > pe || b[sec] !== 2) return; const sl = ((b[sec + 1] & 0xf) << 8) | b[sec + 2]; const end = sec + 3 + sl; if(end > pe) return;
       const pil = ((b[sec + 10] & 0xf) << 8) | b[sec + 11]; let i = sec + 12 + pil, changed = false;
-      while(i + 5 <= end - 4){ const st = b[i], il = ((b[i + 3] & 0xf) << 8) | b[i + 4]; let hide = st === 0x81 || st === 0x87;
-        if(st === 0x06){ for(let k = i + 5; k < i + 5 + il && k + 1 < end;){ const tg = b[k], ln = b[k + 1]; if(tg === 0x6A || tg === 0x7A) hide = true; k += 2 + ln; } }
+      while(i + 5 <= end - 4){ const st = b[i], il = ((b[i + 3] & 0xf) << 8) | b[i + 4]; let hide = img ? st === 0x1B || st === 0x24 || st === 0x01 || st === 0x02 : st === 0x81 || st === 0x87;
+        if(st === 0x06 && !img){ for(let k = i + 5; k < i + 5 + il && k + 1 < end;){ const tg = b[k], ln = b[k + 1]; if(tg === 0x6A || tg === 0x7A) hide = true; k += 2 + ln; } }
         if(hide){ b[i] = 0x06; changed = true; } i += 5 + il; }
       if(changed){ const c = crc32m(b, sec, end - 4); b[end - 4] = (c >>> 24) & 0xFF; b[end - 3] = (c >>> 16) & 0xFF; b[end - 2] = (c >>> 8) & 0xFF; b[end - 1] = c & 0xFF; }
     }
   }
   window.__TsPmtLoader = TsPmtLoader;
+  /* v977: ficheiros .ts em que o leitor do carro já parou por imagem estragada (guarda só o fim do endereço, sem a conta) */
+  { let L = []; try{ L = JSON.parse(localStorage.getItem("ck_tstol") || "[]"); }catch(e){} const ch = u => String(u || "").split("?")[0].split(/[\/]|%2F/i).pop(); window.__tsTol = u => L.includes(ch(u)); window.__tsTolPoe = u => { const k = ch(u); if(!k || L.includes(k)) return; L.push(k); L = L.slice(-60); try{ localStorage.setItem("ck_tstol", JSON.stringify(L)); }catch(e){} }; }
   /* v468: o mpegts.js não consegue saltar num .ts sem duração conhecida: o salto reabre o leitor no byte estimado e o tempo do vídeo volta a contar a partir do ponto */
   window.__tsBase = window.__tsBase || [];
   /* v475: troca a faixa de som de um .ts: o som reinicia na posição atual; a imagem não muda */
@@ -20302,7 +20318,7 @@ try{ window.HW = HW; window.eac3Mode = eac3Mode; window.probeHardwareEac3 = prob
     const mc = {type:"mpegts", isLive:false, url:V.url}; if(V.a) mc.hasAudio = false;
     const p = mpegts.createPlayer(mc, Object.assign({enableWorker:false, lazyLoad:true, customLoader:window.__TsPmtLoader}, window.__TESLA ? {autoCleanupSourceBuffer:true, autoCleanupMaxBackwardDuration:60, autoCleanupMinBackwardDuration:30, fixAudioTimestampGap:true} : {}, A ? {lazyLoadMaxDuration:60, lazyLoadRecoverDuration:30} : {}));
     tsInst[slot] = p; p.__url = V.url; p.attachMediaElement(window.__tsElem(v)); p.load(); v.play().catch(() => {});
-    if(V.a) window.__tsMovieSound(slot, V.url, V.a, V.pid, off ? ini : 0, off);
+    if(V.a || V.nat && A) window.__tsMovieSound(slot, V.url, V.a || V.nat, V.pid, off ? ini : 0, off);
     log("barra: salto no .ts", {para:Math.round(t), abre_s:+ini.toFixed(1), leituras:n + 1, byte:off, procura_ms:Date.now() - t0});
     V.iv = setInterval(() => { if(!vivo() || tsInst[slot] !== p || Date.now() - t0 > 120000){ clearInterval(V.iv); if(V.tok === tok) V.alvo = null; return; } if(V.acha) return;
       const q = Math.max(0, t - V.base), an = window.__anda(slot); if(an ? !an.segura : v.__ts.tem(q)){ clearInterval(V.iv); if(!an) v.__ts.poe(q + .02); V.alvo = null; log("barra: imagem no ponto", {para:Math.round(t), esperou_s:+((Date.now() - t0) / 1000).toFixed(1)}); } }, 200);
@@ -20315,35 +20331,42 @@ try{ window.HW = HW; window.eac3Mode = eac3Mode; window.probeHardwareEac3 = prob
       if(!sz || !(dur > 0)) return; off = Math.max(0, Math.floor(startSec / dur * sz / 188) * 188); }
     window.__tsMovieArgs = window.__tsMovieArgs || []; window.__tsMovieArgs[slot] = {url, a, playId};
     window.__tsSnd = window.__tsSnd || []; if(window.__tsSnd[slot]) window.__tsSnd[slot].stop();
-    const ctl = new AbortController(), st = {clock:new PcmClock(window.__mirClockFor(slot, v)), q:[], init:null, dec:null, L:null, on:true, busy:false};
+    const nat = a.kind === "aac" || a.kind === "mpa", ctl = new AbortController(), st = {resto:new Uint8Array(0), clock:new PcmClock(window.__mirClockFor(slot, v)), q:[], init:null, dec:null, L:null, on:true, busy:false};
     window.__tsSnd[slot] = {stop: () => stopIt()};
     const alive = () => st.on && playId === playSeq[slot];
-    const stopIt = () => { if(!st.on) return; st.on = false; try{ ctl.abort(); }catch(e){} try{ st.clock.close(); }catch(e){} try{ if(st.dec && st.L) st.L.ff_free_decoder(st.dec[1], st.dec[2], st.dec[3]); }catch(e){} };
+    const cala = on => { if(!nat || !!v._natTs === on) return; v._natTs = on; if(on && v._want === undefined) v._want = v.muted; v._nat = on; v.muted = v._want !== undefined ? v._want : v.muted; dbg(on ? "som do leitor do carro calado (som do .ts por software)" : "som do leitor do carro reposto", {}); };
+    const stopIt = () => { if(!st.on) return; st.on = false; try{ cala(false); if(window.__tsSomTap && window.__tsSomTap[slot] === st.tap) window.__tsSomTap[slot] = null; }catch(e){} try{ ctl.abort(); }catch(e){} try{ st.clock.close(); }catch(e){} try{ if(st.dec && st.L) st.L.ff_free_decoder(st.dec[1], st.dec[2], st.dec[3]); }catch(e){} };
     const poll = setInterval(() => { if(!alive()){ clearInterval(poll); stopIt(); } }, 1000);
     const dbg = (e, o) => { try{ window.__dbgEv && window.__dbgEv(slot, e, o); }catch(x){} };
+    /* parte o PES em tramas AAC (ADTS ou LATM) ou MPEG; a última trama pode acabar no PES seguinte */
+    const natFrames = d => { const n0 = st.resto.length; let b = d; if(n0){ b = new Uint8Array(n0 + d.length); b.set(st.resto); b.set(d, n0); } const fr = []; let i = 0, nc = 0; const mp = i => { const ver = (b[i + 1] >> 3) & 3, lay = (b[i + 1] >> 1) & 3, br = b[i + 2] >> 4, sr = (b[i + 2] >> 2) & 3, pd = (b[i + 2] >> 1) & 1; if(ver === 1 || !lay || !br || br === 15 || sr === 3) return 0; const v1 = ver === 3, T1 = [[], [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320], [0, 32, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 384], [0, 32, 64, 96, 128, 160, 192, 224, 256, 288, 320, 352, 384, 416, 448]], T2 = [[], [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160], [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160], [0, 32, 48, 56, 64, 80, 96, 112, 128, 144, 160, 176, 192, 224, 256]], k = (v1 ? T1 : T2)[lay][br] * 1000, f = [44100, 48000, 32000][sr] / (v1 ? 1 : ver === 2 ? 2 : 4); return lay === 3 ? (Math.floor(12 * k / f) + pd) * 4 : Math.floor((lay === 1 && !v1 ? 72 : 144) * k / f) + pd; };
+      while(i + 7 <= b.length){ let l = 0; if(a.latm) l = b[i] === 0x56 && (b[i + 1] & 0xE0) === 0xE0 ? (((b[i + 1] & 0x1f) << 8) | b[i + 2]) + 3 : 0; else if(a.kind === "aac") l = b[i] === 0xFF && (b[i + 1] & 0xF6) === 0xF0 ? ((b[i + 3] & 3) << 11) | (b[i + 4] << 3) | (b[i + 5] >> 5) : 0; else l = b[i] === 0xFF && (b[i + 1] & 0xE0) === 0xE0 ? mp(i) : 0;
+        if(l < 7){ i++; continue; } if(i + l > b.length) break; if(i < n0) nc = 1; fr.push(b.slice(i, i + l)); i += l; } st.resto = b.length - i < 9000 ? b.slice(i) : new Uint8Array(0); return {fr, nc}; };
     const pump = async () => {
       if(st.busy || !st.dec || !alive()) return; st.busy = true;
       try{ while(st.q.length && alive()){
           /* v462: ritmo do vídeo: não descodifica mais de 1,5 s à frente da imagem (senão o PcmClock descarta) */
           const x = st.q[0]; if(!x) break; if((x.pts / 90000 - st.init) - v.currentTime > 1.5 || window.__segura(slot)){ await new Promise(r => setTimeout(r, 250)); continue; }
-          st.q.shift(); const fr = ac3Frames(x.data); if(!fr.length) continue;
+          st.q.shift(); let nc = 0; const fr = nat ? (o => { nc = o.nc; return o.fr; })(natFrames(x.data)) : ac3Frames(x.data); if(!fr.length) continue;
           const [, c, pkt, frame] = st.dec; const out = await st.L.ff_decode_multi(c, pkt, frame, fr.map(f => ({data:f})), false);
-          let t = x.pts / 90000 - st.init;
+          let t = x.pts / 90000 - st.init; if(nc && out[0]) t -= (out[0].nb_samples || 1024) / (out[0].sample_rate || 48000);
+          if(nat && out.length){ cala(true); if(!st.lg){ st.lg = 1; dbg("som do .ts por software: a tocar", {codec:a.kind, em_s:+t.toFixed(1), taxa:out[0].sample_rate}); } }
           for(const f of out){ const sr = f.sample_rate || 48000, planes = Array.isArray(f.data) ? f.data.map(q => q instanceof Float32Array ? q : Float32Array.from(q)) : null;
             if(!planes || !planes.length) continue; const pl = downmix(planes); st.clock.push(pl, sr, t); t += pl[0].length / sr; }
         } }catch(e){ dbg("som Dolby do filme: erro", {msg:String(e.message || e).slice(0, 120)}); }
       finally{ st.busy = false; } };
-    libav().then(async L => { if(!alive()) return; st.L = L; st.dec = await L.ff_init_decoder(a.kind === "eac3" ? "eac3" : "ac3"); await window.__dolbyStereo(L, st.dec); dbg("som Dolby do filme: descodificador pronto", {codec:a.kind}); pump(); })
+    libav().then(async L => { if(!alive()) return; st.L = L; st.dec = await L.ff_init_decoder(nat ? (a.latm ? "aac_latm" : a.kind === "aac" ? "aac" : "mp3") : a.kind === "eac3" ? "eac3" : "ac3"); await window.__dolbyStereo(L, st.dec); dbg("som Dolby do filme: descodificador pronto", {codec:a.kind}); pump(); })
       .catch(e => { dbg("som Dolby do filme: falhou", {msg:String(e.message || e).slice(0, 120)}); stopIt(); });
     let cur = null;
     const closePes = () => { const c = cur; cur = null; if(!c) return; let L = 0; c.forEach(x => L += x.length); const b = new Uint8Array(L); let k = 0; c.forEach(x => { b.set(x, k); k += x.length; });
       if(!(b.length > 14 && b[0] === 0 && b[1] === 0 && b[2] === 1 && (b[7] & 0x80))) return;
       const q = b.subarray(9, 14), pts = ((q[0] >> 1) & 7) * 1073741824 + q[1] * 4194304 + (q[2] >> 1) * 32768 + q[3] * 128 + (q[4] >> 1);
-      if(st.init == null){ const A0 = window.__tsA0 = window.__tsA0 || {}, k = url + "|" + a.pid, v0 = (window.__tsV0 || {})[url]; if(!off) A0[k] = pts; const z = A0[k] != null ? A0[k] : v0; st.init = off && z != null ? z / 90000 : pts / 90000 - startSec; }
-      st.q.push({pts, data:b.subarray(9 + b[8])}); if(st.q.length > 600) st.q.splice(0, st.q.length - 600); };
+      if(st.init == null && nat){ const v0 = (window.__tsV0 || {})[url]; st.init = v0 != null ? v0 / 90000 : pts / 90000 - startSec; } if(st.init == null){ const A0 = window.__tsA0 = window.__tsA0 || {}, k = url + "|" + a.pid, v0 = (window.__tsV0 || {})[url]; if(!off) A0[k] = pts; const z = A0[k] != null ? A0[k] : v0; st.init = off && z != null ? z / 90000 : pts / 90000 - startSec; }
+      st.q.push({pts, data:b.subarray(9 + b[8])}); const mq = nat ? 6000 : 600; if(st.q.length > mq) st.q.splice(0, st.q.length - mq); };
     const feedTs = d => { for(let o = 0; o + 188 <= d.length; o += 188){ if(d[o] !== 0x47) continue; const pid = ((d[o + 1] & 0x1f) << 8) | d[o + 2]; if(pid !== a.pid) continue;
         const afc = (d[o + 3] >> 4) & 3; if(!(afc & 1)) continue; let p = o + 4; if(afc & 2) p += 1 + d[o + 4]; if(p >= o + 188) continue;
         if(d[o + 1] & 0x40){ closePes(); cur = []; } if(cur) cur.push(d.slice(p, o + 188)); } pump(); };
+    if(nat){ (window.__tsSomTap = window.__tsSomTap || [])[slot] = st.tap = {url, pos:off, fn:feedTs}; return; }   /* lê da descarga da imagem: nem mais uma ligação ao fornecedor */
     (async () => { try{ const r = await fetch(url, {signal:ctl.signal, headers: off > 0 ? {Range:"bytes=" + off + "-"} : {}}); if(off > 0 && r.status !== 206){ dbg("som Dolby do filme: o servidor não aceita posição", {}); stopIt(); return; } const rd = r.body.getReader(); let carry = new Uint8Array(0);
         while(alive()){ while(alive() && st.q.length > 150) await new Promise(r => setTimeout(r, 300)); const x = await rd.read(); if(x.done) break; let d = x.value; if(carry.length){ const m = new Uint8Array(carry.length + d.length); m.set(carry); m.set(d, carry.length); d = m; }
           const n = Math.floor(d.length / 188) * 188; carry = d.slice(n); feedTs(d.subarray(0, n)); }
@@ -20441,7 +20464,7 @@ window.__sa = {
   const bind = (id, fn) => { const el = $(id); if(!el || el._v282) return; el._v282 = 1; el.addEventListener("change", fn); };
   /* v442: em http a escolha do motor não tem efeito (sem WebCodecs): esconde-a */
   try{ if(location.protocol === "http:"){ document.querySelectorAll(".decHttpHide").forEach(e => { e.style.display = "none"; }); const n = document.getElementById("decHttpNote"); if(n) n.style.display = "block"; } }catch(e){}
-  window.__useSoft = () => location.protocol === "http:" || !!(cfg && cfg.decodeMode === "software");  /* v392: em HTTP (sem WebCodecs) usa sempre o software */
+  window.__useSoft = () => !!window.__mirTol || location.protocol === "http:" || !!(cfg && cfg.decodeMode === "software");  /* v392: em HTTP (sem WebCodecs) usa sempre o software */
   /* v321: relógio suavizado (no carro já vem ligado; no telemóvel só se a opção estiver marcada) */
   /* v322: ligado por defeito (é o mesmo código que já corre no carro); desligar nas Definições se houver problemas */
   window.__smoothOn = () => !(cfg && cfg.smoothClock === false);
@@ -27302,7 +27325,7 @@ body.layout-tesla .rail .nav[aria-current="page"] svg{color:var(--accent)}
       } }catch(e){}
     /* v934: cartão «Avaliações e preços (Foursquare)» — chave guardada na box de casa (grátis, tentada primeiro) */
     try{ const ttCard0 = $("setTtKey") && $("setTtKey").closest(".panel"); if(ttCard0 && !$("setFsqKey")){ const c0 = document.createElement("div"); c0.className = "panel setcard";
-        c0.innerHTML = '<h2>Avaliações e preços (Foursquare)</h2><p class="small muted setsub" style="margin:0">Estrelas, preço, telefone, site, horário, categoria e fotos de restaurantes e hotéis, gratuitos. A chave fica guardada na tua box de casa (nunca no telemóvel nem no browser do Tesla); precisa da box ligada e na versão 1.52 ou posterior.</p><label class="f">Chave da API da Foursquare<input type="password" id="setFsqKey" autocomplete="off"></label><details class="small"><summary>Como obter a chave (grátis)</summary><ol style="padding-left:20px;margin:8px 0;display:flex;flex-direction:column;gap:4px"><li>Abre location.foursquare.com/developer e cria uma conta.</li><li>Cria um projeto e copia a <b>Service API Key</b>.</li></ol></details><div class="row"><button class="btn primary" id="btnSaveFsq">Guardar na box</button><button class="btn" id="btnTestFsq">Testar</button><span class="small muted" id="fsqSaveRes"></span></div>';
+        c0.innerHTML = '<h2>Avaliações e preços (Foursquare)</h2><p class="small muted setsub" style="margin:0"><b>Grátis:</b> telefone, site e categoria de restaurantes e hotéis, até um limite por mês. <b>Pago:</b> estrelas, preço, horário e fotos, que a Foursquare só dá a contas com créditos. A box paga cada sítio só uma vez por dia e no máximo 60 consultas por dia. Sem créditos, as estrelas vêm do Google Places, se lá tiveres a chave. A chave fica guardada na tua box de casa (nunca no telemóvel nem no browser do Tesla); precisa da box ligada e na versão 1.59 ou posterior.</p><label class="f">Chave da API da Foursquare<input type="password" id="setFsqKey" autocomplete="off"></label><details class="small"><summary>Como obter a chave (grátis)</summary><ol style="padding-left:20px;margin:8px 0;display:flex;flex-direction:column;gap:4px"><li>Abre location.foursquare.com/developer e cria uma conta.</li><li>Cria um projeto e copia a <b>Service API Key</b>.</li></ol></details><div class="row"><button class="btn primary" id="btnSaveFsq">Guardar na box</button><button class="btn" id="btnTestFsq">Testar</button><span class="small muted" id="fsqSaveRes"></span></div>';
         ttCard0.after(c0);
         $("btnSaveFsq").onclick = async () => { const r = $("fsqSaveRes"); const key = $("setFsqKey").value.trim(); r.textContent = "A enviar para a box…";
           try{ const K = ytPhoneKeys(); if(!K) throw new Error("falta a chave do proxy nas Definições"); const b = await ytPhoneBase(); if(!b) throw new Error("a box não está a responder");
@@ -27318,13 +27341,13 @@ body.layout-tesla .rail .nav[aria-current="page"] svg{color:var(--accent)}
             const rr = await ytFetchT(b + "/t/" + K.tok + "/places?nome=" + encodeURIComponent("Pastéis de Belém") + "&lat=38.6973&lon=-9.2033", 8000);
             if(!rr.ok) throw new Error("a box respondeu com erro HTTP " + rr.status);
             const j = await rr.json();
-            if(!j || !j.ok) throw new Error(j && j.erro ? ("a Foursquare recusou: " + j.erro) : "sem resultado para o local de teste");
-            r.textContent = "✓ A funcionar (" + (j.rt ? "★" + j.rt : "") + (j.pr ? " " + "€".repeat(j.pr) : "") + ")";
+            if(!j || !j.ok) throw new Error(j && /credit/i.test(j.erro || "") ? "a chave está certa, mas a conta não tem créditos. Atualiza a box para a versão 1.59: passa a usar só os dados grátis" : j && j.erro ? ("a Foursquare recusou: " + j.erro) : "sem resultado para o local de teste");
+            r.textContent = j.pago === false ? "✓ Chave aceite, só com os dados grátis (telefone, site e categoria). A conta está sem créditos, ou já se fizeram as 60 consultas de hoje, para estrelas, preço, horário e fotos." + (cfg.gKey ? " As estrelas vêm do Google Places." : "") : "✓ A funcionar (" + (j.rt ? "★" + j.rt : "") + (j.pr ? " " + "€".repeat(j.pr) : "") + ")";
           }catch(e){ r.textContent = "✗ " + e.message; } };
       } }catch(e){}
     /* v930: cartão «Avaliações e preços (Google Places)» — estrelas, preço médio, telefone e site de restaurantes e hotéis */
     try{ const ttCard = $("setFsqKey") ? $("setFsqKey").closest(".panel") : ($("setTtKey") && $("setTtKey").closest(".panel")); if(ttCard && !$("setGKey")){ const c2 = document.createElement("div"); c2.className = "panel setcard";
-        c2.innerHTML = '<h2>Avaliações e preços (Google Places)</h2><p class="small muted setsub" style="margin:0">Estrelas, preço médio, telefone e site de restaurantes e hotéis no cartão de detalhe. Usada só se a Foursquare não tiver o local, para gastar o mínimo da quota gratuita.</p><label class="f">Chave da API do Google Places<input type="password" id="setGKey" autocomplete="off"></label><details class="small"><summary>Como obter a chave (grátis até um certo uso)</summary><ol style="padding-left:20px;margin:8px 0;display:flex;flex-direction:column;gap:4px"><li>Abre console.cloud.google.com e cria (ou escolhe) um projeto.</li><li><b>APIs &amp; Services › Library</b>: procura «Places API (New)» e ativa.</li><li><b>Billing</b>: associa um cartão (há quota mensal grátis; dá para pôr um limite de orçamento em «Budgets &amp; alerts»).</li><li><b>APIs &amp; Services › Credentials › Create Credentials › API key</b>: copia a chave e restringe-a à Places API.</li></ol></details><div class="row"><button class="btn primary" id="btnSaveGK">Guardar</button><button class="btn" id="btnTestGK">Testar</button><span class="small muted" id="gkTestRes"></span></div>';
+        c2.innerHTML = '<h2>Avaliações e preços (Google Places)</h2><p class="small muted setsub" style="margin:0">Estrelas, preço médio, telefone e site de restaurantes e hotéis no cartão de detalhe. Usada quando a Foursquare não dá as estrelas, para gastar o mínimo da quota gratuita.</p><label class="f">Chave da API do Google Places<input type="password" id="setGKey" autocomplete="off"></label><details class="small"><summary>Como obter a chave (grátis até um certo uso)</summary><ol style="padding-left:20px;margin:8px 0;display:flex;flex-direction:column;gap:4px"><li>Abre console.cloud.google.com e cria (ou escolhe) um projeto.</li><li><b>APIs &amp; Services › Library</b>: procura «Places API (New)» e ativa.</li><li><b>Billing</b>: associa um cartão (há quota mensal grátis; dá para pôr um limite de orçamento em «Budgets &amp; alerts»).</li><li><b>APIs &amp; Services › Credentials › Create Credentials › API key</b>: copia a chave e restringe-a à Places API.</li></ol></details><div class="row"><button class="btn primary" id="btnSaveGK">Guardar</button><button class="btn" id="btnTestGK">Testar</button><span class="small muted" id="gkTestRes"></span></div>';
         ttCard.after(c2); $("setGKey").value = cfg.gKey || "";
         $("btnSaveGK").onclick = () => { cfg.gKey = $("setGKey").value.trim(); saveCfg(); toast(cfg.gKey ? "Chave do Google Places guardada." : "Chave do Google Places apagada."); };
         $("btnTestGK").onclick = async () => { const r = $("gkTestRes"); const old = cfg.gKey; cfg.gKey = $("setGKey").value.trim(); r.textContent = "A testar…";
@@ -30795,7 +30818,7 @@ body.nvFull #spdW{bottom:84px !important}body.nvFull #ckRua{bottom:150px}
       /* v933: Foursquare (box de casa, grátis) primeiro; Google Places (se houver chave) só se a Foursquare não responder — só quando o cartão de detalhe abre, nunca ao navegar a lista */
       if((g.poi === "r" || g.poi === "d") && (window.__fsqPlace || window.__gPlace) && (!g.rt && !g.pr || !g.tel && !g.web)){ const nome0 = g.name;
         (async () => { let info = window.__fsqPlace ? await window.__fsqPlace(g) : null;
-          if((!info || (!info.rt && !info.pr && !info.tel && !info.web)) && window.__gPlace){ const g2 = await window.__gPlace(g); if(g2) info = Object.assign({}, g2, info && (info.horario || info.categoria || (info.fotos || []).length) ? {horario:info.horario, categoria:info.categoria, fotos:info.fotos} : {}); }
+          if((!info || !info.rt && !info.pr) && window.__gPlace){ const g2 = await window.__gPlace(g); if(g2) info = Object.assign({}, info || {}, {rt:g2.rt, pr:g2.pr, tel:(info && info.tel) || g2.tel, web:(info && info.web) || g2.web}); }
           if(!info || !cart.classList.contains("on") || cart.querySelector("b").textContent !== nome0) return;
           const rt = info.rt || g.rt, pr = info.pr || g.pr; if(rt || pr){ let st = cart.querySelector(".rstC"); const html = (rt ? '<span class="rstS">★ ' + rt.toFixed(1).replace(".", ",") + "</span>" : "") + (pr ? '<span class="rstP">' + "€".repeat(pr) + "</span>" : ""); if(st) st.innerHTML = html; else { st = document.createElement("span"); st.className = "rst rstC"; st.innerHTML = html; S[1].after(st); } }
           const tel = info.tel || g.tel, web = info.web || g.web, parts = [];
@@ -30978,6 +31001,10 @@ window.__ckMud = () => { try{ const d = (car && car.drive_state) || {}, g = RD.g
     mobiliario:["Mobiliário urbano", "Bancos e paragens de autocarro, só onde o mapa os regista.", A("mobiliario", true)],
     imagem:["Tratamento de imagem", "Contraste, cor e brilho do sol mais parecidos com uma fotografia, e arestas mais limpas. No computador também escurece os cantos (debaixo dos beirados, junto aos muros) e a estrada molhada reflete. No carro desliga-se sozinho se faltar fluidez.", {le:() => av("imagem", true), poe:v => poeAv("imagem", v)}],
     perto:["Pormenor ao pé de ti", "Sombras nítidas, relva, folhas nas sebes, lancis, postes e ecopontos à tua volta. Completo no computador e na vista de rua, mais leve no telemóvel, e desligado no Tesla em andamento.", {le:() => av("perto", true), poe:v => poeAv("perto", v)}],
+    chao:["Cores verdadeiras do chão", "A cor dos campos vem da fotografia aérea oficial (DGT), preparada pela box. Precisa da box 1.59.", A("chao", true)],
+    arvFoto:["Árvores nos sítios verdadeiros", "A box procura as copas na fotografia aérea e cada árvore fica onde está. A espécie é escolhida pela região.", A("arvFoto", true)],
+    longe:["Arvoredo ao longe", "Copas simples entre 400 m e 1,2 km. Sai sozinho se o mapa ficar lento.", A("longe", true)],
+    encandeia:["Encandeamento do sol", "Com o sol baixo de frente, a imagem enche-se de luz quente.", A("encandeia", true)],
     flora:["Vegetação junto à estrada", "Searas, vinhas, mato, erva e bosque, onde o mapa diz que existem.", A("flora", true)],
     baixa:["Baixar os prédios que tapam a estrada", "Desligado de origem: os prédios à frente encolhem até passares, o que se nota.", A("baixa", false)],
     traf:["Carros a circular", "Desligado de origem, porque pesa. São inventados, só para dar vida às ruas.", A("traf", false)],
@@ -31005,7 +31032,7 @@ window.__ckMud = () => { try{ const d = (car && car.drive_state) || {}, g = RD.g
   const cartao = (id, t, s, h) => { const c = document.createElement("div"); c.className = "panel setcard"; c.id = id; c.innerHTML = `<h2>${t}</h2><p class="small muted setsub" style="margin:0">${s}</p>${h}`; box.appendChild(c); return c; };
   cartao("m3Asp", "Aspeto do mapa", "Dia e noite, estilo, relevo e chão.", es("tema") + op("simples") + op("relevo") + op("orto"));
   cartao("m3Cam", "Câmara e arranque", "Ângulo, zoom e o que se vê ao iniciar a viagem.", es("vista") + op("zoom") + op("intro") + op("livre"));
-  const obj = cartao("m3Obj", "O que aparece no mapa", "Desligar um destes alivia o mapa.", gr("Paisagem e edifícios") + op("rasto") + op("mon") + op("eol") + op("imagem") + op("perto") + op("flora") + op("telh") + op("casasext") + op("baixa") + gr("Carros e estacionamento") + op("traf") + op("parq") + op("estac") + '<p class="small muted" style="margin:6px 0">Falta um? Toca sem largar no chão do mapa, nesse sítio. Ou, se estiveres lá:</p><button type="button" class="btn" id="m3Es">Criar onde está o carro</button> <button type="button" class="btn" id="m3Eo">Mostrar os escondidos</button>' + gr("Postos em 3D") + op("posto") + op("carga") + gr("Marcas com nome e distância") + op("carr") + op("supe") + op("rest") + gr("Casas à medida") + '<p class="small muted" style="margin:6px 0">As tuas casas, desenhadas a partir de fotografias. Abre o mapa 3D no sítio certo e toca aqui.</p><button type="button" class="btn" id="m3Ca">Pôr ou acertar uma casa</button>' + '<div id="m3Ed">' + gr("Edifícios corrigidos por ti") + '<p class="small muted" style="margin:6px 0"></p><button type="button" class="btn">Apagar correções</button></div>');
+  const obj = cartao("m3Obj", "O que aparece no mapa", "Desligar um destes alivia o mapa.", gr("Paisagem e edifícios") + op("rasto") + op("mon") + op("eol") + op("imagem") + op("perto") + op("flora") + op("chao") + op("arvFoto") + op("longe") + op("encandeia") + op("telh") + op("casasext") + op("baixa") + gr("Carros e estacionamento") + op("traf") + op("parq") + op("estac") + '<p class="small muted" style="margin:6px 0">Falta um? Toca sem largar no chão do mapa, nesse sítio. Ou, se estiveres lá:</p><button type="button" class="btn" id="m3Es">Criar onde está o carro</button> <button type="button" class="btn" id="m3Eo">Mostrar os escondidos</button>' + gr("Postos em 3D") + op("posto") + op("carga") + gr("Marcas com nome e distância") + op("carr") + op("supe") + op("rest") + gr("Casas à medida") + '<p class="small muted" style="margin:6px 0">As tuas casas, desenhadas a partir de fotografias. Abre o mapa 3D no sítio certo e toca aqui.</p><button type="button" class="btn" id="m3Ca">Pôr ou acertar uma casa</button>' + '<div id="m3Ed">' + gr("Edifícios corrigidos por ti") + '<p class="small muted" style="margin:6px 0"></p><button type="button" class="btn">Apagar correções</button></div>');
   const aj = cartao("m3Aj", "Ajudas à condução", "Velocidade, cruzamentos, estacionamento e trajetos habituais.", es("vel") + op("velv") + op("cruz") + op("onde") + op("cans") + op("hab") + op("rel") + '<div class="row"><button type="button" class="btn">Apagar trajetos aprendidos</button></div>');
   const fl = cartao("m3Fl", "Qualidade e fluidez", "Ajuste automático e teste de velocidade.", op("qual") + '<p class="small muted" style="margin:8px 0">Com o carro parado, o teste mede quanto custa cada parte do mapa 3D. Demora cerca de um minuto e o resultado fica no log.</p><div class="row"><button type="button" class="btn">Fazer o teste de fluidez</button></div>');
   aj.querySelector("button").onclick = () => { window.__hab && window.__hab.apaga(); toast("Trajetos apagados deste aparelho."); }; fl.querySelector("button").onclick = () => window.__ckTesteFluidez && window.__ckTesteFluidez();
