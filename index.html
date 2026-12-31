@@ -3708,7 +3708,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v965";
+const APP_VERSION = "v966";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -10793,23 +10793,6 @@ setInterval(() => { if((cfg.radarOn || cfg.tollOn || cfg.radarMap) && !RD.gps &&
   th.onchange = () => { cfg.radarTheme = th.value; saveCfg(); rdLook(); };
   op.oninput = () => { opV.textContent = op.value + "%"; cfg.radarOp = +op.value; rdLook(); };
   op.onchange = () => saveCfg();
-}
-/* v963: botão flutuante de música/rádios por cima do mapa — arrasta-se para qualquer posição, que fica guardada */
-{
-  const b = document.createElement("button"); b.type = "button"; b.id = "nvMusBtn"; b.title = "Música e rádios"; b.setAttribute("aria-label", "Música e rádios"); b.textContent = "🎵"; b.hidden = true; document.body.appendChild(b);
-  const look = () => { const xy = cfg.musBtnXY;
-    if(xy){ b.style.left = Math.max(0, Math.min(innerWidth - 54, xy.x * innerWidth)) + "px"; b.style.top = Math.max(0, Math.min(innerHeight - 54, xy.y * innerHeight)) + "px"; }
-    else { b.style.left = "16px"; b.style.top = Math.max(0, innerHeight - 190) + "px"; } };
-  let dg = null, moved = false;
-  b.addEventListener("pointerdown", e => { const r = b.getBoundingClientRect(); dg = {id:e.pointerId, dx:e.clientX - r.left, dy:e.clientY - r.top, x0:e.clientX, y0:e.clientY}; moved = false; try{ b.setPointerCapture(e.pointerId); }catch(_){} });
-  b.addEventListener("pointermove", e => { if(!dg || e.pointerId !== dg.id) return; if(!moved && Math.hypot(e.clientX - dg.x0, e.clientY - dg.y0) < 9) return; moved = true;
-    const x = Math.max(0, Math.min(innerWidth - b.offsetWidth, e.clientX - dg.dx)), y = Math.max(0, Math.min(innerHeight - b.offsetHeight, e.clientY - dg.dy));
-    b.style.left = x + "px"; b.style.top = y + "px"; });
-  const endDrag = e => { if(!dg || (e && e.pointerId !== dg.id)) return; if(moved){ cfg.musBtnXY = {x: b.offsetLeft / innerWidth, y: b.offsetTop / innerHeight}; saveCfg(); } dg = null; };
-  b.addEventListener("pointerup", endDrag); b.addEventListener("pointercancel", endDrag);
-  b.addEventListener("click", () => { if(moved){ moved = false; return; } show("media"); setTimeout(() => { try{ document.getElementById("radioPanel").scrollIntoView({block:"start"}); const q = document.getElementById("wampQ"); if(q) q.focus(); }catch(e){} }, 60); try{ LZ.log("mapa: música e rádios"); }catch(e){} });
-  setInterval(() => { b.hidden = currentView !== "nav"; }, 500);
-  addEventListener("resize", look); look();
 }
 document.querySelectorAll("[data-app]").forEach(b => b.onclick = () => openApp(b.dataset.app));
 let navRecent = LS.get("navRecent", []);
@@ -25501,11 +25484,6 @@ dialog[open],.epgdlg:not([hidden]),.trkdlg:not([hidden]){animation:ckIn .18s eas
 #nvAlerts .na b{flex:1;min-width:0;font-weight:600}#nvAlerts .na small{color:var(--muted);white-space:nowrap}
 #nvAlerts .na.bad{border-color:#ff6b6b66}
 .wzChip{position:absolute;left:12px;bottom:12px;z-index:500;padding:6px 12px;border-radius:999px;background:#000b;color:#fff;font:600 13px/1.2 system-ui,sans-serif}
-/* v963: botão flutuante de música/rádios no mapa — arrastável, posição guardada */
-#nvMusBtn{position:fixed;z-index:900;width:54px;height:54px;border-radius:50%;background:rgba(12,17,26,.92);border:1px solid #ffffff2a;box-shadow:0 10px 26px #0007;display:grid;place-items:center;font-size:24px;color:#fff;cursor:grab;touch-action:none;-webkit-user-select:none;user-select:none;padding:0}
-#nvMusBtn:active{cursor:grabbing}
-#nvMusBtn[hidden]{display:none}
-body.nvFull #nvMusBtn{z-index:1200}
 </style>
 <script>
 (function(){
@@ -30508,6 +30486,28 @@ body.nvFull #nvMediaSrch{left:18px !important;bottom:178px !important;transform:
   bar.appendChild(bT);
   aplicaMini(!!LS.get("nvMediaMini", false));
 }catch(e){ console.log("v944 barra de média maior/esconder", e); } })();
+</script>
+<script>/* v966: a barra de média (com a lupa) nunca fica em frente aos botões do mapa, e arrasta-se para onde se quiser. Um sítio para o mapa normal e outro para o ecrã total */
+(function(){ try{
+  const bar = document.getElementById("nvMedia"), mb = document.querySelector(".navmapbox"), box = document.getElementById("nvMediaSrch"); if(!bar || !mb) return;
+  bar.style.touchAction = "none"; bar.style.userSelect = bar.style.webkitUserSelect = "none";
+  const modo = () => document.body.classList.contains("nvFull") ? "f" : "n", poe = (el, k, v) => el.style.setProperty(k, v, "important"), lim = (v, a, b) => Math.max(a, Math.min(Math.max(a, b), v));
+  /* zona livre: do topo do mapa até à fila de botões */
+  const zona = () => { const m = mb.getBoundingClientRect(), t = mb.querySelector(".nvmapbtns"), r = t && t.getBoundingClientRect(); let H = mb.clientHeight; if(r && r.height && r.top - m.top > H / 2) H = Math.min(H, r.top - m.top); return {W:mb.clientWidth, H, m}; };
+  let dg = null, fim = 0;
+  const srch = (x, y, z) => { if(!box || !box.classList.contains("on")) return; const h = bar.offsetHeight, cima = y - 16, baixo = z.H - y - h - 16, up = cima >= baixo, w = bar.offsetWidth, lado = Math.max(cima, baixo) < 150 && z.W - w - 24 >= 200; poe(box, "right", "auto"); poe(box, "box-sizing", "border-box"); poe(box, "max-width", lado ? (z.W - w - 24) + "px" : "none"); if(lado){ /* mapa baixinho: abre ao lado da barra */ poe(box, "max-height", (z.H - 16) + "px"); poe(box, "bottom", "auto"); poe(box, "top", "8px"); poe(box, "left", (x > (z.W - w) / 2 ? Math.max(8, x - 8 - box.offsetWidth) : lim(x + w + 8, 8, z.W - box.offsetWidth - 8)) + "px"); return; } poe(box, "max-height", Math.max(120, up ? cima : baixo) + "px"); poe(box, "left", lim(x, 8, z.W - box.offsetWidth - 8) + "px"); if(up){ poe(box, "top", "auto"); poe(box, "bottom", (mb.clientHeight - y + 8) + "px"); } else { poe(box, "bottom", "auto"); poe(box, "top", (y + h + 8) + "px"); } };
+  const mete = (x, y, z) => { x = lim(x, 8, z.W - bar.offsetWidth - 8); y = lim(y, 8, z.H - bar.offsetHeight - 8); poe(bar, "left", x + "px"); poe(bar, "top", y + "px"); poe(bar, "right", "auto"); poe(bar, "bottom", "auto"); srch(x, y, z); return [x, y]; };
+  const arruma = () => { if(dg && dg.on) return; const z = zona(); if(!z.W || !bar.offsetWidth) return; const p = (cfg.nvMediaXY || {})[modo()], w = bar.offsetWidth, h = bar.offsetHeight;
+    if(p) return void mete(p[0] * (z.W - w), p[1] * (z.H - h), z);
+    const s = document.getElementById("spdW"), r = s && s.getBoundingClientRect(); mete(16, (r && r.height ? Math.min(z.H, r.top - z.m.top) : z.H) - h - 10, z); };   /* de origem: por cima do velocímetro */
+  bar.addEventListener("pointerdown", e => { if(e.button) return; const r = bar.getBoundingClientRect(); dg = {id:e.pointerId, dx:e.clientX - r.left, dy:e.clientY - r.top, x0:e.clientX, y0:e.clientY, on:false}; });
+  addEventListener("pointermove", e => { if(!dg || e.pointerId !== dg.id) return; if(!dg.on){ if(Math.hypot(e.clientX - dg.x0, e.clientY - dg.y0) < 10) return; dg.on = true; try{ bar.setPointerCapture(e.pointerId); }catch(x){} } const z = zona(); dg.p = mete(e.clientX - z.m.left - dg.dx, e.clientY - z.m.top - dg.dy, z); });
+  const larga = e => { if(!dg || e.pointerId !== dg.id) return; if(dg.on){ fim = Date.now(); const z = zona(); if(dg.p){ cfg.nvMediaXY = Object.assign({}, cfg.nvMediaXY, {[modo()]:[+(dg.p[0] / Math.max(1, z.W - bar.offsetWidth)).toFixed(4), +(dg.p[1] / Math.max(1, z.H - bar.offsetHeight)).toFixed(4)]}); saveCfg(); } } dg = null; };
+  addEventListener("pointerup", larga); addEventListener("pointercancel", larga);
+  bar.addEventListener("click", e => { if(Date.now() - fim < 350){ e.stopPropagation(); e.preventDefault(); } else setTimeout(arruma, 0); }, true);   /* largar não conta como toque num botão */
+  addEventListener("resize", () => setTimeout(arruma, 120)); new MutationObserver(() => setTimeout(arruma, 60)).observe(document.body, {attributes:true, attributeFilter:["class"]});
+  setInterval(() => { if(!document.hidden && currentView === "nav") arruma(); }, 1000); arruma();
+}catch(e){ console.log("v966 mover barra de média", e); } })();
 </script>
 <style>
 /* v866: em ecrãs estreitos ou baixos a barra de cima desliza em vez de alargar a página (o telemóvel encolhia tudo e ficavam margens pretas) */
