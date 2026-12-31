@@ -3708,7 +3708,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v974";
+const APP_VERSION = "v975";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -30434,9 +30434,11 @@ body.nvFull #nvFullInfo .fi span{font-size:10px !important}
     /* "L" sozinho é a função do idioma (cfg.lang), não o Leaflet: tem de se ir buscar explicitamente ao window */
     let TG = null, TL = null;
     const _plan = nvPlan;
-    nvPlan = async function(){
+    /* v975: ao recalcular a meio da viagem o rasto fica; só recomeça numa viagem nova */
+    const _st = nvStart; nvStart = function(){ try{ if(!nv.active && window.__ckRasto) window.__ckRasto.limpa(); }catch(e){} return _st.apply(this, arguments); }; $("nvStart").onclick = () => nvStart();
+    nvPlan = async function(d, re){
       const ok = await _plan.apply(this, arguments);
-      try{ if(ok && nvMap && window.L){ if(TG) nvMap.removeLayer(TG); TG = window.L.layerGroup().addTo(nvMap); TL = null; } }catch(e){}
+      try{ if(ok && nvMap && window.L){ if(TG && re && nv.active) return ok; if(TG) nvMap.removeLayer(TG); TG = window.L.layerGroup().addTo(nvMap); TL = null; } }catch(e){}
       return ok;
     };
     const _onPos = nvOnPos;
@@ -30971,6 +30973,7 @@ window.__ckMud = () => { try{ const d = (car && car.drive_state) || {}, g = RD.g
     intro:["Ver o trajeto todo ao iniciar", "Mostra o percurso inteiro visto de cima e desce até ao carro.", N("introOff")],
     livre:["Mapa 3D sem viagem", "Mostra o 3D à volta do carro mesmo sem percurso. É o botão «3D» do mapa.", {le:() => cfg.mapa3dLivre == null ? !window.__FONE : !!cfg.mapa3dLivre, poe:v => { cfg.mapa3dLivre = v; }}],
     mon:["Monumentos e estádios", "Castelo de Silves, Torre de Belém, Cristo Rei, Estádio da Luz e outros, quando passas perto.", A("mon", true)],
+    rasto:["Rasto com cores", "O caminho que já fizeste, pintado pela velocidade: verde até 50 km/h, amarelo até 90, laranja até 120 e vermelho acima.", A("rasto", true)],
     eol:["Turbinas eólicas", "As dos parques eólicos, no sítio certo e com as pás a rodar. Veem-se até 14 km.", A("eol", true)],
     mobiliario:["Mobiliário urbano", "Bancos e paragens de autocarro, só onde o mapa os regista.", A("mobiliario", true)],
     imagem:["Tratamento de imagem", "Contraste, cor e brilho do sol mais parecidos com uma fotografia, e arestas mais limpas. No computador também escurece os cantos (debaixo dos beirados, junto aos muros) e a estrada molhada reflete. No carro desliga-se sozinho se faltar fluidez.", {le:() => av("imagem", true), poe:v => poeAv("imagem", v)}],
@@ -31002,7 +31005,7 @@ window.__ckMud = () => { try{ const d = (car && car.drive_state) || {}, g = RD.g
   const cartao = (id, t, s, h) => { const c = document.createElement("div"); c.className = "panel setcard"; c.id = id; c.innerHTML = `<h2>${t}</h2><p class="small muted setsub" style="margin:0">${s}</p>${h}`; box.appendChild(c); return c; };
   cartao("m3Asp", "Aspeto do mapa", "Dia e noite, estilo, relevo e chão.", es("tema") + op("simples") + op("relevo") + op("orto"));
   cartao("m3Cam", "Câmara e arranque", "Ângulo, zoom e o que se vê ao iniciar a viagem.", es("vista") + op("zoom") + op("intro") + op("livre"));
-  const obj = cartao("m3Obj", "O que aparece no mapa", "Desligar um destes alivia o mapa.", gr("Paisagem e edifícios") + op("mon") + op("eol") + op("imagem") + op("perto") + op("flora") + op("telh") + op("casasext") + op("baixa") + gr("Carros e estacionamento") + op("traf") + op("parq") + op("estac") + '<p class="small muted" style="margin:6px 0">Falta um? Toca sem largar no chão do mapa, nesse sítio. Ou, se estiveres lá:</p><button type="button" class="btn" id="m3Es">Criar onde está o carro</button> <button type="button" class="btn" id="m3Eo">Mostrar os escondidos</button>' + gr("Postos em 3D") + op("posto") + op("carga") + gr("Marcas com nome e distância") + op("carr") + op("supe") + op("rest") + gr("Casas à medida") + '<p class="small muted" style="margin:6px 0">As tuas casas, desenhadas a partir de fotografias. Abre o mapa 3D no sítio certo e toca aqui.</p><button type="button" class="btn" id="m3Ca">Pôr ou acertar uma casa</button>' + '<div id="m3Ed">' + gr("Edifícios corrigidos por ti") + '<p class="small muted" style="margin:6px 0"></p><button type="button" class="btn">Apagar correções</button></div>');
+  const obj = cartao("m3Obj", "O que aparece no mapa", "Desligar um destes alivia o mapa.", gr("Paisagem e edifícios") + op("rasto") + op("mon") + op("eol") + op("imagem") + op("perto") + op("flora") + op("telh") + op("casasext") + op("baixa") + gr("Carros e estacionamento") + op("traf") + op("parq") + op("estac") + '<p class="small muted" style="margin:6px 0">Falta um? Toca sem largar no chão do mapa, nesse sítio. Ou, se estiveres lá:</p><button type="button" class="btn" id="m3Es">Criar onde está o carro</button> <button type="button" class="btn" id="m3Eo">Mostrar os escondidos</button>' + gr("Postos em 3D") + op("posto") + op("carga") + gr("Marcas com nome e distância") + op("carr") + op("supe") + op("rest") + gr("Casas à medida") + '<p class="small muted" style="margin:6px 0">As tuas casas, desenhadas a partir de fotografias. Abre o mapa 3D no sítio certo e toca aqui.</p><button type="button" class="btn" id="m3Ca">Pôr ou acertar uma casa</button>' + '<div id="m3Ed">' + gr("Edifícios corrigidos por ti") + '<p class="small muted" style="margin:6px 0"></p><button type="button" class="btn">Apagar correções</button></div>');
   const aj = cartao("m3Aj", "Ajudas à condução", "Velocidade, cruzamentos, estacionamento e trajetos habituais.", es("vel") + op("velv") + op("cruz") + op("onde") + op("cans") + op("hab") + op("rel") + '<div class="row"><button type="button" class="btn">Apagar trajetos aprendidos</button></div>');
   const fl = cartao("m3Fl", "Qualidade e fluidez", "Ajuste automático e teste de velocidade.", op("qual") + '<p class="small muted" style="margin:8px 0">Com o carro parado, o teste mede quanto custa cada parte do mapa 3D. Demora cerca de um minuto e o resultado fica no log.</p><div class="row"><button type="button" class="btn">Fazer o teste de fluidez</button></div>');
   aj.querySelector("button").onclick = () => { window.__hab && window.__hab.apaga(); toast("Trajetos apagados deste aparelho."); }; fl.querySelector("button").onclick = () => window.__ckTesteFluidez && window.__ckTesteFluidez();
@@ -31447,6 +31450,9 @@ html.ckFone body:not(.nvFull) #fsdZoomUi button:is([data-z="0"],[data-ph],[data-
 html.ckFone body:not(.nvFull) #fsdZoomUi{padding:4px;gap:2px;right:8px}
 html.ckFone body:not(.nvFull) #fsdZoomUi button{width:36px;height:36px}
 }
+#fsdZoomUi button[data-rs].lig{background:#ffffff26;box-shadow:0 0 0 2px #ffffff40}#fsdZoomUi button[data-rs]:not(.lig) svg{opacity:.4}
+@media (max-height:430px) and (orientation:landscape){ body.nvFull #fsdZoomUi button[data-ph]{display:none !important} }
+@media (max-height:340px){ body.nvFull #fsdZoomUi button[data-rl]{display:none !important} }
 @media (max-width:619px) and (max-height:660px){ html.ckFone body.nvFull #fsdZoomUi button:is([data-ph],[data-z="0"],[data-th]){display:none !important} html.ckFone body.nvFull #fsdZoomUi button{width:38px;height:38px} }
 </style>
 <script>if(window.__FONE) document.documentElement.classList.add("ckFone");</script>
