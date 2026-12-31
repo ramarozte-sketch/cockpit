@@ -3708,7 +3708,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v962";
+const APP_VERSION = "v963";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -10793,6 +10793,23 @@ setInterval(() => { if((cfg.radarOn || cfg.tollOn || cfg.radarMap) && !RD.gps &&
   th.onchange = () => { cfg.radarTheme = th.value; saveCfg(); rdLook(); };
   op.oninput = () => { opV.textContent = op.value + "%"; cfg.radarOp = +op.value; rdLook(); };
   op.onchange = () => saveCfg();
+}
+/* v963: botão flutuante de música/rádios por cima do mapa — arrasta-se para qualquer posição, que fica guardada */
+{
+  const b = document.createElement("button"); b.type = "button"; b.id = "nvMusBtn"; b.title = "Música e rádios"; b.setAttribute("aria-label", "Música e rádios"); b.textContent = "🎵"; b.hidden = true; document.body.appendChild(b);
+  const look = () => { const xy = cfg.musBtnXY;
+    if(xy){ b.style.left = Math.max(0, Math.min(innerWidth - 54, xy.x * innerWidth)) + "px"; b.style.top = Math.max(0, Math.min(innerHeight - 54, xy.y * innerHeight)) + "px"; }
+    else { b.style.left = "16px"; b.style.top = Math.max(0, innerHeight - 190) + "px"; } };
+  let dg = null, moved = false;
+  b.addEventListener("pointerdown", e => { const r = b.getBoundingClientRect(); dg = {id:e.pointerId, dx:e.clientX - r.left, dy:e.clientY - r.top, x0:e.clientX, y0:e.clientY}; moved = false; try{ b.setPointerCapture(e.pointerId); }catch(_){} });
+  b.addEventListener("pointermove", e => { if(!dg || e.pointerId !== dg.id) return; if(!moved && Math.hypot(e.clientX - dg.x0, e.clientY - dg.y0) < 9) return; moved = true;
+    const x = Math.max(0, Math.min(innerWidth - b.offsetWidth, e.clientX - dg.dx)), y = Math.max(0, Math.min(innerHeight - b.offsetHeight, e.clientY - dg.dy));
+    b.style.left = x + "px"; b.style.top = y + "px"; });
+  const endDrag = e => { if(!dg || (e && e.pointerId !== dg.id)) return; if(moved){ cfg.musBtnXY = {x: b.offsetLeft / innerWidth, y: b.offsetTop / innerHeight}; saveCfg(); } dg = null; };
+  b.addEventListener("pointerup", endDrag); b.addEventListener("pointercancel", endDrag);
+  b.addEventListener("click", () => { if(moved){ moved = false; return; } show("media"); setTimeout(() => { try{ document.getElementById("radioPanel").scrollIntoView({block:"start"}); const q = document.getElementById("wampQ"); if(q) q.focus(); }catch(e){} }, 60); try{ LZ.log("mapa: música e rádios"); }catch(e){} });
+  setInterval(() => { b.hidden = currentView !== "nav"; }, 500);
+  addEventListener("resize", look); look();
 }
 document.querySelectorAll("[data-app]").forEach(b => b.onclick = () => openApp(b.dataset.app));
 let navRecent = LS.get("navRecent", []);
@@ -25484,6 +25501,11 @@ dialog[open],.epgdlg:not([hidden]),.trkdlg:not([hidden]){animation:ckIn .18s eas
 #nvAlerts .na b{flex:1;min-width:0;font-weight:600}#nvAlerts .na small{color:var(--muted);white-space:nowrap}
 #nvAlerts .na.bad{border-color:#ff6b6b66}
 .wzChip{position:absolute;left:12px;bottom:12px;z-index:500;padding:6px 12px;border-radius:999px;background:#000b;color:#fff;font:600 13px/1.2 system-ui,sans-serif}
+/* v963: botão flutuante de música/rádios no mapa — arrastável, posição guardada */
+#nvMusBtn{position:fixed;z-index:900;width:54px;height:54px;border-radius:50%;background:rgba(12,17,26,.92);border:1px solid #ffffff2a;box-shadow:0 10px 26px #0007;display:grid;place-items:center;font-size:24px;color:#fff;cursor:grab;touch-action:none;-webkit-user-select:none;user-select:none;padding:0}
+#nvMusBtn:active{cursor:grabbing}
+#nvMusBtn[hidden]{display:none}
+body.nvFull #nvMusBtn{z-index:1200}
 </style>
 <script>
 (function(){
