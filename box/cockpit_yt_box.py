@@ -17,7 +17,7 @@ import urllib.error, urllib.parse, urllib.request
 try: import gzip
 except ImportError: gzip = None   # imagem sem python3-compression: o mapa fica só em memória
 
-VERSION = "1.59"
+VERSION = "1.60"
 CONF = os.environ.get("COCKPIT_YT_CONF", "/etc/cockpit-yt.conf")
 ALPH = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 MAXH = 480
@@ -104,6 +104,116 @@ def http(url, headers=None, data=None, method=None, timeout=20):
         return r.status, r.headers, r
     except urllib.error.HTTPError as e:
         return e.code, e.headers, e
+
+# ------------------------------------------------------------------ v1.60: dados de um restaurante ou hotel sem contas nem chaves:
+# OpenStreetMap (telefone, site, categoria do hotel) e os dados que o próprio site publica para os motores de busca (schema.org: avaliação, preço, horário)
+SIT = {"c": None, "lk": threading.Lock()}
+def _sit_f(): return os.path.join(mapa_dir() or LUG_DIR, "sitios.json")
+def _nm(s):
+    import unicodedata
+    return re.sub(r"[^a-z0-9]", "", unicodedata.normalize("NFKD", str(s or "")).encode("ascii", "ignore").decode().lower())
+
+def _publico(u):
+    """só endereços públicos da internet: nunca a rede de casa"""
+    import ipaddress
+    q = urllib.parse.urlsplit(u)
+    if q.scheme not in ("http", "https") or not q.hostname or q.port not in (None, 80, 443): return False
+    try: ips = {i[4][0] for i in socket.getaddrinfo(q.hostname, q.port or 443, type=socket.SOCK_STREAM)}
+    except Exception: return False
+    return bool(ips) and all(ipaddress.ip_address(i.split("%")[0]).is_global for i in ips)
+
+class _SoPublico(urllib.request.HTTPRedirectHandler):
+    max_redirections = 4
+    def redirect_request(self, req, fp, code, msg, hd, nu):
+        if not _publico(nu): raise IOError("endereço não permitido")
+        return super().redirect_request(req, fp, code, msg, hd, nu)
+SIT_AB = urllib.request.build_opener(urllib.request.ProxyHandler({}), urllib.request.HTTPSHandler(context=CTX), _SoPublico)
+
+def _preco_nivel(p, hotel):
+    """«€€», «$$» ou «15-25 €» -> 1 a 4"""
+    p = str(p or "").strip()
+    m = re.fullmatch(r"\s*([€$£])\1{0,3}\s*", p)
+    if m: return len(p.strip())
+    v = [float(x.replace(",", ".")) for x in re.findall(r"\d+(?:[.,]\d{1,2})?", p)]
+    v = [x for x in v if 1 <= x <= 2000]
+    if not v or hotel: return None
+    x = sum(v[:2]) / len(v[:2]); return 1 if x < 13 else 2 if x < 28 else 3 if x < 50 else 4
+
+def _schema(t, hotel):
+    """dados schema.org de uma página: {rt, nr, pr, precoTxt, tel, horario}"""
+    o = {}
+    def num(x):
+        try: return float(str(x).replace(",", "."))
+        except Exception: return None
+    def ve(d, f=0):
+        if f > 6: return
+        if isinstance(d, list):
+            for x in d[:60]: ve(x, f + 1)
+            return
+        if not isinstance(d, dict): return
+        T = d.get("@type"); T = " ".join(map(str, T)) if isinstance(T, list) else str(T or "")
+        if re.search(r"Restaurant|Hotel|Lodging|FoodEstablishment|LocalBusiness|Cafe|Bakery|BarOrPub|Hostel|Motel|BedAndBreakfast|Resort", T):
+            a = d.get("aggregateRating"); a = a[0] if isinstance(a, list) and a else a
+            if isinstance(a, dict) and "rt" not in o:
+                v, mx = num(a.get("ratingValue")), num(a.get("bestRating")) or None; n = num(a.get("ratingCount") or a.get("reviewCount"))
+                if v and v > 0:
+                    mx = mx or (5 if v <= 5 else 10 if v <= 10 else 100)
+                    if v <= mx: o["rt"] = round(v / mx * 5, 1); o["nr"] = int(n) if n else 0
+            if d.get("priceRange") and "precoTxt" not in o:
+                o["precoTxt"] = str(d["priceRange"])[:24]; n = _preco_nivel(d["priceRange"], hotel)
+                if n: o["pr"] = n
+            if d.get("telephone") and "tel" not in o: o["tel"] = str(d["telephone"])[:24]
+            h = d.get("openingHours")
+            if h and "horario" not in o: o["horario"] = ("; ".join(map(str, h)) if isinstance(h, list) else str(h))[:120]
+        for k in ("@graph", "mainEntity", "department", "itemReviewed", "about", "publisher"):
+            if k in d: ve(d[k], f + 1)
+    for m in re.findall(r"<script[^>]+application/ld\+json[^>]*>(.*?)</script>", t, re.S | re.I)[:12]:
+        try: ve(json.loads(m.strip(), strict=False))
+        except Exception: continue
+    return o
+
+def _sit_osm(nome, lat, lon):
+    k = _nm(nome); Q = '[out:json][timeout:12];nwr(around:90,%.6f,%.6f)["name"];out tags 60;' % (lat, lon)
+    for u in OVP[:3]:
+        try:
+            rq = urllib.request.Request(u, data=urllib.parse.urlencode({"data": Q}).encode(), headers={"User-Agent": "cockpit-box/" + VERSION})
+            with urllib.request.urlopen(rq, timeout=9, context=CTX) as r: L = json.loads(r.read(400000)).get("elements") or []
+            for ex in (True, False):
+                for e in L:
+                    t = e.get("tags") or {}; n = _nm(t.get("name"))
+                    if (t.get("amenity") or t.get("tourism") or t.get("shop")) and (n == k if ex else len(n) > 4 and len(k) > 4 and (n in k or k in n)): return t
+            return {}
+        except Exception: continue
+    return None
+
+def sitio_livre(nome, lat, lon):
+    if not nome or not lat: return {"ok": False}
+    ck = "%s|%.3f,%.3f" % (_nm(nome), lat, lon); ag = time.time()
+    with SIT["lk"]:
+        if SIT["c"] is None:
+            try:
+                with open(_sit_f(), encoding="utf-8") as f: SIT["c"] = json.load(f)
+            except Exception: SIT["c"] = {}
+        v = SIT["c"].get(ck)
+    if v and ag - v["t"] < 14 * 86400: return v["d"]
+    t = _sit_osm(nome, lat, lon)
+    if t is None: return {"ok": False, "erro": "OpenStreetMap sem resposta"}
+    web = (t.get("website") or t.get("contact:website") or t.get("url") or "").split(";")[0].strip()
+    if web and not re.match(r"https?://", web): web = "http://" + web
+    hotel = bool(t.get("tourism")); d = {"ok": True, "tel": (t.get("phone") or t.get("contact:phone") or t.get("contact:mobile") or "").split(";")[0].strip(), "web": web, "horario": t.get("opening_hours") or "", "estrelas": t.get("stars") or ""}
+    if web and not re.search(r"(facebook|instagram|tripadvisor|booking|google)\.", web) and _publico(web):
+        try:
+            with SIT_AB.open(urllib.request.Request(web, headers={"User-Agent": "Mozilla/5.0 (compatible; cockpit-box/%s)" % VERSION, "Accept": "text/html", "Accept-Language": "pt"}), timeout=8) as r:
+                x = _schema(r.read(1500000).decode("utf-8", "replace"), hotel) if "html" in (r.headers.get("Content-Type") or "") else {}
+            for a, b in x.items():
+                if not d.get(a): d[a] = b
+        except Exception as e: ylog("sitio: %s" % type(e).__name__)
+    with SIT["lk"]:
+        C = SIT["c"]; C[ck] = {"t": int(ag), "d": d}
+        while len(C) > 3000: C.pop(next(iter(C)))
+        try: _guarda(_sit_f(), json.dumps(C, ensure_ascii=False, separators=(",", ":")).encode())
+        except Exception: pass
+    return d
 
 def get_bytes(url, ua, a=None, b=None, timeout=20, tries=3):
     last = None
@@ -679,6 +789,10 @@ def _route(resp, q, tok):
             try: lon = float(qs.get("lon") or 0)
             except ValueError: lon = 0
             resp.full(200, "application/json; charset=utf-8", json.dumps(fsq_place(qs.get("nome", ""), lat, lon), ensure_ascii=False)); return
+        if route == "sitio":
+            try: lat, lon = float(qs.get("lat") or 0), float(qs.get("lon") or 0)
+            except ValueError: lat = lon = 0
+            resp.full(200, "application/json; charset=utf-8", json.dumps(sitio_livre(qs.get("nome", "")[:120], lat, lon), ensure_ascii=False)); return
         if route == "yl" and qs.get("url"):
             proxy_any(resp, qs["url"], UA_IOS, rng); return
         resp.full(404, "text/plain", "nao encontrado")
