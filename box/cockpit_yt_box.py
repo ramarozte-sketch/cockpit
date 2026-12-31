@@ -17,7 +17,7 @@ import urllib.error, urllib.parse, urllib.request
 try: import gzip
 except ImportError: gzip = None   # imagem sem python3-compression: o mapa fica só em memória
 
-VERSION = "1.56"
+VERSION = "1.57"
 CONF = os.environ.get("COCKPIT_YT_CONF", "/etc/cockpit-yt.conf")
 ALPH = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 MAXH = 480
@@ -2185,6 +2185,13 @@ def _ms_urls(qk):
         if not txt: raise er or IOError("sem lista")
         with open(p + ".n", "w", encoding="utf-8") as f: f.write(txt)
         os.replace(p + ".n", p)
+    if qk == "pt":   # todos os ladrilhos de Portugal continental
+        R = csv.reader(txt.splitlines()); H = [c.strip().lower() for c in next(R)]; il, iq = H.index("location"), H.index("quadkey"); O = []
+        for i in range(12):
+            for j in range(8):
+                O.append(_ms_quadkey(36.95 + i * .47, -9.5 + j * .46))
+        T = {r[iq].strip().zfill(9) for r in R if len(r) > max(il, iq) and r[il].strip().lower() == "portugal"}
+        return [k for k in dict.fromkeys(O) if k in T]
     R = csv.reader(txt.splitlines()); H = [c.strip().lower() for c in next(R)]; iq, iu = H.index("quadkey"), H.index("url")
     return [r[iu].strip() for r in R if len(r) > max(iq, iu) and r[iq].strip().zfill(9) == qk]
 
@@ -2227,7 +2234,7 @@ def ms_processo(qk):
         try: os.remove(er)
         except OSError: pass
         L = sorted((e for e in os.scandir(p) if e.is_dir() and e.name.isdigit()), key=lambda e: e.stat().st_mtime)
-        for e in L[:-(12 if not p.startswith("/tmp/") else 1)]: shutil.rmtree(e.path, ignore_errors=True)
+        for e in L[:-(70 if not p.startswith("/tmp/") else 1)]: shutil.rmtree(e.path, ignore_errors=True)
     except Exception as e:
         shutil.rmtree(tmp, ignore_errors=True)
         with open(er, "w", encoding="utf-8") as f: f.write(("%s: %s" % (type(e).__name__, e))[:160])
@@ -2249,13 +2256,41 @@ def _ms_estado(qk):
         with open(er, encoding="utf-8") as f: return "erro", f.read()
     return "espera", ""
 
+def _ms_antes():
+    """v1.57: vai buscar as casas do país todo antes de serem precisas, um ladrilho de cada vez, a começar pela zona onde o carro anda; só com disco e com a box livre"""
+    time.sleep(240)
+    while True:
+        try:
+            import shutil
+            p = _ms_pasta()
+            if not p or p.startswith("/tmp/"): return
+            L = _ms_urls("pt"); u = sorted(_usos().items(), key=lambda q: -q[1][0])[:1]; la, lo = [float(c) for c in u[0][0].split(",")] if u else (37.2, -8.3)
+            c = {}
+            for i in range(12):
+                for j in range(8):
+                    y, x = 36.95 + i * .47, -9.5 + j * .46; c.setdefault(_ms_quadkey(y, x), math.hypot(y - la, (x - lo) * .8))
+            falta = 0
+            for qk in sorted(L, key=lambda k: c.get(k, 99)):
+                while _at_ocupada() or MS_P:
+                    time.sleep(60)
+                    for k in list(MS_P): _ms_estado(k)
+                if shutil.disk_usage(p).free < 3 << 30: return ylog("casasms: disco quase cheio, não adianta mais zonas")
+                e, _ = _ms_estado(qk)
+                while e == "espera": time.sleep(5); e, _ = _ms_estado(qk)
+                if e == "erro": falta += 1; time.sleep(60)
+                if falta >= 4: break
+                time.sleep(3)
+            if not falta: ylog("casasms: casas do país todo prontas (%d zonas)" % len(L)); time.sleep(20 * 86400); continue
+        except Exception as e: ylog("casasms: adiantar falhou: %s" % type(e).__name__)
+        time.sleep(3 * 3600)
+
 def casasms(h, q):
     try:
         ln = int(h.headers.get("Content-Length") or 0)
         if not 0 < ln <= 2000: raise ValueError("tamanho")
         o = json.loads(h.rfile.read(ln).decode()); la, lo = float(o.get("la")), float(o.get("lo"))
         if not _tel_dentro(la, lo): return _json_out(h, 200, {"ok": True, "b": []})
-        ky = 110540; kx = 111320 * math.cos(math.radians(la)); D = 700; a, b = D / ky, D / kx; O = []; esp = 0; mal = ""
+        ky = 110540; kx = 111320 * math.cos(math.radians(la)); D = max(300, min(1500, float(o.get("r") or 700))); a, b = D / ky, D / kx; O = []; esp = 0; mal = ""
         for qk in sorted({_ms_quadkey(la + i * a, lo + j * b) for i in (-1, 1) for j in (-1, 1)}):
             e, t = _ms_estado(qk)
             if e == "espera": esp = 1
@@ -2271,7 +2306,7 @@ def casasms(h, q):
                         x, y = l.split(";", 1)[0].split(","); d = math.hypot((float(x) - la) * ky, (float(y) - lo) * kx)
                         if d < D: O.append((d, l))
         O.sort()
-        return _json_out(h, 200, {"ok": True, "b": [[[float(v) for v in q.split(",")] for q in l.split(";")] for _, l in O[:1200]], "espera": esp, "erro": mal})
+        return _json_out(h, 200, {"ok": True, "b": [[[float(v) for v in q.split(",")] for q in l.split(";")] for _, l in O[:3500]], "espera": esp, "erro": mal})
     except Exception as e:
         h.close_connection = True; return _json_out(h, 500, {"ok": False, "motivo": type(e).__name__})
 
@@ -3660,6 +3695,7 @@ def start_box_disk():
     threading.Thread(target=lan_server, args=(c,), daemon=True).start()
     threading.Thread(target=vigia_avisos, args=(c,), daemon=True).start()
     threading.Thread(target=_mapa_noite, daemon=True).start()
+    threading.Thread(target=_ms_antes, daemon=True).start()
     if c.get("turn", "1") != "0" and c.get("chave", "").strip() and c.get("dominio", "").strip():
         try:
             import turn_box
