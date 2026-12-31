@@ -3708,7 +3708,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v968";
+const APP_VERSION = "v969";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -11137,8 +11137,8 @@ function nvOnPos(lat, lon, src){
   const pr = nvProject(lat, lon);
   /* v836/v841: fora do percurso = longe da linha (30 m, ou mais se o GPS for impreciso) OU já noutra rua: a mais de 12 m e com outro rumo, ou em sentido contrário.
      Antes só dava por isso aos 40 m e com 3 s: na prática, 50 a 70 m depois do cruzamento */
-  const now = Date.now(), H = typeof RDV !== "undefined" && RDV.hist[RDV.hist.length - 1], acc = H && H.acc || 0, lim = Math.max(30, Math.min(90, acc * 1.3)), g = RD.gps, kmh = g && now - g.t < 5000 ? g.kmh : null, hd = nvHeading();
-  const rumoMau = kmh != null && kmh > 8 && acc < 20 && nvAligned(lat, lon, hd) === false, outra = rumoMau && pr.d > Math.max(12, acc), contra = rumoMau && !outra;
+  const now = Date.now(), H = typeof RDV !== "undefined" && RDV.hist[RDV.hist.length - 1], acc = H && H.acc || 0, lim = window.__ckTunel ? 150 : Math.max(30, Math.min(90, acc * 1.3)), g = RD.gps, kmh = g && now - g.t < 5000 ? g.kmh : null, hd = nvHeading();
+  const rumoMau = !window.__ckTunel && kmh != null && kmh > 8 && acc < 20 && nvAligned(lat, lon, hd) === false, outra = rumoMau && pr.d > Math.max(12, acc), contra = rumoMau && !outra;
   if(pr.d > lim || outra || contra){ nv.off++; if(nv.off === 1){ nv.offT = now; nv.offP = [lat, lon, hd]; } nv.onT = 0; const n = nv.rrN || 0;
     /* v857: ao 3.º desvio seguido é porque vais por outro caminho de propósito: cala as instruções e só recalcula quando seguires em frente
        120 m sem mudar de direção (ou ao fim de 45 s). Antes eram 7 recálculos em 3 minutos */

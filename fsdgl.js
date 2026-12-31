@@ -997,18 +997,20 @@
   const PAS = {x:0, y:0, hd:null, t:0};
   const pasPose = (now, ll) => { const G = segGrid(), h0 = window.__nvHead ? window.__nvHead() : 0, hr = h0 * Math.PI / 180, kx = KX(ll.lat), dt = PAS.t ? Math.min(300, now - PAS.t) : 9999; PAS.t = now; let b = null;
     if(G){ const L = G.get(Math.floor(ll.lat / SGC) + "," + Math.floor(ll.lng / SGC)) || []; for(const [p, q, r, ri] of L){ if(NOBR.test(r.hw || "")) continue; const ax = (p[1] - ll.lng) * kx, ay = (p[0] - ll.lat) * KY, dx = (q[1] - p[1]) * kx, dy = (q[0] - p[0]) * KY, l = Math.hypot(dx, dy); if(l < .1) continue; const co = (dx * Math.sin(hr) + dy * Math.cos(hr)) / l; if(r.oneway ? co < .8 : Math.abs(co) < .8) continue;
-        const t = Math.max(0, Math.min(1, -(ax * dx + ay * dy) / l / l)), x = ax + dx * t, y = ay + dy * t, d = Math.hypot(x, y); if(d > 14) continue; const e = d + (ri === PAS.ri ? 0 : 3) + (r.hw === "service" ? 3 : 0); if(!b || e < b.e){ const s = co < 0 ? -1 : 1; b = {e, x, y, ux:dx / l * s, uy:dy / l * s, r, ri}; } } }
+        const t = Math.max(0, Math.min(1, -(ax * dx + ay * dy) / l / l)), x = ax + dx * t, y = ay + dy * t, d = Math.hypot(x, y); if(d > 14) continue; const e = d + (ri === PAS.ri ? 0 : 3) + (r.hw === "service" ? 3 : 0) + (!!(tnl(r) && r.tg) !== TUN.in ? 6 : 0); if(!b || e < b.e){ const s = co < 0 ? -1 : 1; b = {e, x, y, ux:dx / l * s, uy:dy / l * s, r, ri}; } } }
     let tx = 0, ty = 0, th = h0; if(b){ const o = laneOff(b.r); tx = b.x + b.uy * o; ty = b.y - b.ux * o; th = (Math.atan2(b.ux, b.uy) * 180 / Math.PI + 360) % 360; PAS.ri = b.ri; } else PAS.ri = -1;
     const k = Math.min(1, dt / 500); PAS.x += (tx - PAS.x) * k; PAS.y += (ty - PAS.y) * k; mov.on = !!b; mov.sd = null; return {lat:ll.lat + PAS.y / KY, lng:ll.lng + PAS.x / kx, hd:th}; };
   const carPose = (now, ll) => { mov.on = false; if(window.__ckPas && ll) return pasPose(now, ll); if(typeof nv === "undefined" || !nv.active || !nv.r || !DR || nv.s == null) return null;
     const G = typeof RD !== "undefined" && RD.gps || null, v = G && Date.now() - (G.t || 0) < 4000 && isFinite(G.kmh) ? Math.max(0, +G.kmh) / 3.6 : 0;
-    if(nv.r !== mov.r){ mov.r = nv.r; mov.sd = null; mov.sm = null; }   /* v798: percurso novo — recomeça a partir da posição medida (o salto é absorvido no ecrã) */
+    if(nv.r !== mov.r){ mov.r = nv.r; mov.sd = null; mov.sm = null; mov.est = 0; }   /* v798: percurso novo — recomeça a partir da posição medida (o salto é absorvido no ecrã) */
     if(nv.s !== mov.sm){ mov.sm = nv.s; mov.tm = now; }
     const dt = mov.t ? Math.min(.25, (now - mov.t) / 1000) : 0; mov.t = now;
-    const target = mov.sm + v * Math.min(3, (now - mov.tm) / 1000);
-    if(mov.sd == null || Math.abs(target - mov.sd) > 60) mov.sd = target; else { mov.sd += v * dt; mov.sd += (target - mov.sd) * Math.min(1, dt / .8); }
+    /* v969: dentro do túnel não há GPS: segue pelo percurso à última velocidade conhecida (até 3 minutos) em vez de parar; à saída espera que o GPS o apanhe */
+    const semG = TUN.in && now - mov.tm > 3000 && !(G && Date.now() - (G.t || 0) < 4000); if(v > 1.5) mov.vu = v; if(semG && !mov.est){ mov.est = 1; mov.te = now; if(mov.vu && now - mov.tm < 15000) mov.sd = mov.sm + mov.vu * (now - mov.tm) / 1000; /* recupera o que ficou para trás */ } else if(!semG && mov.est && (now - mov.tm < 1500 || !TUN.in && G && Date.now() - (G.t || 0) < 4000)) mov.est = 0; const v2 = semG ? (now - mov.te < 180000 ? mov.vu || 0 : 0) : v;
+    let target = mov.sm + v * Math.min(3, (now - mov.tm) / 1000); if(mov.est && mov.sd != null) target = Math.max(target, mov.sd + v2 * dt);
+    if(mov.sd == null || Math.abs(target - mov.sd) > 60) mov.sd = target; else if(mov.est) mov.sd = target; else { mov.sd += v * dt; mov.sd += (target - mov.sd) * Math.min(1, dt / .8); }
     const p = drAt(mov.sd); if(!p) return null;
-    if(ll && Math.hypot((ll.lat - p.la) * KY, (ll.lng - p.lo) * KX(p.la)) > 40){ mov.sd = null; return null; }   /* fora do percurso (a recalcular): usa o GPS */
+    if(!mov.est && ll && Math.hypot((ll.lat - p.la) * KY, (ll.lng - p.lo) * KX(p.la)) > (TUN.in ? 200 : 40)){ mov.sd = null; return null; }   /* fora do percurso (a recalcular): usa o GPS */
     const a = drAt(mov.sd - 4) || p, b = drAt(mov.sd + 7) || p, kx = KX(p.la); let e = (b.lo - a.lo) * kx, n = (b.la - a.la) * KY; if(Math.hypot(e, n) < .5){ e = p.e; n = p.n; }
     mov.on = true; return {lat:p.la, lng:p.lo, hd:(Math.atan2(e, n) * 180 / Math.PI + 360) % 360}; };
   let tunG = null, brG = null, tunT = 0;
@@ -1039,17 +1041,18 @@
       if(isBr(r)){ nb++; bs = (bs * 31 + ri * 7 + (r.ly || r.lv || 1)) | 0; } if(tnl(r)){ n++; sig = (sig * 31 + ri + 1) | 0; } });
     const novo = TUN.bdt === D.t; TUN.bdt = D.t; if(bs !== TUN.bs){ TUN.bs = bs; /* v894: compara com o que foi construído; juntar ruas lá à frente mudava a conta e refazia tudo */ if(novo && carLL && D.roads.some(q => q.__bc !== undefined && q.__bc !== nivelDe(q) && q.pts.some(p => Math.abs(p[0] - carLL.lat) * 110540 < 450 && Math.abs(p[1] - carLL.lng) * 87000 < 450))) refaz("pontes"); if(nb) log("vista 3D: pontes no mapa", {trocos:nb}); }
     if(sig !== TUN.sig || (n && TUN.dt !== D.t)){ TUN.sig = sig; TUN.dt = D.t; propKey = ""; bGm.k = ""; bKey = ""; if(n) log("vista 3D: túneis", {trocos:n}); } };
-  /* conjuntos de troços seguidos (um túnel vem partido em vários) → bocas nas pontas e paredes com luzes lá dentro. Abaixo de 40 m é só uma passagem: sem bocas */
-  const tunObj = (G, near) => { const D = window.__fsdData, L = (D.roads || []).filter(r => r.pts && r.pts.length > 1 && tnl(r) && !NOBR.test(r.hw || "") && r.pts.some(p => near(p, 900))); TUN.bocas = []; if(!L.length){ if(!TUN.in) TUN.seg = []; return 0; }
-    const par = L.map((_, i) => i), f = i => par[i] === i ? i : (par[i] = f(par[i])), N = new Map(), len = new Map();
-    L.forEach((r, i) => [r.pts[0], r.pts[r.pts.length - 1]].forEach((p, e) => { const k = nKey(p); if(!N.has(k)) N.set(k, []); const q = N.get(k); if(q.length) par[f(i)] = f(q[0][0]); q.push([i, e]); }));
-    const P = L.map(r => r.pts.map(p => mx(p[0], p[1]))); P.forEach((q, i) => { let l = 0; for(let j = 1; j < q.length; j++) l += Math.hypot(q[j].x - q[j - 1].x, q[j].z - q[j - 1].z); len.set(f(i), (len.get(f(i)) || 0) + l); });
-    const longo = i => len.get(f(i)) >= 40; L.forEach((r, i) => { r.tg = longo(i) ? 1 : 0; });
+  /* conjuntos de troços seguidos (um túnel vem partido em vários) → bocas nas pontas e paredes com luzes lá dentro. Abaixo de 25 m é só uma passagem: sem bocas */
+  /* v969: marca logo (sem esperar pela montagem do bairro) que troços pertencem a um túnel com 25 m ou mais e onde ficam as bocas */
+  const tunLen = D => { const k = D.t + ":" + D.roads.length + ":" + (D.tr || 0) + ":" + (TUN.sig || 0) + ":" + TUN.k; if(TUN.lk === k) return; TUN.lk = k; const L = D.roads.filter(r => r.pts && r.pts.length > 1 && tnl(r) && !NOBR.test(r.hw || "")), par = L.map((_, i) => i), f = i => par[i] === i ? i : (par[i] = f(par[i])), N = new Map(), len = new Map();
+    L.forEach((r, i) => [0, r.pts.length - 1].forEach(e => { const q = nKey(r.pts[e]); if(!N.has(q)) N.set(q, []); const a = N.get(q); if(a.length) par[f(i)] = f(a[0][0]); a.push([i, e]); })); L.forEach((r, i) => { let l = 0; const kx = KX(r.pts[0][0]); for(let j = 1; j < r.pts.length; j++) l += Math.hypot((r.pts[j][0] - r.pts[j - 1][0]) * KY, (r.pts[j][1] - r.pts[j - 1][1]) * kx); len.set(f(i), (len.get(f(i)) || 0) + l); });
+    L.forEach((r, i) => { r.tg = len.get(f(i)) >= 25 ? 1 : 0; }); TUN.L = L.filter(r => r.tg); TUN.M = []; N.forEach(a => { if(a.length !== 1) return; const [i, e] = a[0], r = L[i]; if(!r.tg) return; const p = r.pts[e], q = r.pts[e ? e - 1 : 1], kx = KX(p[0]), x = (q[1] - p[1]) * kx, y = (q[0] - p[0]) * KY, l = Math.hypot(x, y) || 1; TUN.M.push({la:p[0], lo:p[1], ex:x / l, ny:y / l, w:DWf(r) / 2 + 1.5}); }); };
+  const tunObj = (G, near, soDentro) => { const D = window.__fsdData, L = (D.roads || []).filter(r => r.pts && r.pts.length > 1 && tnl(r) && !NOBR.test(r.hw || "") && r.pts.some(p => near(p, 900))); if(!soDentro) TUN.bocas = []; tunLen(D); if(!L.length){ if(!TUN.in) TUN.seg = []; return 0; }
+    const N = new Map(), P = L.map(r => r.pts.map(p => mx(p[0], p[1]))), longo = i => !!L[i].tg; L.forEach((r, i) => [r.pts[0], r.pts[r.pts.length - 1]].forEach((p, e) => { const k = nKey(p); if(!N.has(k)) N.set(k, []); N.get(k).push([i, e]); }));
     const boca = [], sai = [];
     N.forEach((q, k) => { if(q.length !== 1) return; const [i, e] = q[0]; if(!longo(i)) return; const p = P[i], a = e ? p[p.length - 1] : p[0]; let b = null; for(let j = 1; j < p.length; j++){ const c = e ? p[p.length - 1 - j] : p[j]; if(Math.hypot(c.x - a.x, c.z - a.z) > 3 || j === p.length - 1){ b = c; break; } }
       const l = Math.hypot(a.x - b.x, a.z - b.z) || 1, ux = (a.x - b.x) / l, uz = (a.z - b.z) / l, hw = DWf(L[i]) / 2 + .5, an = Math.atan2(ux, uz);
       boca.push({x:a.x, z:a.z, ux, uz, hw, r:L[i], fim:e, k, v:0}); sai.push({x:a.x + ux * .4, z:a.z + uz * .4, w:hw * 2, an, ll:e ? L[i].pts[L[i].pts.length - 1] : L[i].pts[0]}); });
-    TUN.bocas = boca;   /* v862: as bocas são desenhadas com as pontes, já à altura certa */
+    if(!soDentro) TUN.bocas = boca;   /* v862: as bocas são desenhadas com as pontes, já à altura certa */
     tunDentro(L.map((r, i) => ({r, p:P[i]})).filter((_, i) => longo(i)), sai).catch(e => log("vista 3D: interior do túnel falhou", {e:String(e).slice(0, 90)}));
     return boca.length; };
   /* v839: o interior é uma cena à parte, desenhada em vez do mapa: chão, paredes, luzes e linha do percurso seguem uma inclinação direita entre as duas
@@ -1090,12 +1093,24 @@
     gl.clearColor(.03, .04, .052, 1); gl.clearDepth(1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     car.cam.projectionMatrix = M.clone().multiply(new T.Matrix4().makeTranslation(po.x, po.y, (tunBase() - y) * ps).multiply(new T.Matrix4().makeScale(ps, ps, ps)).multiply(new T.Matrix4().makeRotationX(Math.PI / 2))); car.rend.render(TUN.scene, car.cam); };
   const tunBase = () => RLF() ? map.transform.elevation || 0 : 0;
-  /* o carro está dentro de um túnel? Rua mais perto (≤ 8 m) com o mesmo rumo; com uma rua por cima, fica como estava */
-  const tunVe = () => { if(!carLL || LIV.on) return;   /* v905: a explorar não se entra em túneis (saía da exploração) */ const G = segGrid(); let best = null; if(G){ const la = carLL.lat, lo = carLL.lng, kx = KX(la), hr = carHd * Math.PI / 180, L = G.get(Math.floor(la / SGC) + "," + Math.floor(lo / SGC)) || [];
-      for(const [a, b, r] of L){ const ax = (a[1] - lo) * kx, ay = (a[0] - la) * KY, dx = (b[1] - a[1]) * kx, dy = (b[0] - a[0]) * KY, L2 = dx * dx + dy * dy; if(!L2 || Math.abs(dx * Math.sin(hr) + dy * Math.cos(hr)) / Math.sqrt(L2) < .85) continue;
-        const t = Math.max(0, Math.min(1, -(ax * dx + ay * dy) / L2)), d = Math.hypot(ax + dx * t, ay + dy * t), v = !!(tnl(r) && r.tg); if(d > Math.max(8, DWf(r) / 2)) continue; const e = d + (v !== TUN.in ? 1.5 : 0); if(!best || e < best.e) best = {e, v}; } }
-    const v = !!(best && best.v && TUN.seg.length); if(v !== TUN.in) tunLiga(v); };
-  const tunLiga = v => { TUN.in = v; SUN.upd = 1; try{ skyFx.key = ""; skyDraw(); setRoute(true); map.triggerRepaint(); }catch(e){} log("vista 3D: " + (v ? "entrou no túnel" : "saiu do túnel"), {}); };
+  /* v969: o carro está dentro de um túnel? Antes contava só a rua mais perto naquele instante: bastava chegarem dados novos das ruas, ou haver uma rua por cima com o
+     mesmo sentido, para o carro saltar para a superfície a meio do túnel. Agora entra-se por uma boca (ou quando não há outra rua possível) e só se sai por uma boca,
+     ou se durante uns segundos tudo indicar que não se está no túnel. o = {dT, dS: distância ao túnel e à rua de superfície no nosso sentido (null = nenhum), entra: a passar
+     uma boca para dentro, boca: metros à boca mais perto, seg: o interior já construído passa aqui} */
+  const tunDecide = (E, o, t) => { if(o.entra) E.b = t; const naBoca = E.b != null && t - E.b < 9000;
+    if(!E.in){ E.s = null; const sim = o.dT != null && (o.dS == null || o.dT + 1.5 < o.dS || naBoca && o.dT < o.dS + 5); if(!sim){ E.e = null; return false; } if(E.e == null) E.e = t; return naBoca || o.dT + 8 < (o.dS == null ? 99 : o.dS) && o.boca < 60 || t - E.e >= 900; }
+    E.e = null; if(o.sai) return false; let p = 0; if(o.dT == null){ if(o.boca < 45) return false; p = o.seg ? 9000 : 2500; } else if(o.dS != null && o.dS + 6 < o.dT) p = 4000; if(!p){ E.s = null; return true; } if(E.s == null) E.s = t; return t - E.s < p; };
+  const TUE = {in:false, b:null, e:null, s:null};
+  const tunVe = () => { if(!carLL || LIV.on) return;   /* v905: a explorar não se entra em túneis (saía da exploração) */ const D = window.__fsdData, G = segGrid(), o = {dT:null, dS:null, entra:false, boca:1e9, seg:false}, la = carLL.lat, lo = carLL.lng, kx = KX(la), hr = carHd * Math.PI / 180, sn = Math.sin(hr), cs = Math.cos(hr), t0 = performance.now();
+    if(D && D.roads) tunLen(D);
+    if(G) for(const [a, b, r] of G.get(Math.floor(la / SGC) + "," + Math.floor(lo / SGC)) || []){ if(NOBR.test(r.hw || "")) continue; const ax = (a[1] - lo) * kx, ay = (a[0] - la) * KY, dx = (b[1] - a[1]) * kx, dy = (b[0] - a[0]) * KY, L2 = dx * dx + dy * dy; if(!L2 || Math.abs(dx * sn + dy * cs) / Math.sqrt(L2) < .85) continue;
+        const t = Math.max(0, Math.min(1, -(ax * dx + ay * dy) / L2)), d = Math.hypot(ax + dx * t, ay + dy * t); if(d > Math.max(8, DWf(r) / 2) + (TUN.in && tnl(r) ? 6 : 0)) continue; if(tnl(r)){ if(r.tg && (o.dT == null || d < o.dT)) o.dT = d; } else if(o.dS == null || d < o.dS) o.dS = d; }
+    for(const m of TUN.M || []){ const x = (lo - m.lo) * kx, y = (la - m.la) * KY, d = Math.hypot(x, y); if(d < o.boca) o.boca = d; if(d < 25 && sn * m.ex + cs * m.ny > .8 && Math.abs(x * m.ny - y * m.ex) < m.w && x * m.ex + y * m.ny > -4) o.entra = true; if(d < 40 && sn * m.ex + cs * m.ny < -.8 && Math.abs(x * m.ny - y * m.ex) < m.w + 4 && x * m.ex + y * m.ny < -1) o.sai = true; }
+    if(PO){ const q = mx(la, lo); o.seg = TUN.seg.length > 0 && tunAlt(q.x, q.z, sn, -cs) != null;
+      /* o interior constrói-se quando o túnel está perto, sem esperar pelo bairro */
+      if(!o.seg && t0 - (TUN.tq || 0) > 6000 && (TUN.L || []).some(r => r.pts.some(p => { if(Math.hypot((p[0] - la) * KY, (p[1] - lo) * kx) > 400) return false; const z = mx(p[0], p[1]); return tunAlt(z.x, z.z) == null; }))){ TUN.tq = t0; try{ tunObj(null, (p, m) => Math.abs(p[0] - la) * KY < m && Math.abs(p[1] - lo) * kx < m, true); }catch(e){ log("vista 3D: interior do túnel falhou", {e:String(e).slice(0, 90)}); } } }
+    TUE.in = TUN.in; let v = tunDecide(TUE, o, t0); if(v && !TUN.in && !o.seg) v = false;   /* sem interior ainda não há o que mostrar */ if(v !== TUN.in){ tunLiga(v, {tunel:o.dT == null ? null : +o.dT.toFixed(1), rua:o.dS == null ? null : +o.dS.toFixed(1), boca:o.boca < 9999 ? Math.round(o.boca) : null}); TUE.s = TUE.e = null; if(!v) TUE.b = null; } };
+  const tunLiga = (v, o) => { TUN.in = window.__ckTunel = v; SUN.upd = 1; try{ skyFx.key = ""; skyDraw(); setRoute(true); map.triggerRepaint(); }catch(e){} log("vista 3D: " + (v ? "entrou no túnel" : "saiu do túnel"), o || {}); };
 
   /* ---------- carro (three.js numa camada própria do mapa) ---------- */
   const camY = dt => { if(!RLF() || TUN.in){ CAMY.y = null; return ""; } const h = carAlt(); CAMY.y = CAMY.y == null || Math.abs(h - CAMY.y) > 40 ? h : CAMY.y + (h - CAMY.y) * Math.min(1, dt / (Math.abs(h - CAMY.y) > 1.2 ? 700 : 260)); if(Math.abs(h - CAMY.y) < .03) CAMY.y = h; return "|" + CAMY.y.toFixed(2); };
