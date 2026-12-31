@@ -17,7 +17,7 @@ import urllib.error, urllib.parse, urllib.request
 try: import gzip
 except ImportError: gzip = None   # imagem sem python3-compression: o mapa fica só em memória
 
-VERSION = "1.55"
+VERSION = "1.56"
 CONF = os.environ.get("COCKPIT_YT_CONF", "/etc/cockpit-yt.conf")
 ALPH = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 MAXH = 480
@@ -2148,106 +2148,130 @@ def telhados(h, q):
         return _json_out(h, 200, {"ok": True, "r": R, "f": [k for k in F if k not in R]})
     except Exception as e: h.close_connection = True; return _json_out(h, 500, {"ok": False, "motivo": type(e).__name__})
 
-# ===== casas que faltam no OpenStreetMap (aldeias e sítios isolados, como São Bartolomeu de Messines), preenchidas com o banco
-# mundial de edifícios da Microsoft (Global ML Building Footprints, licença CDLA Permissive 2.0). Só entra quando o Cockpit já
-# verificou que não há praticamente nada do OpenStreetMap à volta do carro: nunca substitui nem duplica o que já existe. =====
-MS_LK = threading.Lock(); MS_LINKS = {"t": 0, "m": None}
-MS_DATASET = "https://bfppub.blob.core.windows.net/%24web/2026-11-12/dataset-links.csv"   # atualizar de vez em quando (ver github.com/microsoft/GlobalMLBuildingFootprints)
-MS_CACHE_MAX = 25   # no máximo estes "ladrilhos" da Microsoft em disco; cada um só tem as casas já convertidas, não o ficheiro em bruto
+# ===== v1.56: casas que faltam no OpenStreetMap (como em São Bartolomeu de Messines), do banco mundial de edifícios da Microsoft
+# (Global ML Building Footprints, licença CDLA Permissive 2.0). Cada ladrilho tem uns 60 km de lado: é lido aos poucos num processo à parte,
+# com prioridade mínima, e fica no disco dividido em quadradinhos de 0,02 graus. O Cockpit pergunta e volta a perguntar enquanto não estiver pronto. =====
+MS_DATASET = "https://bfppub.blob.core.windows.net/%24web/2026-11-12/dataset-links.csv"
+MS_README = "https://raw.githubusercontent.com/microsoft/GlobalMLBuildingFootprints/main/README.md"   # se a lista mudar de sítio, o endereço novo está aqui
+MS_LK = threading.Lock(); MS_P = {}; MS_C = 0.02
 
 def _ms_quadkey(la, lo, zoom=9):
-    n = 1 << zoom; xt = int((lo + 180.0) / 360.0 * n); yt = int((1.0 - math.log(math.tan(math.radians(la)) + 1 / math.cos(math.radians(la))) / math.pi) / 2.0 * n)
-    qk = []
-    for i in range(zoom, 0, -1):
-        d = 0; mask = 1 << (i - 1)
-        if xt & mask: d += 1
-        if yt & mask: d += 2
-        qk.append(str(d))
-    return "".join(qk)
-
-def _ms_links():
-    """dataset-links.csv da Microsoft (quadkey -> url do ladrilho), guardado 30 dias (uns 6 MB)"""
-    with MS_LK:
-        if MS_LINKS["m"] is not None and time.time() - MS_LINKS["t"] < 30 * 86400: return MS_LINKS["m"]
-        d = mapa_dir(); fp = d and os.path.join(d, "h", "ms-links.csv"); txt = None
-        if fp and os.path.exists(fp) and time.time() - os.path.getmtime(fp) < 30 * 86400:
-            try:
-                with open(fp, encoding="utf-8", errors="replace") as f: txt = f.read()
-            except Exception: txt = None
-        if txt is None:
-            try:
-                b = get_bytes(MS_DATASET, "cockpit-box/" + VERSION, timeout=40, tries=2); txt = b.decode("utf-8", "replace")
-                if fp: _guarda(fp, b)
-            except Exception as e:
-                ylog("casasms: dataset-links.csv falhou: %s" % type(e).__name__); return MS_LINKS["m"] or {}
-        M = {}
-        try:
-            import csv as _csv
-            rdr = _csv.reader(txt.splitlines()); next(rdr, None)
-            for row in rdr:
-                if len(row) >= 3: M[row[1].strip()] = row[2].strip()
-        except Exception as e:
-            ylog("casasms: dataset-links.csv ilegível: %s" % type(e).__name__)
-        MS_LINKS["m"] = M; MS_LINKS["t"] = time.time(); return M
+    n = 1 << zoom; x = int((lo + 180.0) / 360.0 * n); y = int((1.0 - math.asinh(math.tan(math.radians(la))) / math.pi) / 2.0 * n)
+    return "".join(str((x >> i & 1) + 2 * (y >> i & 1)) for i in range(zoom - 1, -1, -1))
 
 def _ms_pasta():
     d = mapa_dir()
     if not d: return None
     p = os.path.join(d, "ms"); os.makedirs(p, exist_ok=True); return p
 
-def _ms_quadkey_casas(qk, timeout=90):
-    """casas (em bruto, [lat,lon] por canto) de um ladrilho da Microsoft: da cache em disco, ou descarregadas agora"""
-    p = _ms_pasta(); fp = p and os.path.join(p, qk + ".json.gz")
-    if fp and os.path.exists(fp) and time.time() - os.path.getmtime(fp) < 240 * 86400:
-        try:
-            with open(fp, "rb") as f: return json.loads(gzip.decompress(f.read()).decode())
-        except Exception: pass
-    url = _ms_links().get(qk)
-    if not url: ylog("casasms: sem ladrilho da Microsoft para %s" % qk); return []
-    try:
-        raw = get_bytes(url, "cockpit-box/" + VERSION, timeout=timeout, tries=2)
-    except Exception as e:
-        ylog("casasms: descarga de %s falhou: %s" % (qk, type(e).__name__)); return []
-    try:
-        txt = gzip.decompress(raw).decode("utf-8", "replace") if raw[:2] == b"\x1f\x8b" else raw.decode("utf-8", "replace")
-    except Exception as e:
-        ylog("casasms: %s ilegível: %s" % (qk, type(e).__name__)); return []
-    O = []
-    for ln in txt.splitlines():
-        ln = ln.strip()
-        if not ln: continue
-        try: o = json.loads(ln)
-        except Exception: continue
-        g = o.get("geometry") or {}; co = g.get("coordinates") or []
-        if g.get("type") != "Polygon" or not co or len(co[0]) < 4: continue
-        try: R = [[round(float(pt[1]), 7), round(float(pt[0]), 7)] for pt in co[0]]   # a Microsoft dá [lon, lat]; o Cockpit quer [lat, lon]
-        except Exception: continue
-        if len(R) >= 4: O.append(R)
-    if fp:
-        try: _guarda(fp, gzip.compress(json.dumps(O, separators=(",", ":")).encode(), 5))
-        except Exception: pass
-    try:
-        L = sorted((e for e in os.scandir(p) if e.name.endswith(".json.gz")), key=lambda e: e.stat().st_mtime)
-        for e in L[:-MS_CACHE_MAX]:
-            try: os.remove(e.path)
-            except OSError: pass
+def _ms_urls(qk):
+    """endereços dos ficheiros deste ladrilho (junto à fronteira há um por país)"""
+    import csv
+    p = os.path.join(_ms_pasta(), "links.csv"); txt = None
+    if os.path.exists(p) and time.time() - os.path.getmtime(p) < 30 * 86400:
+        with open(p, encoding="utf-8", errors="replace") as f: txt = f.read()
+    if not txt:
+        er = None; tent = [MS_DATASET]
+        for i in range(2):
+            for u in tent:
+                try:
+                    t = get_bytes(u, "cockpit-box/" + VERSION, timeout=60, tries=2).decode("utf-8", "replace")
+                    if "quadkey" not in t[:300].lower(): raise IOError("lista estranha")
+                    txt = t; break
+                except Exception as e: er = e
+            if txt or i: break
+            t = get_bytes(MS_README, "cockpit-box/" + VERSION, timeout=30, tries=2).decode("utf-8", "replace")
+            tent = sorted(set(re.findall(r"https://[^\s)*\"'<>]+/dataset-links\.csv", t)) - {MS_DATASET}, key=lambda u: (re.findall(r"20\d\d-\d\d-\d\d", u) or [""])[0], reverse=True)[:3]
+        if not txt: raise er or IOError("sem lista")
+        with open(p + ".n", "w", encoding="utf-8") as f: f.write(txt)
+        os.replace(p + ".n", p)
+    R = csv.reader(txt.splitlines()); H = [c.strip().lower() for c in next(R)]; iq, iu = H.index("quadkey"), H.index("url")
+    return [r[iu].strip() for r in R if len(r) > max(iq, iu) and r[iq].strip().zfill(9) == qk]
+
+def _ms_linhas(r):
+    """linhas de um ficheiro comprimido, sem o pôr inteiro na memória"""
+    import io
+    return io.TextIOWrapper(gzip.GzipFile(fileobj=r), encoding="utf-8", errors="replace")
+
+def ms_processo(qk):
+    """processo à parte: descarrega um ladrilho e divide-o em quadradinhos"""
+    import shutil
+    try: os.nice(17)
     except Exception: pass
-    ylog("casasms: %s descarregado (%d casas)" % (qk, len(O))); return O
+    p = _ms_pasta(); dst = os.path.join(p, qk); tmp = dst + ".tmp"; er = dst + ".err"; n = 0
+    try:
+        shutil.rmtree(tmp, ignore_errors=True); os.makedirs(tmp); B = {}; urls = _ms_urls(qk)
+        def despeja():
+            for k, L in B.items():
+                with open(os.path.join(tmp, k), "ab") as f: f.write(gzip.compress(("\n".join(L) + "\n").encode(), 5))
+            B.clear()
+        for u in urls:
+            code, _, r = http(u, {"User-Agent": "cockpit-box/" + VERSION}, timeout=60)
+            if code != 200: r.close(); raise IOError("HTTP %d" % code)
+            for ln in _ms_linhas(r):
+                if len(ln) < 20: continue
+                try:
+                    g = json.loads(ln); g = g.get("geometry") or g
+                    for P in [g["coordinates"]] if g["type"] == "Polygon" else g["coordinates"] if g["type"] == "MultiPolygon" else []:
+                        R = P[0]
+                        if len(R) < 4: continue
+                        k = "%d,%d" % (math.floor(R[0][1] / MS_C), math.floor(R[0][0] / MS_C))   # a Microsoft dá [lon, lat]
+                        B.setdefault(k, []).append(";".join("%.6f,%.6f" % (q[1], q[0]) for q in R)); n += 1
+                except (ValueError, KeyError, TypeError, IndexError): continue
+                if n % 15000 == 0: despeja()
+            r.close()
+        if urls and not n: raise IOError("ficheiro sem casas")
+        despeja()
+        with open(os.path.join(tmp, "ok"), "w") as f: f.write(str(n))
+        shutil.rmtree(dst, ignore_errors=True); os.rename(tmp, dst)
+        try: os.remove(er)
+        except OSError: pass
+        L = sorted((e for e in os.scandir(p) if e.is_dir() and e.name.isdigit()), key=lambda e: e.stat().st_mtime)
+        for e in L[:-(12 if not p.startswith("/tmp/") else 1)]: shutil.rmtree(e.path, ignore_errors=True)
+    except Exception as e:
+        shutil.rmtree(tmp, ignore_errors=True)
+        with open(er, "w", encoding="utf-8") as f: f.write(("%s: %s" % (type(e).__name__, e))[:160])
+
+def _ms_estado(qk):
+    """("ok"|"espera"|"erro", texto); se faltar o ladrilho, manda-o buscar"""
+    p = _ms_pasta()
+    if not p: return "erro", "a box não tem onde guardar"
+    ok, er = os.path.join(p, qk, "ok"), os.path.join(p, qk + ".err")
+    with MS_LK:
+        pr = MS_P.get(qk)
+        if pr is not None and pr.poll() is not None: MS_P.pop(qk, None); pr = None; ylog("casasms: %s %s" % (qk, "pronto" if os.path.exists(ok) else "falhou"))
+        pronto = os.path.exists(ok); velho = pronto and time.time() - os.path.getmtime(ok) > 240 * 86400; falhou = os.path.exists(er) and time.time() - os.path.getmtime(er) < 900
+        if pr is None and (not pronto or velho) and not falhou and len(MS_P) < 2:
+            import subprocess
+            MS_P[qk] = subprocess.Popen([sys.executable, os.path.abspath(__file__), "casasms", qk], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True); ylog("casasms: a buscar %s" % qk)
+    if pronto: return "ok", ""
+    if falhou:
+        with open(er, encoding="utf-8") as f: return "erro", f.read()
+    return "espera", ""
 
 def casasms(h, q):
     try:
         ln = int(h.headers.get("Content-Length") or 0)
         if not 0 < ln <= 2000: raise ValueError("tamanho")
         o = json.loads(h.rfile.read(ln).decode()); la, lo = float(o.get("la")), float(o.get("lo"))
-        if not (-85 < la < 85 and -180 <= lo <= 180): raise ValueError("pontos")
-        if not _tel_dentro(la, lo): return _json_out(h, 200, {"ok": True, "b": []})   # fora de Portugal continental: sem dados de momento
-        qk = _ms_quadkey(la, lo); BB = _ms_quadkey_casas(qk)
-        kx = 111320 * math.cos(math.radians(la)); ky = 110540; O = []
-        for R in BB:
-            if math.hypot((R[0][0] - la) * ky, (R[0][1] - lo) * kx) < 700:
-                O.append({"pts": R})
-                if len(O) >= 400: break
-        return _json_out(h, 200, {"ok": True, "b": O, "qk": qk})
+        if not _tel_dentro(la, lo): return _json_out(h, 200, {"ok": True, "b": []})
+        ky = 110540; kx = 111320 * math.cos(math.radians(la)); D = 700; a, b = D / ky, D / kx; O = []; esp = 0; mal = ""
+        for qk in sorted({_ms_quadkey(la + i * a, lo + j * b) for i in (-1, 1) for j in (-1, 1)}):
+            e, t = _ms_estado(qk)
+            if e == "espera": esp = 1
+            if e == "erro": mal = t
+            if e != "ok": continue
+            for i in range(math.floor((la - a) / MS_C), math.floor((la + a) / MS_C) + 1):
+                for j in range(math.floor((lo - b) / MS_C), math.floor((lo + b) / MS_C) + 1):
+                    fp = os.path.join(_ms_pasta(), qk, "%d,%d" % (i, j))
+                    if not os.path.exists(fp): continue
+                    with open(fp, "rb") as f: L = gzip.decompress(f.read()).decode().split("\n")
+                    for l in L:
+                        if not l: continue
+                        x, y = l.split(";", 1)[0].split(","); d = math.hypot((float(x) - la) * ky, (float(y) - lo) * kx)
+                        if d < D: O.append((d, l))
+        O.sort()
+        return _json_out(h, 200, {"ok": True, "b": [[[float(v) for v in q.split(",")] for q in l.split(";")] for _, l in O[:1200]], "espera": esp, "erro": mal})
     except Exception as e:
         h.close_connection = True; return _json_out(h, 500, {"ok": False, "motivo": type(e).__name__})
 
@@ -3723,6 +3747,7 @@ if __name__ == "__main__":
         print(json.dumps(transcode_test(url), ensure_ascii=False, indent=1)); sys.exit(0)
     if len(sys.argv) > 1 and sys.argv[1] == "carregadores": carregadores_processo(); os._exit(0)
     if len(sys.argv) > 1 and sys.argv[1] == "telhados": telhados_processo(); os._exit(0)
+    if len(sys.argv) > 2 and sys.argv[1] == "casasms" and re.match(r"^[0-3]{9}$", sys.argv[2]): ms_processo(sys.argv[2]); os._exit(0)
     if len(sys.argv) > 1 and sys.argv[1] == "teste":
         vid = sys.argv[2] if len(sys.argv) > 2 else "aqz-KE-bpKQ"
         r = open_video(vid, "/t/x", MAXH, "")
