@@ -3708,7 +3708,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v969";
+const APP_VERSION = "v970";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -17074,7 +17074,7 @@ else { const v = LS.get("view","car"); show(v==="web" ? "apps" : (v==="settings"
   };
   const cycle = () => { const i = ASP.findIndex(a => a[0] === getA()); LS.set(keyA(), ASP[(i + 1) % ASP.length][0]); applyA(); try{ toast((isFull() ? "Formato em ecrã total: " : "Formato da imagem: ") + labelOf(getA())); }catch(e){} };
   const b = $("chAspect"); if(b) b.onclick = cycle;
-  window.addEventListener("resize", applyA); setInterval(applyA, 1500); applyA();
+  let nA = 0; window.addEventListener("resize", applyA); setInterval(() => { if(currentView === "tv" || !(++nA % 5)) applyA(); }, 1500); applyA();   /* v970: fora da página da TV, de longe a longe */
   /* botão de formato dentro do vídeo, em ecrã total / modo cinema */
   try{
     const fb = document.createElement("button"); fb.id = "vAspBtn"; fb.type = "button"; $("stage").appendChild(fb);
@@ -29322,8 +29322,9 @@ body.nvFull #nfAlerts{top:var(--nfTop,122px) !important;transition:top .2s}
     if(ban && !ban.hidden){ let b = ban.getBoundingClientRect().bottom; ban.querySelectorAll("*").forEach(c => { const r = c.getBoundingClientRect(); if(r.height && r.bottom > b && r.bottom - b < 200) b = r.bottom; }); bot = b - br.top + 10; }
     const v = Math.round(bot) + "px"; if(box.style.getPropertyValue("--nfTop") !== v) box.style.setProperty("--nfTop", v);
   }catch(e){} };
-  setInterval(place, 300);
-  try{ const b = document.getElementById("nvBanner"); if(b && window.ResizeObserver) new ResizeObserver(place).observe(b); }catch(e){}
+  /* v970: mede quando o cartão muda; de resto só de 2 em 2 s */
+  setInterval(place, 2000); let pT = 0; const ja = () => { if(pT) return; pT = setTimeout(() => { pT = 0; place(); }, 60); };
+  try{ const b = document.getElementById("nvBanner"); if(b && window.ResizeObserver) new ResizeObserver(ja).observe(b); if(b) new MutationObserver(ja).observe(b, {attributes:true, attributeFilter:["hidden", "class"], childList:true, subtree:true}); new MutationObserver(ja).observe(document.body, {attributes:true, attributeFilter:["class"]}); addEventListener("resize", ja); }catch(e){}
 })();
 </script>
 <style>
@@ -30506,7 +30507,7 @@ body.nvFull #nvMediaSrch{left:18px !important;bottom:178px !important;transform:
   addEventListener("pointerup", larga); addEventListener("pointercancel", larga);
   bar.addEventListener("click", e => { if(Date.now() - fim < 350){ e.stopPropagation(); e.preventDefault(); } else setTimeout(arruma, 0); }, true);   /* largar não conta como toque num botão */
   addEventListener("resize", () => setTimeout(arruma, 120)); new MutationObserver(() => setTimeout(arruma, 60)).observe(document.body, {attributes:true, attributeFilter:["class"]});
-  setInterval(() => { if(!document.hidden && currentView === "nav") arruma(); }, 1000); arruma();
+  setInterval(() => { if(!document.hidden && currentView === "nav") arruma(); }, 3000); arruma(); if(window.ResizeObserver) new ResizeObserver(() => { if(!dg) setTimeout(arruma, 0); }).observe(bar);
 }catch(e){ console.log("v966 mover barra de média", e); } })();
 </script>
 <style>
