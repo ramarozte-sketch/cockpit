@@ -17,7 +17,7 @@ import urllib.error, urllib.parse, urllib.request
 try: import gzip
 except ImportError: gzip = None   # imagem sem python3-compression: o mapa fica só em memória
 
-VERSION = "1.57"
+VERSION = "1.58"
 CONF = os.environ.get("COCKPIT_YT_CONF", "/etc/cockpit-yt.conf")
 ALPH = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 MAXH = 480
@@ -1855,7 +1855,7 @@ def lugares(h, q, head=False):
     if not chave or q.get("k", "") != chave: return out(403, b"chave")
     try: i = int(q.get("b", "x"))
     except Exception: return out(400, b"faixa")
-    if not 0 <= i < 5: return out(400, b"faixa")
+    if not 0 <= i < 6: return out(400, b"faixa")   # 5 = turbinas eólicas do país (v1.58)
     dl = mapa_dir() or LUG_DIR; fp = os.path.join(dl, "f%d.tsv" % i)
     with LUG_LK:
         old = b""
@@ -1864,7 +1864,9 @@ def lugares(h, q, head=False):
             if time.time() - os.path.getmtime(fp) < 30 * 86400: return out(200, old)
         except Exception: pass
         Q = ('[out:csv(::lat,::lon,"barrier","highway","amenity","brand","name","operator","capacity","socket:type2_combo:output","socket:tesla_supercharger:output","charging_station:output","socket:type2_combo";false;"\t")]'
-             '[timeout:80][bbox:%s,-9.6,%s,-6.15];(node["barrier"="toll_booth"];node["highway"="toll_gantry"];nwr["amenity"="fuel"];nwr["amenity"="charging_station"];);out center;' % (LUG_F[i], LUG_F[i + 1]))
+             '[timeout:80][bbox:%s,-9.6,%s,-6.15];(node["barrier"="toll_booth"];node["highway"="toll_gantry"];nwr["amenity"="fuel"];nwr["amenity"="charging_station"];);out center;' % (LUG_F[min(i, 4)], LUG_F[min(i, 4) + 1]))
+        if i == 5:
+            Q = '[out:csv(::lat,::lon,"height:hub","rotor:diameter","height";false;"\t")][timeout:80][bbox:36.8,-9.6,42.3,-6.15];nwr["power"="generator"]["generator:source"="wind"];out center;'
         for u in OVP:
             try:
                 rq = urllib.request.Request(u, data=urllib.parse.urlencode({"data": Q}).encode(), headers={"User-Agent": "cockpit-box/" + VERSION})
