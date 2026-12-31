@@ -17,7 +17,7 @@ import urllib.error, urllib.parse, urllib.request
 try: import gzip
 except ImportError: gzip = None   # imagem sem python3-compression: o mapa fica só em memória
 
-VERSION = "1.54"
+VERSION = "1.55"
 CONF = os.environ.get("COCKPIT_YT_CONF", "/etc/cockpit-yt.conf")
 ALPH = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 MAXH = 480
@@ -2148,6 +2148,109 @@ def telhados(h, q):
         return _json_out(h, 200, {"ok": True, "r": R, "f": [k for k in F if k not in R]})
     except Exception as e: h.close_connection = True; return _json_out(h, 500, {"ok": False, "motivo": type(e).__name__})
 
+# ===== casas que faltam no OpenStreetMap (aldeias e sítios isolados, como São Bartolomeu de Messines), preenchidas com o banco
+# mundial de edifícios da Microsoft (Global ML Building Footprints, licença CDLA Permissive 2.0). Só entra quando o Cockpit já
+# verificou que não há praticamente nada do OpenStreetMap à volta do carro: nunca substitui nem duplica o que já existe. =====
+MS_LK = threading.Lock(); MS_LINKS = {"t": 0, "m": None}
+MS_DATASET = "https://bfppub.blob.core.windows.net/%24web/2026-11-12/dataset-links.csv"   # atualizar de vez em quando (ver github.com/microsoft/GlobalMLBuildingFootprints)
+MS_CACHE_MAX = 25   # no máximo estes "ladrilhos" da Microsoft em disco; cada um só tem as casas já convertidas, não o ficheiro em bruto
+
+def _ms_quadkey(la, lo, zoom=9):
+    n = 1 << zoom; xt = int((lo + 180.0) / 360.0 * n); yt = int((1.0 - math.log(math.tan(math.radians(la)) + 1 / math.cos(math.radians(la))) / math.pi) / 2.0 * n)
+    qk = []
+    for i in range(zoom, 0, -1):
+        d = 0; mask = 1 << (i - 1)
+        if xt & mask: d += 1
+        if yt & mask: d += 2
+        qk.append(str(d))
+    return "".join(qk)
+
+def _ms_links():
+    """dataset-links.csv da Microsoft (quadkey -> url do ladrilho), guardado 30 dias (uns 6 MB)"""
+    with MS_LK:
+        if MS_LINKS["m"] is not None and time.time() - MS_LINKS["t"] < 30 * 86400: return MS_LINKS["m"]
+        d = mapa_dir(); fp = d and os.path.join(d, "h", "ms-links.csv"); txt = None
+        if fp and os.path.exists(fp) and time.time() - os.path.getmtime(fp) < 30 * 86400:
+            try:
+                with open(fp, encoding="utf-8", errors="replace") as f: txt = f.read()
+            except Exception: txt = None
+        if txt is None:
+            try:
+                b = get_bytes(MS_DATASET, "cockpit-box/" + VERSION, timeout=40, tries=2); txt = b.decode("utf-8", "replace")
+                if fp: _guarda(fp, b)
+            except Exception as e:
+                ylog("casasms: dataset-links.csv falhou: %s" % type(e).__name__); return MS_LINKS["m"] or {}
+        M = {}
+        try:
+            import csv as _csv
+            rdr = _csv.reader(txt.splitlines()); next(rdr, None)
+            for row in rdr:
+                if len(row) >= 3: M[row[1].strip()] = row[2].strip()
+        except Exception as e:
+            ylog("casasms: dataset-links.csv ilegível: %s" % type(e).__name__)
+        MS_LINKS["m"] = M; MS_LINKS["t"] = time.time(); return M
+
+def _ms_pasta():
+    d = mapa_dir()
+    if not d: return None
+    p = os.path.join(d, "ms"); os.makedirs(p, exist_ok=True); return p
+
+def _ms_quadkey_casas(qk, timeout=90):
+    """casas (em bruto, [lat,lon] por canto) de um ladrilho da Microsoft: da cache em disco, ou descarregadas agora"""
+    p = _ms_pasta(); fp = p and os.path.join(p, qk + ".json.gz")
+    if fp and os.path.exists(fp) and time.time() - os.path.getmtime(fp) < 240 * 86400:
+        try:
+            with open(fp, "rb") as f: return json.loads(gzip.decompress(f.read()).decode())
+        except Exception: pass
+    url = _ms_links().get(qk)
+    if not url: ylog("casasms: sem ladrilho da Microsoft para %s" % qk); return []
+    try:
+        raw = get_bytes(url, "cockpit-box/" + VERSION, timeout=timeout, tries=2)
+    except Exception as e:
+        ylog("casasms: descarga de %s falhou: %s" % (qk, type(e).__name__)); return []
+    try:
+        txt = gzip.decompress(raw).decode("utf-8", "replace") if raw[:2] == b"\x1f\x8b" else raw.decode("utf-8", "replace")
+    except Exception as e:
+        ylog("casasms: %s ilegível: %s" % (qk, type(e).__name__)); return []
+    O = []
+    for ln in txt.splitlines():
+        ln = ln.strip()
+        if not ln: continue
+        try: o = json.loads(ln)
+        except Exception: continue
+        g = o.get("geometry") or {}; co = g.get("coordinates") or []
+        if g.get("type") != "Polygon" or not co or len(co[0]) < 4: continue
+        try: R = [[round(float(pt[1]), 7), round(float(pt[0]), 7)] for pt in co[0]]   # a Microsoft dá [lon, lat]; o Cockpit quer [lat, lon]
+        except Exception: continue
+        if len(R) >= 4: O.append(R)
+    if fp:
+        try: _guarda(fp, gzip.compress(json.dumps(O, separators=(",", ":")).encode(), 5))
+        except Exception: pass
+    try:
+        L = sorted((e for e in os.scandir(p) if e.name.endswith(".json.gz")), key=lambda e: e.stat().st_mtime)
+        for e in L[:-MS_CACHE_MAX]:
+            try: os.remove(e.path)
+            except OSError: pass
+    except Exception: pass
+    ylog("casasms: %s descarregado (%d casas)" % (qk, len(O))); return O
+
+def casasms(h, q):
+    try:
+        ln = int(h.headers.get("Content-Length") or 0)
+        if not 0 < ln <= 2000: raise ValueError("tamanho")
+        o = json.loads(h.rfile.read(ln).decode()); la, lo = float(o.get("la")), float(o.get("lo"))
+        if not (-85 < la < 85 and -180 <= lo <= 180): raise ValueError("pontos")
+        if not _tel_dentro(la, lo): return _json_out(h, 200, {"ok": True, "b": []})   # fora de Portugal continental: sem dados de momento
+        qk = _ms_quadkey(la, lo); BB = _ms_quadkey_casas(qk)
+        kx = 111320 * math.cos(math.radians(la)); ky = 110540; O = []
+        for R in BB:
+            if math.hypot((R[0][0] - la) * ky, (R[0][1] - lo) * kx) < 700:
+                O.append({"pts": R})
+                if len(O) >= 400: break
+        return _json_out(h, 200, {"ok": True, "b": O, "qk": qk})
+    except Exception as e:
+        h.close_connection = True; return _json_out(h, 500, {"ok": False, "motivo": type(e).__name__})
+
 # ===== v1.47: zonas de estacionamento do OpenStreetMap, em quadrados de 0,02 graus (guardadas 45 dias) =====
 EST_T = re.compile(r"^-?\d{2,5},-?\d{1,5}$"); EST_LK = threading.Lock()
 def _est_parse(j):
@@ -3089,10 +3192,10 @@ def lan_server(c):
                 ch = c.get("chave", "").strip()
                 if not ch or not hmac.compare_digest(q.get("k", "").encode(), ch.encode()): return self._j({"ok": False, "motivo": "chave errada"}, 403)
                 return relatos(self, q)
-            if u.path in ("/telhados", "/lisboa", "/estac", "/carga", "/carro"):
+            if u.path in ("/telhados", "/lisboa", "/estac", "/carga", "/carro", "/casasms"):
                 ch = c.get("chave", "").strip()
                 if not ch or not hmac.compare_digest(q.get("k", "").encode(), ch.encode()): self.close_connection = True; return self._j({"ok": False, "motivo": "chave errada"}, 403)
-                return estac(self, q) if u.path == "/estac" else carga(self, q) if u.path == "/carga" else carro_sitio(self, q) if u.path == "/carro" else telhados(self, q) if u.path == "/telhados" else lisboa(self, q)
+                return estac(self, q) if u.path == "/estac" else carga(self, q) if u.path == "/carga" else carro_sitio(self, q) if u.path == "/carro" else telhados(self, q) if u.path == "/telhados" else casasms(self, q) if u.path == "/casasms" else lisboa(self, q)
             if u.path == "/locais":
                 return locais(self, q, head)
             if u.path == "/osm3d":
