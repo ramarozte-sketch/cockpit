@@ -3523,7 +3523,7 @@ $("orgReset").onclick = () => {
   orgSave(); orgRender(); orgRefreshMain();
 };
 /* Exportar / importar as definições feitas à mão na IPTV */
-const LS_SKIP = /^ck_(tok_|oauth|mailAcct|cfg$|last$|navRecent|notes|parPin|dbgTok|dbgLog|dbgSent)/;   /* o token do GitHub e o registo de canais nunca vão nas cópias/transferências */
+const LS_SKIP = /^ck_(tok_|oauth|mailAcct|cfg$|last$|navRecent|notes|parPin|dbgTok|dbgLog|dbgSent|mat$)/;   /* o token do GitHub e o registo de canais nunca vão nas cópias/transferências */
 function lsGrab(){ const o = {}; for(let i = 0; i < localStorage.length; i++){ const k = localStorage.key(i); if(k && k.indexOf("ck_") === 0 && !LS_SKIP.test(k)) o[k] = localStorage.getItem(k); } return o; }
 function orgExport(withAcc){
   const o = {app:"cockpit-iptv", v:2, ls:lsGrab(), saved:new Date().toISOString(), org:TVORG, favs:[...favs], opts:{subAuto:cfg.subAuto, osAuto:!!cfg.osAuto}};
@@ -3708,7 +3708,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v984";
+const APP_VERSION = "v985";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -15005,7 +15005,7 @@ const VC = (() => {
 })();
 
 /* Fica de fora só o que é temporário ou próprio deste aparelho: sessões OAuth (expiram em 1 h), estado do ecrã, caches e o registo de canais. */
-const VAULT_SKIP = /^(cfg|oauthState|tok_.*|pvState|view|last\d*|solarFc|rotation|freeTv|dbgLog|dbgSent|ahCovers|chHealth|engPhotos|chT|semBarra|sbPar|sbOk|sbUlt|sbH|sbPed)$/;
+const VAULT_SKIP = /^(cfg|oauthState|tok_.*|pvState|view|last\d*|solarFc|rotation|freeTv|dbgLog|dbgSent|ahCovers|chHealth|engPhotos|chT|semBarra|sbPar|sbOk|sbUlt|sbH|sbPed|mat)$/;
 const VAULT_CFG_SKIP = ["passenger","layout","srBroken","pvState","pinHash","pinSalt","__proto__","constructor","prototype"];
 const vaultMsg = (t, bad) => { const e = $("vaultMsg"); e.textContent = t || ""; e.style.color = bad ? "var(--bad)" : ""; };
 const vaultBase = () => ($("vaultProxy").value.trim() || cfg.proxy || "").replace(/\/+$/,"");
@@ -28306,13 +28306,15 @@ body:not(.nvFull) .navmapbox{min-height:386px}
   /* cartão nas Definições */
   setTimeout(() => { try{ const after = $("setTtKey") && $("setTtKey").closest(".panel"); if(!after || $("carPick")) return;
     const c = document.createElement("div"); c.className = "panel setcard";
-    c.innerHTML = '<h2>Carro no mapa</h2><p class="small muted setsub" style="margin:0">Como aparece o teu carro durante a navegação.</p><div id="carPick"></div><div class="small muted">Modelo do Tesla no mapa 3D</div><div id="carAno" style="display:flex;flex-wrap:wrap;gap:8px;margin:6px 0"></div><div class="small muted">Cor</div><div id="carCol"></div><p class="small muted" style="margin:6px 0 0;font-size:11px">Vista 3D: modelo do Model Y 2025 de BloxBloger (Sketchfab), licença CC BY-NC 4.0, preparado por «Tesla Studio». Uso pessoal. Model Y 2023: adaptado de «2021 Tesla Model Y» de tonielpro520 (Sketchfab), licença CC BY 4.0.</p>';
+    c.innerHTML = '<h2>Carro no mapa</h2><p class="small muted setsub" style="margin:0">Como aparece o teu carro durante a navegação.</p><div id="carPick"></div><div class="small muted">Modelo do Tesla no mapa 3D</div><div id="carAno" style="display:flex;flex-wrap:wrap;gap:8px;margin:6px 0"></div><div class="small muted">Cor</div><div id="carCol"></div><div id="car23"><div class="small muted" style="margin-top:8px">Interior</div><div id="carInt" style="display:flex;flex-wrap:wrap;gap:8px;margin:6px 0"></div><label class="small muted" for="carMat">Matrícula (fica só neste aparelho; vazia, a chapa aparece em branco)</label><input id="carMat" type="text" maxlength="10" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="AA 00 AA" style="display:block;width:100%;max-width:220px;margin:6px 0"></div><p class="small muted" style="margin:6px 0 0;font-size:11px">Vista 3D: modelo do Model Y 2025 de BloxBloger (Sketchfab), licença CC BY-NC 4.0, preparado por «Tesla Studio». Uso pessoal. Model Y 2023: adaptado de «2021 Tesla Model Y» de tonielpro520 (Sketchfab), licença CC BY 4.0.</p>';
     after.after(c);
     const paint = () => { const sh = cfg.carShape || "tesla", co = col();
       $("carPick").innerHTML = NAMES.map(n => '<button type="button" data-s="' + n[0] + '" class="' + (n[0] === sh ? "on" : "") + '">' + SH[n[0]](co[2], co[3]) + n[1] + "</button>").join("");
       $("carAno").innerHTML = [["", "Model Y 2025"], ["2023", "Model Y 2023, jantes pretas"]].map(x => '<button type="button" class="btn' + ((cfg.carAno || "") === x[0] ? " primary" : "") + '" data-a="' + x[0] + '">' + x[1] + "</button>").join("");
+      $("car23").style.display = cfg.carAno === "2023" ? "" : "none"; $("carInt").innerHTML = [["", "Preto"], ["branco", "Branco"]].map(x => '<button type="button" class="btn' + ((cfg.carInt || "") === x[0] ? " primary" : "") + '" data-i="' + x[0] + '">' + x[1] + "</button>").join("");
       $("carCol").innerHTML = COLS.map(x => '<button type="button" data-c="' + x[0] + '" class="' + (x[0] === co[0] ? "on" : "") + '"><i style="background:' + x[2] + '"></i>' + x[1] + "</button>").join(""); };
-    c.onclick = e => { const b = e.target.closest("button"); if(!b) return; if(b.dataset.s) cfg.carShape = b.dataset.s; if(b.dataset.c) cfg.carColor = b.dataset.c; if(b.dataset.a != null) cfg.carAno = b.dataset.a; saveCfg(); paint(); refresh(); if(b.dataset.a != null) try{ window.__fsdCarAno && window.__fsdCarAno(); }catch(x){} };
+    c.onclick = e => { const b = e.target.closest("button"); if(!b) return; if(b.dataset.s) cfg.carShape = b.dataset.s; if(b.dataset.c) cfg.carColor = b.dataset.c; if(b.dataset.a != null) cfg.carAno = b.dataset.a; if(b.dataset.i != null) cfg.carInt = b.dataset.i; saveCfg(); paint(); refresh(); if(b.dataset.a != null) try{ window.__fsdCarAno && window.__fsdCarAno(); }catch(x){} };
+    try{ $("carMat").value = localStorage.getItem("ck_mat") || ""; }catch(x){} $("carMat").addEventListener("input", e => { try{ const v = e.target.value.toUpperCase().trim(); v ? localStorage.setItem("ck_mat", v) : localStorage.removeItem("ck_mat"); }catch(x){} refresh(); });
     paint(); }catch(e){ console.log("carro no mapa", e); } }, 3000);
 
   /* ---------- movimento fluido e colado ao percurso ---------- */
@@ -29559,8 +29561,8 @@ body.photo3d #fsdZoomUi button[data-ph]{background:#2f86ff55}
     else { AQ.dn = 0; if(ms < 37){ if(++AQ.up >= 10 && nv3 > 0 && nv3 - 1 !== AQ.no){ AQ.sb = tn; mudaNv(nv3 - 1, ms); } } else AQ.up = 0; } };
   /* v838: carro leve (42 mil triângulos e 15 peças, em vez de 307 mil e 89) e na cor escolhida: muda-se a cor da pintura dentro do ficheiro */
   const COR = {branco:0xf2f2f2, preto:0x15171a, cinzento:0x6c7178, prata:0xb9bec4, azul:0x1f4f9c, vermelho:0xa3121a, verde:0x1f5e3b, amarelo:0xd9b21a, laranja:0xd8661c};
-  const carroURL = async () => { const f = cfg.carAno === "2023" ? "models/modely2023.glb" : TESLA || autoQ() || qi() === 0 ? "models/juniper-leve.glb" : "models/juniper.glb"; try{ const r = await fetch(f + "?v=838"); if(!r.ok) throw 0; const b = new Uint8Array(await r.arrayBuffer()), dv = new DataView(b.buffer), jl = dv.getUint32(12, true), j = JSON.parse(new TextDecoder().decode(b.subarray(20, 20 + jl)));
-      const h = COR[cfg.carColor || "branco"] || COR.branco, lin = v => Math.pow(v / 255, 2.2); (j.materials || []).forEach(m => { if(m.name === "exterior_paint"){ m.pbrMetallicRoughness = Object.assign({}, m.pbrMetallicRoughness, {baseColorFactor:[lin(h >> 16), lin(h >> 8 & 255), lin(h & 255), 1], metallicFactor:.1, roughnessFactor:.35}); } const q = f.includes("2023") && {jante_preta:[.004, .004, .005, .7, .35], glass:[.004, .005, .007, 0, .12], satin_trim:[.004, .004, .005, .1, .4], tire_rubber:[.006, .006, .007, 0, .9], taillight_led:[.35, .01, .01, 0, .25], taillight_led_lente:[.2, .006, .01, 0, .12], tail_housing:[.12, .004, .006, 0, .3], reflector:[.05, .003, .004, 0, .6], farol:[.4, .43, .48, .7, .25], espelho:[.35, .38, .42, 1, .1], headlight_led:[.8, .85, .9, 0, .2]}[m.name]; if(q){ m.pbrMetallicRoughness = {baseColorFactor:[q[0], q[1], q[2], 1], metallicFactor:q[3], roughnessFactor:q[4]}; m.alphaMode = "OPAQUE"; delete m.extensions; } });
+  const carroURL = async () => { const f = cfg.carAno === "2023" ? "models/modely2023.glb" : TESLA || autoQ() || qi() === 0 ? "models/juniper-leve.glb" : "models/juniper.glb"; try{ const r = await fetch(f + (f.includes("2023") ? "?v=985" : "?v=838")); if(!r.ok) throw 0; const b = new Uint8Array(await r.arrayBuffer()), dv = new DataView(b.buffer), jl = dv.getUint32(12, true), j = JSON.parse(new TextDecoder().decode(b.subarray(20, 20 + jl)));
+      const h = COR[cfg.carColor || "branco"] || COR.branco, lin = v => Math.pow(v / 255, 2.2); (j.materials || []).forEach(m => { if(m.name === "exterior_paint"){ m.pbrMetallicRoughness = Object.assign({}, m.pbrMetallicRoughness, {baseColorFactor:[lin(h >> 16), lin(h >> 8 & 255), lin(h & 255), 1], metallicFactor:.1, roughnessFactor:.35}); } const q = f.includes("2023") && {jante_preta:[.004, .004, .005, .7, .35], glass:[.004, .005, .007, 0, .12], satin_trim:[.004, .004, .005, .1, .4], brilho:[.003, .003, .004, 0, .25], junta:[.003, .003, .003, 0, 1], banco:[.01, .01, .011, 0, .7], tablier:[.008, .008, .009, 0, .7], ecra:[.01, .015, .025, 0, .2], disco:[.26, .28, .3, .9, .4], pinca:[.03, .03, .035, .4, .5], tire_rubber:[.006, .006, .007, 0, .9], taillight_led:[.35, .01, .01, 0, .25], taillight_led_lente:[.2, .006, .01, 0, .12], tail_housing:[.12, .004, .006, 0, .3], reflector:[.05, .003, .004, 0, .6], farol:[.4, .43, .48, .7, .25], espelho:[.35, .38, .42, 1, .1], headlight_led:[.8, .85, .9, 0, .2]}[m.name]; if(q){ m.pbrMetallicRoughness = {baseColorFactor:[q[0], q[1], q[2], 1], metallicFactor:q[3], roughnessFactor:q[4]}; m.alphaMode = "OPAQUE"; delete m.extensions; } });
       let t = new TextEncoder().encode(JSON.stringify(j)); const pad = (4 - t.length % 4) % 4, n = t.length + pad, rest = b.subarray(20 + jl), o = new Uint8Array(20 + n + rest.length), dw = new DataView(o.buffer); o.set(b.subarray(0, 12)); dw.setUint32(8, o.length, true); dw.setUint32(12, n, true); dw.setUint32(16, 0x4E4F534A, true); o.set(t, 20); o.fill(32, 20 + t.length, 20 + n); o.set(rest, 20 + n);
       return URL.createObjectURL(new Blob([o], {type:"model/gltf-binary"})); }catch(e){ return f; } };
   function applyQ(){ if(!V) return; const q = qOf(); try{ V.useBrowserRecommendedResolution = true; V.resolutionScale = q.res; V.scene.msaaSamples = q.msaa;

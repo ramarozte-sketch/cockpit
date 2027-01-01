@@ -27,5 +27,5 @@ tex/*.webp: texturas geradas por código para o Cockpit (sem imagens de terceiro
 - Original: «2021 Tesla Model Y» — https://sketchfab.com/3d-models/2021-tesla-model-y-59e2ead369984b1a85c800ff6cf6789d
 - Licença: Creative Commons Atribuição 4.0 (CC BY 4.0) — https://creativecommons.org/licenses/by/4.0/
 - Partiu da versão preparada em https://github.com/unclestev/explorer3D (medidas acertadas, emblemas retirados).
-- Alterações do Cockpit: sem interior nem travões, menos triângulos (132 mil → 46 mil), frente virada para −Z, peças com os nomes
+- Alterações do Cockpit: menos triângulos (134 mil → 78 mil, sem estragar o brilho da pintura), fitas escuras nas folgas entre painéis, frente virada para −Z, peças com os nomes
   do outro modelo, jantes pretas e materiais mudados ao desenhar. «Tesla» e o desenho do veículo pertencem aos respetivos donos.

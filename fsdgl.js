@@ -1192,15 +1192,19 @@
   const PAINT = {branco:0xf2f2f2, preto:0x15171a, cinzento:0x6c7178, prata:0xb9bec4, azul:0x1f4f9c, vermelho:0xa3121a, verde:0x1f5e3b, amarelo:0xd9b21a, laranja:0xd8661c};
   let carKey = "", carLL = null, carHd = 0;
   const car = {scene:null, cam:null, rend:null, obj:null, st:0};
-  const buildCar = () => { if(!car.scene) return; const key = (cfg.carColor || "") + th + car.st + (car.ano || ""); if(key === carKey) return; carKey = key;
+  /* v985: a matrícula fica só neste aparelho (localStorage); em branco se não a escreveres */
+  const matricula = () => { try{ return (localStorage.getItem("ck_mat") || "").slice(0, 10).toUpperCase(); }catch(e){ return ""; } };
+  const buildCar = () => { if(!car.scene) return; const mat = matricula(), key = (cfg.carColor || "") + th + car.st + (car.ano || "") + (cfg.carInt || "") + mat; if(key === carKey) return; carKey = key;
     if(car.obj){ car.root.remove(car.obj); car.obj = null; }
     const color = PAINT[cfg.carColor || "branco"] || PAINT.branco;
     if(car.st === 2 && car.glb){ const o = car.glb.clone(true);
       o.traverse(m => { if(!m.isMesh) return; const ms = Array.isArray(m.material) ? m.material : [m.material];
         /* v791: materiais como um carro real — pintura com verniz (clearcoat) e reflexos de estúdio, vidros fumados espelhados, jantes metálicas, pneus mate */
         const EI = th === "night" ? .3 : 1, metal = /prata|cinzento|azul|vermelho|verde|laranja|amarelo/.test(cfg.carColor || "branco");
-        m.material = ms.map(x => { const c = /glass/.test(x.name) ? new T.MeshStandardMaterial({name:x.name, side:T.DoubleSide}) : x.clone(); if(car.env && "envMap" in c){ c.envMap = car.env; c.envMapIntensity = EI; }
-          if(/glass/.test(x.name)){ c.color = new T.Color(0x020304); if("transmission" in c) c.transmission = 0; c.transparent = false; c.opacity = 1; c.polygonOffset = true; c.polygonOffsetFactor = -1; c.polygonOffsetUnits = -4; c.roughness = .14; c.metalness = 0; if(car.env2){ c.envMap = car.env2[th === "night" ? 1 : 0]; } c.envMapIntensity = th === "night" ? .8 : 1.5; if("ior" in c) c.ior = 1.75; }
+        m.material = ms.map(x => { const c = /glass/.test(x.name) ? new T.MeshStandardMaterial({name:x.name, side:T.DoubleSide}) : car.ano === "2023" && x.name === "exterior_paint" ? new T.MeshPhysicalMaterial({name:x.name, side:x.side}) : x.clone(); if(car.env && "envMap" in c){ c.envMap = car.env; c.envMapIntensity = EI; }
+          if(/glass/.test(x.name)){ c.color = new T.Color(0x020304); if("transmission" in c) c.transmission = 0; c.transparent = false; c.opacity = 1; c.polygonOffset = true; c.polygonOffsetFactor = -1; c.polygonOffsetUnits = -4; c.roughness = .14; c.metalness = 0; if(car.env2){ c.envMap = car.env2[th === "night" ? 1 : 0]; } c.envMapIntensity = th === "night" ? .8 : 1.5; if("ior" in c) c.ior = 1.75;
+            /* v985: vidros fumados a sério: vê-se o interior; a transparência de cada vidro vem nos vértices (mergeCar) */
+            if(m.geometry.attributes.color){ c.vertexColors = true; c.transparent = true; c.side = T.FrontSide; c.polygonOffset = false; c.roughness = .05; c.color.set(0x030405); c.envMapIntensity = th === "night" ? .8 : .62; m.renderOrder = 2; } }
           else if(x.name === "exterior_paint"){ c.color = new T.Color(color); c.metalness = metal ? .55 : 0; c.roughness = metal ? .32 : .42; if("clearcoat" in c){ c.clearcoat = 1; c.clearcoatRoughness = .04; } }
           else if(x.name === "wheel_finish"){ c.color = new T.Color(0x9ba0a7); c.metalness = .85; c.roughness = .32; c.envMapIntensity = EI * 1.1; }
           else if(x.name === "tire_rubber"){ c.color = new T.Color(0x0e0f11); c.metalness = 0; c.roughness = .92; c.envMapIntensity = .2; }
@@ -1209,15 +1213,34 @@
           else if(x.name === "reflector"){ c.color = new T.Color(0x1c0406); if(c.emissive) c.emissive.set(0x000000); c.envMapIntensity = EI * .25; c.roughness = .7; c.metalness = .1; }   /* v843: refletor de baixo, vermelho escuro (parecia uma faixa acesa) */
           else if(x.name === "tail_housing"){ c.color = new T.Color(0x5a070c); if(c.emissive){ c.emissive.set(0xff1420); c.emissiveIntensity = th === "night" ? .9 : .28; } c.roughness = .25; c.metalness = 0; c.envMapIntensity = EI * .4; }
           else if(x.name === "jante_preta"){ c.color = new T.Color(0x0a0b0d); c.metalness = .75; c.roughness = .34; c.envMapIntensity = EI * .7; }
+          /* v985: interior, travões, plásticos brilhantes e juntas entre painéis do Model Y 2023 */
+          else if(x.name === "banco"){ c.color = new T.Color(cfg.carInt === "branco" ? 0xd9d9d6 : 0x17181a); c.metalness = 0; c.roughness = .62; c.envMapIntensity = EI * .55; }
+          else if(x.name === "tablier"){ c.color = new T.Color(0x141517); c.metalness = 0; c.roughness = .7; c.envMapIntensity = EI * .5; }
+          else if(x.name === "ecra"){ c.color = new T.Color(0x05070a); c.emissive = new T.Color(0x5f8fc0); c.emissiveIntensity = th === "night" ? .2 : .12; c.roughness = .2; c.metalness = 0; }
+          else if(x.name === "brilho"){ c.color = new T.Color(0x050607); c.metalness = 0; c.roughness = .22; c.envMapIntensity = EI * .55; }
+          else if(x.name === "junta"){ c.color = new T.Color(0x08090a); c.metalness = 0; c.roughness = 1; c.envMapIntensity = .1; c.polygonOffset = true; c.polygonOffsetFactor = -1; c.polygonOffsetUnits = -4; }
+          else if(x.name === "disco"){ c.color = new T.Color(0x8b9096); c.metalness = .9; c.roughness = .38; }
+          else if(x.name === "pinca"){ c.color = new T.Color(0x2c2f33); c.metalness = .4; c.roughness = .5; }
           else if(x.name === "espelho"){ c.color = new T.Color(0x9aa2aa); c.metalness = 1; c.roughness = .1; }
           else if(x.name === "farol"){ c.color = new T.Color(0xb4bac2); c.metalness = .7; c.roughness = .22; }
           else if(x.name === "taillight_led_lente"){ c.color = new T.Color(0x7a0a11); if(c.emissive) c.emissive.set(0x4a0509); c.roughness = .12; c.metalness = 0; c.envMapIntensity = EI * .8; c.transparent = false; c.opacity = 1; }
           if(car.ano === "2023" && /_led$/.test(x.name) && c.emissive){ const f = /headlight/.test(x.name); c.color = new T.Color(f ? 0xe8edf2 : 0x7a0a10); c.emissive.set(f ? 0xdfe9ff : 0xff1420); c.roughness = .2; c.metalness = 0; }
           if(/taillight_led|headlight_led|signature_led/.test(x.name) && "emissiveIntensity" in c) c.emissiveIntensity = th === "night" ? 3 : 1.2;
+          /* v985: de dia os farolins ficavam cor-de-rosa e a pintura queimada */
+          if(car.ano === "2023" && th === "night"){ if(x.name === "taillight_led"){ c.emissive.set(0xff0508); c.emissiveIntensity = 1; c.color.set(0x3a0204); } else if(x.name === "taillight_led_lente"){ c.emissive.set(0xff0508); c.emissiveIntensity = .22; c.color.set(0x480306); c.envMapIntensity = .15; } }
+          else if(car.ano === "2023"){ if(x.name === "taillight_led"){ c.emissive.set(0xff0508); c.emissiveIntensity = .5; c.color.set(0x5a0306); c.envMapIntensity = .3; } else if(x.name === "taillight_led_lente"){ c.emissive.set(0x2a0203); c.emissiveIntensity = .5; c.color.set(0x480306); c.envMapIntensity = .35; } else if(x.name === "exterior_paint"){ c.color.multiplyScalar(.86); c.envMapIntensity = .85; } }
           return c; }); if(m.material.length === 1) m.material = m.material[0]; });
       car.obj = o; }
     else { const g = new T.Group(), body = new T.Mesh(new T.BoxGeometry(1.92, .9, 4.6), new T.MeshStandardMaterial({color, metalness:.1, roughness:.4, envMap:car.env || null})); body.position.y = .75; g.add(body);
       const top = new T.Mesh(new T.BoxGeometry(1.6, .6, 2.6), new T.MeshStandardMaterial({color:0x0a1016, roughness:.1, metalness:.3})); top.position.set(0, 1.45, .2); g.add(top); car.obj = g; }
+    /* v985: chapas de matrícula e terceira luz de travão */
+    try{ if(car.ano === "2023" && car.st === 2){ if(car.maT !== mat || !car.maTex){ car.maT = mat; const c = document.createElement("canvas"); c.width = 512; c.height = 108; const g = c.getContext("2d"); g.fillStyle = "#15171a"; g.fillRect(0, 0, 512, 108); g.fillStyle = "#f3f4f2"; g.fillRect(5, 5, 502, 98); g.fillStyle = "#1c3f94"; g.fillRect(5, 5, 46, 98);
+          g.fillStyle = "#f0c419"; for(let i = 0; i < 12; i++){ const a = i / 6 * Math.PI; g.beginPath(); g.arc(28 + 13 * Math.sin(a), 34 - 13 * Math.cos(a), 2, 0, 7); g.fill(); } g.fillStyle = "#fff"; g.textAlign = "center"; g.textBaseline = "middle"; g.font = "700 30px Arial, sans-serif"; g.fillText("P", 28, 80);
+          if(mat){ g.fillStyle = "#101214"; let f = 84; do{ g.font = "700 " + f + "px 'Arial Narrow', Arial, sans-serif"; f -= 4; }while(g.measureText(mat).width > 430 && f > 30); g.fillText(mat, 279, 58); }
+          if(car.maTex) car.maTex.dispose(); car.maTex = new T.CanvasTexture(c); car.maTex.encoding = T.sRGBEncoding; car.maTex.anisotropy = 4; }
+        const mm = new T.MeshStandardMaterial({map:car.maTex, side:T.DoubleSide, roughness:.45, metalness:0, envMap:car.env || null, envMapIntensity:th === "night" ? .25 : .8, polygonOffset:true, polygonOffsetFactor:-2, polygonOffsetUnits:-6}); if(th === "night"){ mm.emissive = new T.Color(0xffffff); mm.emissiveMap = car.maTex; mm.emissiveIntensity = .16; }
+        const pl = (y, z, ry, inc) => { const a = new T.Mesh(new T.PlaneGeometry(.52, .11), mm); a.position.set(0, y, z); a.rotation.set(inc, ry, 0, "YXZ"); car.obj.add(a); }; pl(.872, 2.309, 0, .09); pl(.572, -2.358, Math.PI, 0);
+        const t3 = new T.Mesh(new T.PlaneGeometry(.24, .024), new T.MeshStandardMaterial({name:"taillight_led", color:0x3a0508, emissive:0xff1420, emissiveIntensity:.05, side:T.DoubleSide})); t3.position.set(0, 1.513, 1.345); t3.rotation.x = -Math.PI / 2 + .27; t3.renderOrder = 3; car.obj.add(t3); } }catch(e){}
     /* sombra suave por baixo do carro (assenta-o na estrada) */
     try{ if(!car.shTex){ const c = document.createElement("canvas"); c.width = 128; c.height = 256; const g = c.getContext("2d"); /* v843: sombra com a forma do carro, de bordos suaves */ g.filter = "blur(11px)"; g.fillStyle = "rgba(0,0,0,.9)"; g.beginPath(); g.moveTo(44, 28); g.arcTo(106, 28, 106, 228, 22); g.arcTo(106, 228, 22, 228, 22); g.arcTo(22, 228, 22, 28, 22); g.arcTo(22, 28, 106, 28, 22); g.fill(); car.shTex = new T.CanvasTexture(c); }
       const sh = new T.Mesh(new T.PlaneGeometry(2.95, 5.9), new T.MeshBasicMaterial({map:car.shTex, transparent:true, depthWrite:false, side:T.DoubleSide, polygonOffset:true, polygonOffsetFactor:-6, polygonOffsetUnits:-6, opacity:th === "night" ? .85 : .75})); sh.rotation.x = -Math.PI / 2; sh.position.y = .05; sh.renderOrder = -1; car.obj.add(sh); }catch(e){}
@@ -1228,8 +1251,8 @@
         const hl = new T.Mesh(new T.PlaneGeometry(8.5, 24), new T.MeshBasicMaterial({map:car.hlTex, transparent:true, depthWrite:false, blending:T.AdditiveBlending}));
         hl.rotation.x = -Math.PI / 2; hl.position.set(0, .05, -2.3 - 12); car.obj.add(hl); } }catch(e){}
     /* v792: rodas, luzes de travagem e piscas */
-    car.wh = []; car.tl = []; car.sig = {L:[], R:[]};
-    try{ car.obj.traverse(o => { if(o.userData && o.userData.wheel) car.wh.push(o); if(o.isMesh){ (Array.isArray(o.material) ? o.material : [o.material]).forEach(x => { if(x.name === "taillight_led" && "emissiveIntensity" in x){ x.userData.e0 = x.emissiveIntensity; car.tl.push(x); } }); } });
+    car.wh = []; car.hb = []; car.tl = []; car.sig = {L:[], R:[]};
+    try{ car.obj.traverse(o => { if(o.userData && o.userData.wheel) car.wh.push(o); if(o.userData && o.userData.hub) car.hb.push(o); if(o.isMesh){ (Array.isArray(o.material) ? o.material : [o.material]).forEach(x => { if(x.name === "taillight_led" && "emissiveIntensity" in x){ x.userData.e0 = x.emissiveIntensity; car.tl.push(x); } }); } });
       const bb = car.obj.userData.bb || {x0:-.96, x1:.96, y0:0, y1:1.6, z0:-2.35, z1:2.35};
       if(!car.sgTex){ const c = document.createElement("canvas"); c.width = c.height = 64; const g = c.getContext("2d"), gr = g.createRadialGradient(32, 32, 2, 32, 32, 31); gr.addColorStop(0, "rgba(255,190,60,1)"); gr.addColorStop(.3, "rgba(255,150,20,.6)"); gr.addColorStop(1, "rgba(255,120,0,0)"); g.fillStyle = gr; g.fillRect(0, 0, 64, 64); car.sgTex = new T.CanvasTexture(c); }
       const sm = new T.SpriteMaterial({map:car.sgTex, transparent:true, depthWrite:false, depthTest:false, toneMapped:false});
@@ -1246,13 +1269,13 @@
     const okW = wb.every(b => !b.isEmpty()), wc = wb.map(b => b.getCenter(new T.Vector3()));
     const bucket = new Map(), keep = []; let tri0 = 0, tri1 = 0;
     meshes.forEach(m => { if(Array.isArray(m.material) || !m.geometry.attributes.position || !m.geometry.attributes.normal){ keep.push(m); return; }
-      let k = "b"; if(okW && !/paint|glass|led|reflector|tail/.test(m.material.name)){ const b = box(m), c = corner(b.getCenter(new T.Vector3())), e = wb[c].clone().expandByScalar(.03); if(e.containsBox(b)) k = "w" + c; }
+      let k = "b"; if(okW && !/paint|glass|led|reflector|tail/.test(m.material.name)){ const b = box(m), c = corner(b.getCenter(new T.Vector3())), e = wb[c].clone().expandByScalar(.03); if(e.containsBox(b)) k = m.material.name === "pinca" ? c < 2 ? "h" + c : "b" : "w" + c; }   /* v985: as pinças não rodam; as da frente só viram com a direção */
       const key = k + "|" + m.material.name; if(!bucket.has(key)) bucket.set(key, []); bucket.get(key).push(m); });
-    const out = new T.Group(), wheels = [0, 1, 2, 3].map(i => { const g = new T.Group(); g.position.copy(wc[i]); g.userData.wheel = 1; return g; });
+    const out = new T.Group(), hubs = [0, 1].map(i => { const g = new T.Group(); g.position.copy(wc[i]); g.userData.hub = 1; return g; }), wheels = [0, 1, 2, 3].map(i => { const g = new T.Group(); g.position.copy(wc[i]); g.userData.wheel = 1; return g; });
     const nm = new T.Matrix3(), v = new T.Vector3();
     bucket.forEach((list, key) => { let nv = 0, ni = 0; list.forEach(m => { const g = m.geometry; nv += g.attributes.position.count; ni += g.index ? g.index.count : g.attributes.position.count; });
       let P = new Float32Array(nv * 3), N = new Float32Array(nv * 3); let I = nv > 65535 ? new Uint32Array(ni) : new Uint16Array(ni), ov = 0, oi = 0;
-      const wi = key[0] === "w" ? +key[1] : -1, off = wi >= 0 ? wc[wi] : null;
+      const wi = key[0] === "w" || key[0] === "h" ? +key[1] : -1, off = wi >= 0 ? wc[wi] : null;
       list.forEach(m => { const g = m.geometry, pa = g.attributes.position, na = g.attributes.normal; nm.getNormalMatrix(m.matrixWorld);
         for(let i = 0; i < pa.count; i++){ v.fromBufferAttribute(pa, i).applyMatrix4(m.matrixWorld); if(off) v.sub(off); P[(ov + i) * 3] = v.x; P[(ov + i) * 3 + 1] = v.y; P[(ov + i) * 3 + 2] = v.z;
           v.fromBufferAttribute(na, i).applyMatrix3(nm).normalize(); N[(ov + i) * 3] = v.x; N[(ov + i) * 3 + 1] = v.y; N[(ov + i) * 3 + 2] = v.z; }
@@ -1264,14 +1287,19 @@
         for(let k = 0; k <= K; k++){ const a = k / K * 2 * Math.PI, c = Math.cos(a), s = Math.sin(a); pf.forEach(([x, r], j) => { p.push(x, r * c, r * s); q.push(nn[j][0], nn[j][1] * c, nn[j][1] * s); if(k < K && j < 7){ const o = k * 8 + j; t.push(o, o + 1, o + 8, o + 1, o + 9, o + 8); } }); }
         P = new Float32Array(p); N = new Float32Array(q); I = new Uint16Array(t); nv = p.length / 3; ni = t.length; }
       tri0 += ni / 3; tri1 += ni / 3;   /* v843: o modelo já vem simplificado de origem (superfícies lisas, sem buracos nas juntas) */
-      if(/glass/.test(key)) for(let i = 0; i < nv; i++) if(P[i * 3 + 1] > 1 && Math.abs(P[i * 3]) < .67){ const x = P[i * 3] * .25, z = (P[i * 3 + 2] - .5) * .25, l = Math.hypot(x, 1, z); N[i * 3] = x / l; N[i * 3 + 1] = 1 / l; N[i * 3 + 2] = z / l; }   /* v844: tejadilho e vidros da frente e de trás com uma curvatura lisa (viam-se riscos e cantos brancos) */
+      /* v985: nos vidros de 2023, cada zona tem a sua transparência e os laterais uma curvatura lisa (os reflexos faziam ziguezague) */
+      let CO = null; if(car.ano === "2023" && /glass/.test(key)){ CO = new Float32Array(nv * 4).fill(1); const fx = new Float32Array(nv), fa = new Float32Array(nv);   /* lateral ou de cima: pela inclinação das faces, que as normais dos bordos enganam */
+        for(let i = 0; i < ni; i += 3){ const a = I[i] * 3, b = I[i + 1] * 3, c = I[i + 2] * 3, ax = P[b] - P[a], ay = P[b + 1] - P[a + 1], az = P[b + 2] - P[a + 2], bx = P[c] - P[a], by = P[c + 1] - P[a + 1], bz = P[c + 2] - P[a + 2], x = ay * bz - az * by, l = Math.hypot(x, az * bx - ax * bz, ax * by - ay * bx); for(let j = 0; j < 3; j++){ fx[I[i + j]] += Math.abs(x); fa[I[i + j]] += l; } }
+        for(let i = 0; i < nv; i++){ const x = P[i * 3], y = P[i * 3 + 1], z = P[i * 3 + 2], lado = fx[i] > .6 * fa[i]; CO[i * 4 + 3] = lado ? z < .24 ? .62 : .82 : z < -.33 ? .5 : z < 1.27 ? .97 : .8;
+          if(lado){ const a = .48 + (y - 1.25) * .35, b = (z - .1) * .09, l = Math.hypot(1, a, b); N[i * 3] = Math.sign(x) / l; N[i * 3 + 1] = a / l; N[i * 3 + 2] = b / l; } else { const a = x * .25, b = (z - .5) * .25, l = Math.hypot(a, 1, b); N[i * 3] = a / l; N[i * 3 + 1] = 1 / l; N[i * 3 + 2] = b / l; } } }
+      if(!CO && /glass/.test(key)) for(let i = 0; i < nv; i++) if(P[i * 3 + 1] > 1 && Math.abs(P[i * 3]) < .67){ const x = P[i * 3] * .25, z = (P[i * 3 + 2] - .5) * .25, l = Math.hypot(x, 1, z); N[i * 3] = x / l; N[i * 3 + 1] = 1 / l; N[i * 3 + 2] = z / l; }   /* v844: tejadilho e vidros da frente e de trás com uma curvatura lisa (viam-se riscos e cantos brancos) */
       if(/glass/.test(key)) for(let i = 0; i < nv * 3; i++) P[i] += N[i] * .007;   /* v845: 7 mm para fora — no telemóvel os vidros misturavam-se com os aros e ficavam recortados */
       /* o mapa é espelhado: a ordem dos vértices tem de ser contrária à normal; os triângulos que vinham ao contrário apareciam brancos ou pretos */
       for(let i = 0; i < ni; i += 3){ const a = I[i] * 3, b = I[i + 1] * 3, c = I[i + 2] * 3, ax = P[b] - P[a], ay = P[b + 1] - P[a + 1], az = P[b + 2] - P[a + 2], bx = P[c] - P[a], by = P[c + 1] - P[a + 1], bz = P[c + 2] - P[a + 2]; if((ay * bz - az * by) * (N[a] + N[b] + N[c]) + (az * bx - ax * bz) * (N[a + 1] + N[b + 1] + N[c + 1]) + (ax * by - ay * bx) * (N[a + 2] + N[b + 2] + N[c + 2]) > 0){ const q = I[i + 1]; I[i + 1] = I[i + 2]; I[i + 2] = q; } }
-      const G = new T.BufferGeometry(); G.setAttribute("position", new T.BufferAttribute(P, 3)); G.setAttribute("normal", new T.BufferAttribute(N, 3)); G.setIndex(new T.BufferAttribute(I, 1));
-      G.computeBoundingSphere(); const M = new T.Mesh(G, list[0].material); (wi >= 0 ? wheels[wi] : out).add(M); });
+      const G = new T.BufferGeometry(); G.setAttribute("position", new T.BufferAttribute(P, 3)); G.setAttribute("normal", new T.BufferAttribute(N, 3)); G.setIndex(new T.BufferAttribute(I, 1)); if(CO) G.setAttribute("color", new T.BufferAttribute(CO, 4));
+      G.computeBoundingSphere(); const M = new T.Mesh(G, list[0].material); (key[0] === "h" ? hubs[wi] : wi >= 0 ? wheels[wi] : out).add(M); });
     keep.forEach(m => { const c = m.clone(); c.applyMatrix4(m.matrixWorld); out.add(c); });
-    if(okW) wheels.forEach(w => out.add(w));
+    if(okW) wheels.concat(hubs).forEach(w => out.add(w));
     out.userData.bb = {x0:BB.min.x, x1:BB.max.x, y0:BB.min.y, y1:BB.max.y, z0:BB.min.z, z1:BB.max.z};
     log("vista 3D: carro otimizado", {pecas:meshes.length, desenhos:bucket.size + keep.length, rodas:okW ? 4 : 0, triangulos:Math.round(tri0), para:Math.round(tri1)}); return out; };
   /* v881: dois carros à escolha nas Definições — Model Y 2025 (o de sempre) e Model Y 2023 com jantes pretas */
@@ -1279,7 +1307,7 @@
   const loadGLB = () => { if(car.st || (cfg.carShape || "tesla") !== "tesla") return; car.st = 1; const ano = car.ano = cfg.carAno === "2023" ? "2023" : "";
     const add = (src, cb) => { if(src === "gltfloader.js" && window.GLTFLoader) return cb(); if(src === "meshopt_decoder.js" && window.MeshoptDecoder) return cb(); const sc = document.createElement("script"); sc.src = src + "?v=r149"; sc.onload = cb; sc.onerror = () => { car.st = 3; carKey = ""; }; document.head.appendChild(sc); };
     add("meshopt_decoder.js", () => add("gltfloader.js", () => { try{ const ld = new window.GLTFLoader(); ld.setMeshoptDecoder(window.MeshoptDecoder);
-      Promise.resolve().then(() => ld.load(ano ? "models/modely2023.glb?v=881" : "models/juniper-m.glb?v=844", g => { if(ano !== car.ano) return; const sc = g.scene, drop = []; sc.traverse(o => { if(/^(wheel_sport|performance_spoiler|cabin|seat|steering)$/.test(o.name) || (o.isMesh && !Array.isArray(o.material) && /^(interior_leather|brake_caliper|brake_rotor)$/.test(o.material.name))) drop.push(o); });   /* v791: sem interior nem travões (não se veem) — menos triângulos */ drop.forEach(o => o.parent && o.parent.remove(o));
+      Promise.resolve().then(() => ld.load(ano ? "models/modely2023.glb?v=985" : "models/juniper-m.glb?v=844", g => { if(ano !== car.ano) return; const sc = g.scene, drop = []; sc.traverse(o => { if(/^(wheel_sport|performance_spoiler|cabin|seat|steering)$/.test(o.name) || (o.isMesh && !Array.isArray(o.material) && /^(interior_leather|brake_caliper|brake_rotor)$/.test(o.material.name))) drop.push(o); });   /* v791: sem interior nem travões (não se veem) — menos triângulos */ drop.forEach(o => o.parent && o.parent.remove(o));
         try{ car.glb = mergeCar(sc); }catch(e){ car.glb = sc; log("vista 3D: juntar peças do carro falhou", {e:String(e).slice(0, 80)}); } car.st = 2; carKey = ""; log("vista 3D: Model Y 3D carregado", {ano:ano || "2025"}); map && map.triggerRepaint(); }, undefined, () => { car.st = 3; carKey = ""; log("vista 3D: Model Y 3D falhou"); })); }catch(e){ car.st = 3; carKey = ""; } })); };
   /* ---------- objetos 3D à volta: árvores, semáforos, sinais STOP, passadeiras e ilhas das rotundas (dados OpenStreetMap via box/Overpass) ---------- */
   let propKey = "", PO = null; const props = {scene:null, g:null};
@@ -3140,9 +3168,9 @@ float dkN(highp vec2 p, float n){ p *= n / 2048.; highp vec2 i = floor(p), f = p
     /* v802: rodas da frente viram com a curva (ângulo pela variação do rumo e da velocidade) */
     { const hd = carHd, dh = anim.hd == null ? 0 : ((hd - anim.hd + 540) % 360) - 180; anim.hd = hd; const yr = dt > 0 ? dh / dt : 0, vms = Math.max(1.5, anim.v / 3.6);
       const st = Math.max(-.5, Math.min(.5, Math.atan(2.9 * (yr * Math.PI / 180) / vms))); anim.st = (anim.st || 0) + (st - (anim.st || 0)) * Math.min(1, dt * 4); }
-    if(car.wh && car.wh.length){ if(anim.v > .5) anim.ang -= anim.v / 3.6 / .37 * dt; car.wh.forEach(w => { w.rotation.order = "YXZ"; w.rotation.x = anim.ang; w.rotation.y = w.position.z < 0 ? -(anim.st || 0) : 0; }); }
+    if(car.wh && car.wh.length){ if(anim.v > .5) anim.ang -= anim.v / 3.6 / .37 * dt; car.wh.forEach(w => { w.rotation.order = "YXZ"; w.rotation.x = anim.ang; w.rotation.y = w.position.z < 0 ? -(anim.st || 0) : 0; }); (car.hb || []).forEach(w => { w.rotation.y = -(anim.st || 0); }); }
     const brake = anim.dec > 2.5 || (kmh < 1.5 && typeof nv !== "undefined" && nv.active), n = th === "night";
-    (car.tl || []).forEach(x => { x.emissiveIntensity = brake ? (n ? 7 : 5) : (x.userData.e0 || 1); });
+    (car.tl || []).forEach(x => { x.emissiveIntensity = brake ? car.ano === "2023" ? (n ? 2.6 : 2) : (n ? 7 : 5) : (x.userData.e0 || 1); });
     let side = 0; try{ if(nv.r && nv.r.steps){ const s0 = nv.s || 0, st = nv.r.steps.find(q => q.at > s0 - 8); if(st && st.at - s0 < 55){ const m = (st.maneuver && st.maneuver.modifier || "") + " " + (st.arrow || ""), ty = st.maneuver && st.maneuver.type || "";
         if(!/roundabout|rotary|arrive|depart/.test(ty) && !/straight/.test(m)){ if(/left|↰|←|↖/.test(m)) side = -1; else if(/right|↱|→|↗/.test(m)) side = 1; } } } }catch(e){}
     const on = false;   /* v800: piscas desligados (o Rui não os quer) */ side = 0;
