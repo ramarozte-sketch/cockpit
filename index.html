@@ -3708,7 +3708,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v982";
+const APP_VERSION = "v983";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -21631,9 +21631,9 @@ select option,select optgroup{background:#fff;color:#111}
         const b = await ytPhoneBase(); if(!b || !YTP.box) return null;
         const K = ytPhoneKeys(); const r = await ytFetchT(b + "/t/" + K.tok + "/yt?id=" + encodeURIComponent(id) + "&h=144", 30000); const j = await r.json();
         const m = j && j.ok && !j.live ? /\/yh\/([a-z0-9]+)\//.exec(j.hls || j.mp4 || "") : null;
-        if(!m) return null;
+        if(!m){ try{ LZ.log("amp: a box não deu o som do YouTube", {http:r.status, motivo:String(j && (j.motivo || j.erro || j.error || j.err) || (j && j.live ? "em direto" : "sem endereço")).replace(/https?:\S+/g, "…").slice(0, 120)}); }catch(e){} return null; }
         return b + "/t/" + K.tok + "/yh/" + m[1] + "/" + (j.hls ? "a.mp4" : "m.mp4");
-      }catch(e){ return null; }
+      }catch(e){ try{ LZ.log("amp: a box não deu o som do YouTube", {motivo:String(e && e.name || e).slice(0, 40)}); }catch(x){} return null; }
     };
     const E = {   /* motor atual: <audio> ou YouTube */
       t:() => isYt() ? (ytP && ytP.getCurrentTime ? ytP.getCurrentTime() : 0) : a.currentTime,
