@@ -3708,7 +3708,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v981";
+const APP_VERSION = "v982";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -11248,8 +11248,11 @@ window.__evP = (() => { const SC = [[/mealhada/i, .19, .41, .27, .58, "22h às 8
   const dc = g => /CCS|Tesla|CHAdeMO/.test(g.f) || g.kw > 43, minutos = (g, q) => q / (dc(g) ? Math.min(g.kw * .88, 105) : Math.min(g.kw, 11) * .95) * 60;
   /* carregamento do carro: de agora até 80 % (100 % se já estiver acima de 70) */
   const sessao = (c, g, p, o) => { let b = NaN; try{ b = num(car.charge_state.battery_level, NaN); }catch(e){} const sabe = isFinite(b), a = sabe ? b : 20; let z, q; if(o && isFinite(o.kwh)){ q = Math.max(0, o.kwh); z = Math.min(100, a + q / tripModel().cap * 100); } else { z = o && isFinite(o.pct) ? Math.max(a + 1, Math.min(100, o.pct)) : (a > 70 ? 100 : 80); q = (z - a) / 100 * tripModel().cap; } if(q < .3) return null; const t = minutos(g, q) * (z >= 99.5 && dc(g) ? 2 : 1); return {a:Math.round(a), z:Math.round(z), q, t, sabe, e:p ? custo(p, q, t) : null}; };
-  const ef = c => { const g = grupo(c) || (tesla(c) ? {kw:c.kw || 250, f:"CCS"} : null), p = preco(c, g); if(!p || !g) return null; const v = custo(p, 30, minutos(g, 30)) / 30; return v > 0 ? {v, p, g} : null; };
-  const curto = c => { const x = ef(c); return x ? (x.p.est ? "≈" : "") + e2(x.v) + " €" : ""; };
+  const alvo = () => { const a = num(LS.get("cgAlvoPct", NaN), NaN); return isFinite(a) ? {pct:a} : undefined; };
+  const ef = c => { const g = grupo(c) || (tesla(c) ? {kw:c.kw || 250, f:"CCS"} : null), p = preco(c, g); if(!p || !g) return null; 
+    /* v982: a média por kWh é a do carregamento que o carro precisa agora, a mesma que aparece ao abrir o posto (antes era sempre a de 30 kWh e os dois valores não batiam certo) */
+    const s = sessao(c, g, p, alvo()), q = s ? s.q : 30, v = (s ? s.e : custo(p, q, minutos(g, q))) / q; return v > 0 ? {v, p, g} : null; };
+  const curto = c => { const x = ef(c); return x ? (x.p.est ? "≈" : "") + e2(x.v) + " €/kWh" : ""; };
   /* v950: nos postos "o" (taxa + energia do cartão) este texto mostrava s0*1,23 (a taxa crua do posto, sem a tarifa da MOBI.E
      nem o IVA certo da região) em vez de p.s, que é o valor final (com a tarifa da MOBI.E e o IVA certo já somados) e que é
      o mesmo que entra na conta do custo total — ficava a faltar dinheiro e a mostrar sempre o IVA do continente */
@@ -11308,7 +11311,7 @@ async function renderChargers(){
   renderChargers.list = list;
   $("chgList").innerHTML = list.map((c,i)=>`<div class="chg"><div class="chgkw${c.kw >= 100 ? " fast" : ""}">${isFinite(c.kw) ? Math.round(c.kw) : "?"}<small>kW</small></div>
     <div class="chgt"><b>${esc(c.name)}</b><span>${esc([c.sub, c.plugs, c.n ? c.n + " pontos" : ""].filter(Boolean).join(" · "))}</span>${c.status ? `<span class="bad">${esc(c.status)}</span>` : window.__livTx(c) ? `<span class="lvT${window.__livC(c)[0] ? "" : " cheio"}">${esc(window.__livTx(c))}</span>` : ""}</div>
-    <div class="chgd">${(p => p ? `<b class="evp">${esc(p)}<small>/kWh</small></b>` : "")(window.__evP.curto(c))}${c.km < 10 ? c.km.toLocaleString("pt-PT", {maximumFractionDigits:1}) : Math.round(c.km)} km</div>
+    <div class="chgd">${(p => p ? `<b class="evp">${esc(p)}</b>` : "")(window.__evP.curto(c))}${c.km < 10 ? c.km.toLocaleString("pt-PT", {maximumFractionDigits:1}) : Math.round(c.km)} km</div>
     <button class="btn primary" data-cg="${i}">Navegar</button></div>`).join("");
   $("chgList").querySelectorAll("[data-cg]").forEach(b=>b.onclick=()=>openNav(renderChargers.list[+b.dataset.cg]));
 }
@@ -21602,8 +21605,10 @@ select option,select optgroup{background:#fff;color:#111}
     $w("wampForm").addEventListener("submit", async e => {
       e.preventDefault(); const q = $w("wampQ").value.trim(); LS.set("lastWampQ", q); try{ LS.set("lastWampSrc", $w("wampSrc").value); }catch(x){} if(!q) return;
       const src = $w("wampSrc").value; LS.set("wampSrc", src); $w("wampPl").innerHTML = '<div class="e">A procurar «' + esc2(q) + '»…</div>';
-      try{ W.list = src === "itunes" ? await itunes(q) : src === "youtube" ? await youtube(q) : await audius(q); W.i = -1; renderPl(); }
-      catch(err){ $w("wampPl").innerHTML = '<div class="e">' + (String(err && err.message) === "nokey" ? "Para o YouTube Music falta a chave da API do YouTube (Definições › YouTube)." : 'Não consegui ligar a ' + (src === "itunes" ? "iTunes" : src === "youtube" ? "YouTube" : "Audius") + (src === "youtube" && err && err.message ? " (" + esc2(err.message) + ")" : "") + '. Experimenta outra fonte.') + '</div>'; }
+      /* v982: cada pesquisa tem um número. Quem espera pelo resultado sabe se a lista já é a desta pesquisa ou ainda a da anterior */
+      const nb = W.busca = (W.busca || 0) + 1; W.falhou = 0;
+      try{ const L = src === "itunes" ? await itunes(q) : src === "youtube" ? await youtube(q) : await audius(q); if(nb !== W.busca) return; W.list = L; W.i = -1; renderPl(); W.feita = nb; }
+      catch(err){ if(nb !== W.busca) return; W.falhou = 1; W.feita = nb; $w("wampPl").innerHTML = '<div class="e">' + (String(err && err.message) === "nokey" ? "Para o YouTube Music falta a chave da API do YouTube (Definições › YouTube)." : 'Não consegui ligar a ' + (src === "itunes" ? "iTunes" : src === "youtube" ? "YouTube" : "Audius") + (src === "youtube" && err && err.message ? " (" + esc2(err.message) + ")" : "") + '. Experimenta outra fonte.') + '</div>'; }
     });
     try{ $w("wampSrc").value = LS.get("wampSrc", "audius"); }catch(e){}
     try{ const q = LS.get("lastWampQ", ""); if(q){ $w("wampQ").value = q; setTimeout(() => { try{ const f = $w("wampForm"); if(f && !W.list.length) (f.requestSubmit ? f.requestSubmit() : f.dispatchEvent(new Event("submit", {cancelable:true}))); }catch(e){} }, 1500); } }catch(e){}   /* v704: a última pesquisa do Amp volta depois de atualizar a página */
@@ -22086,7 +22091,7 @@ select option,select optgroup{background:#fff;color:#111}
     const tryCmd = async q => {
       const n = typeof norm === "function" ? norm(q) : q.toLowerCase();
       let m = n.match(/^(?:toca|poe|mete|ouvir|quero ouvir)\s+(.+?)\s+(?:no|na)\s+(?:amp|winamp|youtube music|youtube)$/) || n.match(/^(?:toca|poe a musica|mete a musica)\s+(.+)$/);
-      if(m && !/^radio\b|^canal\b/.test(m[1])){ const W = window.__wamp; const f = document.getElementById("wampForm"); if(W && f){ document.getElementById("wampQ").value = m[1]; if(/youtube/.test(n) && cfg.ytKey) document.getElementById("wampSrc").value = "youtube"; f.requestSubmit(); let k = 0; const t = setInterval(() => { if(++k > 30){ clearInterval(t); return; } if(W.list && W.list.length){ clearInterval(t); const b = document.querySelector('#wampPl [data-i="0"]'); if(b) b.click(); } }, 400); return "A procurar " + m[1] + " no Amp."; } }
+      if(m && !/^radio\b|^canal\b/.test(m[1])){ const W = window.__wamp; const f = document.getElementById("wampForm"); if(W && f){ document.getElementById("wampQ").value = m[1]; if(/youtube/.test(n) && cfg.ytKey) document.getElementById("wampSrc").value = "youtube"; f.requestSubmit(); let k = 0; const t = setInterval(() => { if(++k > 30){ clearInterval(t); return; } if(W.feita === W.busca && W.list && W.list.length){ clearInterval(t); const b = document.querySelector('#wampPl [data-i="0"]'); if(b) b.click(); } }, 400); return "A procurar " + m[1] + " no Amp."; } }
       if(typeof VOICE !== "undefined" && VOICE.some(c => c.re.some(r => r.test(n)))){ try{ await (window.__hcOrig || handleCommand)(q); }catch(e){} return "\u200bFeito!"; }
       if(/\b(abre|fecha|liga|desliga|tranca|destranca|aquece|arrefece|temperatura|ventila|carrega|buzina|pisca|descongela)\b/.test(n) && typeof aiOn === "function" && aiOn() && typeof aiCommand === "function"){ try{ if(await aiCommand(q)) return "\u200bTratado."; }catch(e){} }
       return null;
@@ -22732,7 +22737,7 @@ html.nightUi #ambient{filter:brightness(.75)}
         else if(o.t === "slot"){ if(typeof setTarget === "function") setTarget(o.s); }
         else if(o.t === "search"){ const q = (typeof norm === "function" ? norm(o.q) : o.q.toLowerCase()); let list = [];
           if(o.kind === "radio"){ playRadioByName(o.q).then(ok => tx({t:"toast", m:ok ? "📻 A tocar" : "Rádio não encontrada"})); list = []; }
-          else if(o.kind === "amp"){ const f = document.getElementById("wampForm"); if(f){ document.getElementById("wampQ").value = o.q; f.requestSubmit(); let k = 0; const t = setInterval(() => { const W = window.__wamp; if(++k > 30 || (W && W.list && W.list.length)){ clearInterval(t); tx({t:"results", list:((W && W.list) || []).slice(0, 30).map((x, i) => ({n:x.artist + " — " + x.title, u:"amp:" + i, k:"amp", logo:x.art}))}); } }, 400); } return; }
+          else if(o.kind === "amp"){ const f = document.getElementById("wampForm"); if(f){ document.getElementById("wampQ").value = o.q; f.requestSubmit(); let k = 0; const t = setInterval(() => { const W = window.__wamp; if(++k > 30 || W && W.feita === W.busca){ clearInterval(t); tx({t:"results", list:(W && W.feita === W.busca && !W.falhou && W.list || []).slice(0, 30).map((x, i) => ({n:x.artist + " — " + x.title, u:"amp:" + i, k:"amp", logo:x.art}))}); } }, 400); } return; }
           else { const pool = [...(channels || []), ...(typeof freeChans !== "undefined" ? freeChans : [])].filter(c => c.kind === o.kind || (o.kind === "series" && c.kind === "series"));
             list = pool.filter(c => (typeof norm === "function" ? norm(c.name) : c.name.toLowerCase()).includes(q)).slice(0, 40).map(c => ({n:c.name, u:c.url, k:c.kind, logo:c.logo || ""})); }
           tx({t:"results", list}); }
@@ -30294,11 +30299,11 @@ A43:"Gondomar,41.135,-8.510,4.3,.45|Gens,41.100,-8.475,3.6,.4|A41,41.070,-8.440"
       try{ const E = window.__evP, g = E.grupo(c) || (E.tesla(c) ? {kw:c.kw || 250, f:"CCS"} : null), p = E.preco(c, g), box = document.createElement("div"), li = (t, k) => { if(!t) return; const e = document.createElement("span"); if(k) e.className = k; e.textContent = t; box.appendChild(e); return e; }; box.className = "evD";
         if(p){ const tx = E.taxas(p), gTx = E.grande(p), hd = document.createElement("span"), dt = document.createElement("span"), ctrl = document.createElement("div"), sl = document.createElement("span"); hd.className = "evG"; dt.className = "evX"; ctrl.className = "evAl"; sl.className = "evS";
           ctrl.innerHTML = '<button type="button" data-a="-" aria-label="Menos">−</button><span class="v"></span><button type="button" data-a="+" aria-label="Mais">+</button><button type="button" class="u" data-a="u"></button>';
-          box.append(hd, dt, ctrl, sl); let modo = "pct", pct = num(LS.get("cgAlvoPct", NaN), NaN), kwhV = num(LS.get("cgAlvoKwh", NaN), NaN);
+          const md = document.createElement("span"); md.style.fontWeight = "700"; box.append(hd, md, dt, ctrl, sl); let modo = "pct", pct = num(LS.get("cgAlvoPct", NaN), NaN), kwhV = num(LS.get("cgAlvoKwh", NaN), NaN);
           const calcS = () => E.sessao(c, g, p, modo === "kwh" ? {kwh:isFinite(kwhV) ? kwhV : 20} : (isFinite(pct) ? {pct} : undefined));
           const pinta = () => { const s = calcS();
             hd.textContent = s && isFinite(s.e) ? (p.est ? "≈ " : "") + E.e2(s.e) + " €" : (gTx || "");
-            const rz = p.e ? tx : tx.slice(1); dt.textContent = [gTx, rz.join(" · ")].filter(Boolean).join(" · ");
+            md.textContent = s && s.q > 0 && isFinite(s.e) && (tx.length || !p.e) ? (p.est ? "≈ " : "") + E.e2(s.e / s.q) + " €/kWh com tudo incluído" : ""; md.style.display = md.textContent ? "" : "none"; const rz = p.e ? tx : tx.slice(1); dt.textContent = [gTx, rz.join(" · ")].filter(Boolean).join(" · ");
             ctrl.querySelector(".v").textContent = modo === "kwh" ? (isFinite(kwhV) ? kwhV : 20) + " kWh" : "até " + (s ? s.z : 80) + " %";
             ctrl.querySelector(".u").textContent = modo === "kwh" ? "%" : "kWh";
             sl.textContent = s ? (s.sabe ? "Dos " + s.a + " % " : "De cerca de 20 % ") + "aos " + s.z + " %: " + Math.round(s.q) + " kWh, ≈ " + (s.t < 60 ? Math.round(s.t / 5) * 5 + " min" : Math.floor(Math.round(s.t / 5) * 5 / 60) + " h " + (Math.round(s.t / 5) * 5 % 60 || "")) : "Sem energia suficiente para um exemplo."; };
@@ -30517,7 +30522,8 @@ body.nvFull #nvMediaSrch{left:18px !important;bottom:178px !important;transform:
   box.querySelectorAll("[data-t]").forEach(b => b.onclick = () => { tab = b.dataset.t; box.querySelectorAll("[data-t]").forEach(x => x.setAttribute("aria-selected", String(x === b))); inp.placeholder = tab === "amp" ? "Artista, música ou rádio…" : "Nome da rádio…"; });
   bS.onclick = () => { box.classList.toggle("on"); if(box.classList.contains("on")) setTimeout(() => { try{ inp.focus(); }catch(e){} }, 60); };
   const fechar = () => box.classList.remove("on");
-  const procurarAmp = q => {
+  let pedido = 0;   /* v982: só conta a última pesquisa */
+  const procurarAmp = q => { const nv0 = ++pedido;
     res.innerHTML = '<div class="muted">A procurar «' + esc(q) + '»…</div>';
     const f = document.getElementById("wampForm"); if(!f){ res.innerHTML = '<div class="muted">Música indisponível.</div>'; return; }
     document.getElementById("wampQ").value = q;
@@ -30526,20 +30532,21 @@ body.nvFull #nvMediaSrch{left:18px !important;bottom:178px !important;transform:
     const espera = setInterval(() => {
       const W = window.__wamp;
       if(++k > 30){ clearInterval(espera); res.innerHTML = '<div class="muted">Sem resultados.</div>'; return; }
-      if(W && W.list && W.list.length){ clearInterval(espera);
+      if(nv0 !== pedido){ clearInterval(espera); return; }
+      if(W && W.feita === W.busca){ clearInterval(espera); if(W.falhou || !W.list.length){ res.innerHTML = '<div class="muted">' + (W.falhou ? "A fonte não respondeu. Tenta outra vez." : "Sem resultados.") + '</div>'; return; }
         res.innerHTML = W.list.slice(0, 6).map((t, i) => '<button type="button" data-wi="' + i + '">' + esc((t.artist ? t.artist + " — " : "") + t.title) + '</button>').join("") || '<div class="muted">Sem resultados.</div>';
         res.querySelectorAll("[data-wi]").forEach(b => b.onclick = () => { const r = document.querySelector('#wampPl [data-i="' + b.dataset.wi + '"]'); if(r) r.click(); fechar(); });
       }
     }, 400);
   };
-  const procurarRadio = async q => {
+  const procurarRadio = async q => { const nv0 = ++pedido, antes = radioList;
     res.innerHTML = '<div class="muted">A procurar «' + esc(q) + '»…</div>';
     if(typeof loadRadios !== "function"){ res.innerHTML = '<div class="muted">Rádio indisponível.</div>'; return; }
-    await loadRadios(q);
+    await loadRadios(q); if(nv0 !== pedido) return; if(radioList === antes){ res.innerHTML = '<div class="muted">Não houve resposta. Tenta outra vez.</div>'; return; }
     res.innerHTML = radioList.slice(0, 6).map((s, i) => '<button type="button" data-ri="' + i + '">' + esc(s.name) + '</button>').join("") || '<div class="muted">Nenhuma rádio encontrada.</div>';
     res.querySelectorAll("[data-ri]").forEach(b => b.onclick = () => { playRadio(radioList[+b.dataset.ri]); fechar(); });
   };
-  form.onsubmit = e => { e.preventDefault(); const q = inp.value.trim(); if(!q) return; tab === "amp" ? procurarAmp(q) : procurarRadio(q); };
+  form.onsubmit = e => { e.preventDefault(); const q = inp.value.trim(); if(!q) return; try{ inp.blur(); }catch(x){} tab === "amp" ? procurarAmp(q) : procurarRadio(q); };
 }catch(e){ console.log("v943 pesquisa média", e); } })();
 </script>
 <style>/* v944: nome da música/rádio maior na barra de média, e opção de esconder/mostrar a barra */
