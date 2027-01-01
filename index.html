@@ -3708,7 +3708,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v987";
+const APP_VERSION = "v988";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -21647,18 +21647,18 @@ select option,select optgroup{background:#fff;color:#111}
       try{
         W.boxPq = ""; if(typeof ytPhoneBase !== "function") return null; if(typeof somBoxOn === "function" && !somBoxOn()){ W.boxPq = "escolheste som direto"; return null; }
         const b = await ytPhoneBase(); if(!b || !YTP.box){ W.boxPq = b ? "só respondeu o telemóvel" : "a box não respondeu"; return null; }
-        const K = ytPhoneKeys(); const r = await ytFetchT(b + "/t/" + K.tok + "/yt?id=" + encodeURIComponent(id) + "&h=144", 30000); const j = await r.json();
+        const K = ytPhoneKeys(); const r = await ytFetchT(b + "/t/" + K.tok + "/yt?id=" + encodeURIComponent(id) + "&h=144&so=1", 30000); const j = await r.json(); if(j && j.ok && j.som) return b + j.som;   /* box 1.63: só a faixa de som */
         const m = j && j.ok && !j.live ? /\/yh\/([a-z0-9]+)\//.exec(j.hls || j.mp4 || "") : null;
         if(!m){ try{ LZ.log("amp: a box não deu o som do YouTube", {http:r.status, motivo:String(j && (j.motivo || j.erro || j.error || j.err) || (j && j.live ? "em direto" : "sem endereço")).replace(/https?:\S+/g, "…").slice(0, 120)}); }catch(e){} return null; }
         return b + "/t/" + K.tok + "/yh/" + m[1] + "/" + (j.hls ? "a.mp4" : "m.mp4");
-      }catch(e){ try{ LZ.log("amp: a box não deu o som do YouTube", {motivo:String(e && e.name || e).slice(0, 40)}); }catch(x){} return null; }
+      }catch(e){ YTP.base = null;   /* o endereço da box estava guardado e deixou de responder: da próxima procura-se outra vez */ try{ LZ.log("amp: a box não deu o som do YouTube", {motivo:String(e && e.name || e).slice(0, 40)}); }catch(x){} return null; }
     };
     const E = {   /* motor atual: <audio> ou YouTube */
       t:() => isYt() ? (ytP && ytP.getCurrentTime ? ytP.getCurrentTime() : 0) : a.currentTime,
       d:() => isYt() ? (ytP && ytP.getDuration ? ytP.getDuration() : 0) : a.duration,
       paused:() => isYt() ? ytState !== 1 : a.paused,
-      play:() => { if(isYt()){ ytP && ytP.playVideo(); } else a.play().catch(() => {}); },
-      pause:() => { if(isYt()){ ytP && ytP.pauseVideo(); } else a.pause(); },
+      play:() => { W.pausa = false; if(isYt()){ ytP && ytP.playVideo(); } else a.play().catch(() => {}); },
+      pause:() => { W.pausa = true; if(isYt()){ ytP && ytP.pauseVideo(); } else a.pause(); },
       seek:x => { if(isYt()){ ytP && ytP.seekTo(x, true); } else a.currentTime = x; },
       vol:v => { a.volume = v; try{ ytP && ytP.setVolume(Math.round(v * 100)); }catch(e){} }
     };
@@ -21679,8 +21679,8 @@ select option,select optgroup{background:#fff;color:#111}
     /* v987: a faixa seguinte é pedida à box 12 s depois de esta começar: ao mudar já não se espera por ela */
     const adianta = t => { clearTimeout(W.adT); W.adT = setTimeout(() => { if(W.cur !== t || W.shuf) return; const n = W.list[W.i + 1]; if(n && n.yt && n.boxUrl === undefined) ytBoxAudio(n.yt).then(u => { if(u && n.boxUrl === undefined){ n.boxUrl = u; n.viaBox = true; n.boxEm = Date.now(); } }); }, 12000); };
     const play = i => {
-      const t = W.list[i]; if(!t) return; if(t.boxUrl && Date.now() - (t.boxEm || Date.now()) > 9e5){ t.boxUrl = undefined; t.viaBox = false; }   /* o endereço da box caduca */
-      adianta(t); W.i = i; W.cur = t; renderPl();
+      const t = W.list[i]; if(!t) return; if(t.yt && t.boxUrl !== undefined && !t.boxFim && Date.now() - (t.boxEm || Date.now()) > (t.boxUrl ? 9e5 : 9e4)){ t.boxUrl = undefined; t.viaBox = false; }   /* o endereço da box caduca; se ela não respondeu, volta a tentar-se passado minuto e meio */
+      W.pausa = false; adianta(t); W.i = i; W.cur = t; renderPl();
       try{ if(typeof radioStop === "function" && typeof radioCur !== "undefined" && radioCur) radioStop(); }catch(e){}
       $w("wampYtBox").hidden = !(t.yt && !t.viaBox); $w("wampSpec").hidden = !!(t.yt && !t.viaBox);
       if(t.yt && t.boxUrl === undefined){
@@ -21698,12 +21698,13 @@ select option,select optgroup{background:#fff;color:#111}
         W.lyr = null; loadLyrics(t); keepAwake && keepAwake(true); return;
       }
       try{ ytP && ytP.stopVideo && ytP.stopVideo(); }catch(e){}
-      const go = cors => { if(cors) a.crossOrigin = "anonymous"; else a.removeAttribute("crossorigin"); a.src = t.viaBox ? t.boxUrl : t.url; a.play().catch(() => {}); };
-      a.onerror = () => { if(t.viaBox){ t.viaBox = false; toast("A box não conseguiu tocar esta música: passa ao leitor do YouTube."); play(i); return; }
+      const go = cors => { if(cors) a.crossOrigin = "anonymous"; else a.removeAttribute("crossorigin"); a.src = t.viaBox ? t.boxUrl : t.url; if(t.boxPos > 5){ const x = t.boxPos; a.addEventListener("loadedmetadata", () => { if(W.cur === t) try{ a.currentTime = x; }catch(e){} }, {once:true}); } t.boxPos = 0; a.play().catch(() => {}); };
+      a.onerror = () => { if(t.viaBox){ if(!t.boxRep){ t.boxRep = 1; t.boxPos = a.currentTime || 0; t.boxUrl = undefined; t.viaBox = false; try{ LZ.log("amp: o endereço da box falhou, a pedir outro", {id:t.yt}); }catch(e){} play(i); return; }   /* a box reiniciou ou a sessão caducou: pede-se uma vez outro endereço */ t.viaBox = false; t.boxFim = 1; toast("A box não conseguiu tocar esta música: passa ao leitor do YouTube."); play(i); return; }
         if(a.crossOrigin && !W.an){ a.onerror = () => { toast("Não consegui tocar esta música. A passar à seguinte."); next(1); }; go(false); } else { toast("Não consegui tocar esta música. A passar à seguinte."); next(1); } };
       go(t.viaBox || !W.an || !!a.crossOrigin);
       /* v697: som pela box que não arranca em 12 s → passa ao leitor do YouTube (antes ficava em silêncio) */
-      if(t.viaBox){ clearTimeout(W.boxT); W.boxT = setTimeout(() => { if(W.cur === t && t.viaBox && (a.paused || a.currentTime < 0.2)){ try{ LZ.log("amp: som pela box não arrancou em 12 s: leitor do YouTube", {id:t.yt, pronto:a.readyState, rede:a.networkState}); }catch(e){} t.viaBox = false; toast("A box está lenta com esta música: passa ao leitor do YouTube."); play(i); } }, 12000); }
+      if(t.viaBox){ clearTimeout(W.boxT); W.boxT = setTimeout(() => { if(W.cur === t && t.viaBox && !W.pausa && a.paused && a.readyState >= 3){ a.play().then(() => { try{ LZ.log("amp: o som da box estava pronto e parado: arrancou"); }catch(e){} }, () => { try{ LZ.log("amp: o browser não deixou arrancar o som da box"); }catch(e){} toast("A música está pronta: toca em ▶."); }); return; }   /* v988: isto contava como box lenta */
+        if(W.cur === t && t.viaBox && !W.pausa && a.currentTime < 0.2){ try{ LZ.log("amp: som pela box não arrancou em 12 s: leitor do YouTube", {id:t.yt, pronto:a.readyState, rede:a.networkState}); }catch(e){} t.viaBox = false; t.boxFim = 1; toast("A box está lenta com esta música: passa ao leitor do YouTube."); play(i); } }, 12000); }
       if(W.ctx) W.ctx.resume().catch(() => {});
       info(t, t.full || t.viaBox ? "" : "amostra de 30 s");
       $w("wampKbps").textContent = t.viaBox ? "YouTube · box" : t.src === "audius" ? "Audius" : "iTunes";
@@ -31593,7 +31594,7 @@ html.ckFone body:not(.nvFull) #fsdZoomUi button{width:36px;height:36px}
 #avBox{transition:filter .3s,opacity .3s,transform .35s}#avBox.kCorner.desvia{transform:translateX(16%) scale(.4);opacity:.7}
 body.kikoCorner #main>.view:not(#v-nav):not(#v-tv):not(#v-dj):not(#v-games)::after{content:"";display:block;height:84px}
 </style>
-<script src="somimg.js?v=987"></script>
+<script src="somimg.js?v=988"></script>
 <script>if(window.__FONE) document.documentElement.classList.add("ckFone");</script>
 </body>
 </html>

@@ -17,7 +17,7 @@ import urllib.error, urllib.parse, urllib.request
 try: import gzip
 except ImportError: gzip = None   # imagem sem python3-compression: o mapa fica só em memória
 
-VERSION = "1.62"
+VERSION = "1.63"
 CONF = os.environ.get("COCKPIT_YT_CONF", "/etc/cockpit-yt.conf")
 ALPH = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 MAXH = 480
@@ -391,7 +391,7 @@ def put(s):
         for k in sorted(SESS, key=lambda k: SESS[k].get("t", 0))[:len(SESS) - 60]: SESS.pop(k, None)
     return sid
 
-def dash(j, vid, tp, maxh, aud_id, cli):
+def dash(j, vid, tp, maxh, aud_id, cli, so=False):
     sd = j.get("streamingData") or {}; vd = j.get("videoDetails") or {}
     r = {"ok": True, "id": vid, "title": vd.get("title", ""), "author": vd.get("author", ""),
          "seconds": int(vd.get("lengthSeconds") or 0), "live": bool(vd.get("isLive"))}
@@ -429,6 +429,13 @@ def dash(j, vid, tp, maxh, aud_id, cli):
     r["qualidades"] = sorted(h for h in hs if h > 0)
     r["audios"] = [{"id": aid, "nome": (f.get("audioTrack") or {}).get("displayName", "Original"), "def": (f.get("audioTrack") or {}).get("audioIsDefault", True)} for aid, f in aud.items()]
     s = {"id": vid, "cli": cli, "ua": ua_of(cli), "maxh": maxh, "aud": aud_id}
+    if ba: s["at"] = (ba.get("audioTrack") or {}).get("id", "")
+    if so and ba:
+        # 1.63: só música: não precisa de vídeo nem das listas de bocados (menos dois pedidos ao YouTube); antes, sem vídeo em 144p não havia som
+        r["_vlen"] = int(ba.get("contentLength") or 0)
+        s.update(a=ba["url"], ai=ba.get("itag"))
+        r.update(som=tp + "/yh/" + put(s) + "/a.mp4", audio=s["at"])
+        return r
     if bv and ba:
         r["_vlen"] = int(bv.get("contentLength") or 0)
         s.update(v=bv["url"], a=ba["url"], vi=bv.get("itag"), ai=ba.get("itag"))
@@ -459,6 +466,8 @@ def renew(s):
         sd = j.get("streamingData") or {}
         by = {f.get("itag"): f for f in (sd.get("adaptiveFormats") or []) + (sd.get("formats") or []) if "url" in f}
         ok = False
+        for f in sd.get("adaptiveFormats") or []:   # 1.63: com várias línguas o mesmo itag repete-se: fica a faixa que estava a tocar
+            if "url" in f and f.get("itag") == s.get("ai") and (f.get("audioTrack") or {}).get("id", "") == s.get("at", "") and not f.get("isDrc"): by[s["ai"]] = f; break
         for k, ik in (("v", "vi"), ("a", "ai"), ("m", "mi")):
             if s.get(ik) in by: s[k] = by[s[ik]]["url"]; ok = True
         return ok
@@ -477,7 +486,7 @@ def probe(url, length, ua):
     except Exception as e:
         return str(e)
 
-def open_video(vid, tp, maxh, aud_id):
+def open_video(vid, tp, maxh, aud_id, so=False):
     if maxh < 144: maxh = MAXH
     diag = ["box Enigma2 v" + VERSION]
     diag.append("visitorData: ok" if visitor_data() else "visitorData: não obtida")
@@ -489,12 +498,12 @@ def open_video(vid, tp, maxh, aud_id):
             if not okj(j): continue
             if first is None: first = (j, cli)
             if (j.get("videoDetails") or {}).get("isLive"):
-                r = dash(j, vid, tp, maxh, aud_id, cli); r["via"] = "box-" + name.lower(); r["diag"] = diag; return r
-            r = dash(j, vid, tp, maxh, aud_id, cli)
+                r = dash(j, vid, tp, maxh, aud_id, cli, so); r["via"] = "box-" + name.lower(); r["diag"] = diag; return r
+            r = dash(j, vid, tp, maxh, aud_id, cli, so)
             if not r.get("ok"): diag.append("%s: %s" % (name, r.get("motivo"))); continue
-            m = re.search(r"/yh/([a-z0-9]+)/", r.get("hls") or r.get("mp4") or "")
+            m = re.search(r"/yh/([a-z0-9]+)/", r.get("som") or r.get("hls") or r.get("mp4") or "")
             s = SESS.get(m.group(1)) if m else None
-            pe = probe(s.get("v") or s.get("m"), r.get("_vlen", 0), s["ua"]) if s else "sem sessão"
+            pe = probe(s.get("v") or s.get("m") or s.get("a"), r.get("_vlen", 0), s["ua"]) if s else "sem sessão"
             diag.append("%s: %s" % (name, "passou na prova" if pe is None else "recusado (%s)" % pe))
             if pe is None or cli == 0:
                 r["via"] = "box-" + name.lower(); r["diag"] = diag
@@ -515,6 +524,7 @@ class Resp:
         for i in range(0, len(d), 65536): self._f(2, d[i:i + 65536])
     def end(self): self._f(3)
     def error(self, why): self._f(4, str(why).encode()[:500])
+    corta = error
     def full(self, code, ctype, body):
         if isinstance(body, str): body = body.encode()
         self.head(code, {"content-type": ctype, "content-length": str(len(body))}); self.data(body); self.end()
@@ -580,20 +590,36 @@ def yt_bytes(resp, method, s, f, rng):
     total = int(mt.group(1)); end = total - 1 if b is None else min(b, total - 1)
     resp.head(206, {"content-type": "audio/mp4" if f.startswith("a") else "video/mp4", "content-length": str(end - a + 1),
                     "content-range": "bytes %d-%d/%d" % (a, end, total), "accept-ranges": "bytes"})
-    pos, t0, n = a, time.time(), 0
+    # 1.63: um corte a meio é retomado no mesmo byte (até 4 vezes seguidas). Se não der mesmo, a ligação é cortada: assim o leitor sabe que falhou;
+    # antes ficava à espera dos bytes que faltavam e o som parava sem aviso
+    pos, t0, n, falhas = a, time.time(), 0, 0
     try:
-        while True:
-            while True:
-                d = r.read(65536)
+        while pos <= end:
+            p0 = pos
+            while r is not None:
+                try: d = r.read(65536)
+                except Exception as e: ylog("corte do YouTube em %s aos %d KB: %s" % (f, pos // 1024, e)); break
                 if not d: break
-                resp.data(d); pos += len(d); n += len(d)
-            r.close()
+                d = d[:end - pos + 1]; resp.data(d); pos += len(d); n += len(d)
+                if pos > end: break
+            try: r and r.close()
+            except Exception: pass
+            r = None
             if pos > end: break
-            code, hd, r = fetch(pos, min(end, pos + YT_CH - 1))
-            if r is None or code not in (200, 206):
-                ylog("bocados %s: HTTP %d aos %d MB" % (f, code, pos // 1048576)); break
+            falhas = 0 if pos > p0 else falhas + 1
+            if falhas > 4: break
+            if falhas: time.sleep(.4 * falhas)
+            try: code, hd, r = fetch(pos, min(end, pos + YT_CH - 1))
+            except Exception as e: code, r = 0, None; ylog("bocados %s: %s" % (f, e))
+            if r is not None and code != 206:   # um 200 traria o ficheiro desde o início
+                try: r.close()
+                except Exception: pass
+                r = None
     finally:
-        resp.end()
+        try: r and r.close()
+        except Exception: pass
+    if pos > end: resp.end()
+    else: resp.corta("parou aos %d de %d KB" % (pos // 1024, total // 1024))
     ylog("fim %s aos bocados (%s) em %d ms · %d bytes de %d" % (f, rng, (time.time() - t0) * 1000, n, total))
 
 def _yt_bytes_one(resp, method, s, f, rng):
@@ -732,9 +758,9 @@ def _route(resp, q, tok):
                 t1 = time.time()
                 try: mh = int(qs.get("h") or 0)
                 except ValueError: mh = 0
-                try: r = open_video(vid, tp, mh, qs.get("a") or "")
+                try: r = open_video(vid, tp, mh, qs.get("a") or "", qs.get("so") == "1")
                 except Exception as e: r = {"ok": False, "status": "ERRO", "motivo": str(e)}
-                ylog("abrir %s em %d ms · %s" % (vid, (time.time() - t1) * 1000, ("ok %sp %s" % (r.get("height"), r.get("via"))) if r.get("ok") else r.get("motivo")))
+                ylog("abrir %s em %d ms · %s" % (vid, (time.time() - t1) * 1000, ("ok %s %s" % ("só som" if r.get("som") else "%sp" % r.get("height"), r.get("via"))) if r.get("ok") else r.get("motivo")))
             resp.full(200, "application/json; charset=utf-8", json.dumps(r, ensure_ascii=False)); return
         if route == "yh" and len(parts) >= 6:
             s = SESS.get(parts[4])
@@ -806,9 +832,9 @@ def serve(ws, q, tok):
 
 class HResp:
     """Mesma interface que Resp, mas escreve na ligação HTTP direta (https://ramaro.ddns.net/t/<tok>/…)."""
-    def __init__(self, h): self.h = h
+    def __init__(self, h): self.h = h; self.ini = False
     def head(self, code, hd):
-        self.h.send_response(code)
+        self.ini = True; self.h.send_response(code)
         for k, v in hd.items(): self.h.send_header(k, v)
         if "content-length" not in {k.lower() for k in hd}:
             self.h.send_header("Connection", "close"); self.h.close_connection = True
@@ -817,7 +843,10 @@ class HResp:
     def data(self, d):
         if self.h.command != "HEAD": self.h.wfile.write(d)
     def end(self): pass
-    def error(self, why): self.full(500, "text/plain", str(why)[:500])
+    def corta(self, why): self.h.close_connection = True
+    def error(self, why):
+        if self.ini: self.corta(why)   # 1.63: a resposta já ia a meio: um segundo cabeçalho estragava o som
+        else: self.full(500, "text/plain", str(why)[:500])
     def full(self, code, ctype, body):
         if isinstance(body, str): body = body.encode()
         self.head(code, {"content-type": ctype, "content-length": str(len(body))}); self.data(body)
