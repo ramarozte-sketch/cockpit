@@ -17,7 +17,7 @@ import urllib.error, urllib.parse, urllib.request
 try: import gzip
 except ImportError: gzip = None   # imagem sem python3-compression: o mapa fica só em memória
 
-VERSION = "1.61"
+VERSION = "1.62"
 CONF = os.environ.get("COCKPIT_YT_CONF", "/etc/cockpit-yt.conf")
 ALPH = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 MAXH = 480
@@ -2490,6 +2490,12 @@ def _porm_lista(j):
                 try: h = min(4, max(.3, float(str(t.get("height", "")).split()[0].replace(",", "."))))
                 except Exception: h = 0
                 O.append([("p" if b != "wall" or t.get("wall") in ("dry_stone", "stone") or t.get("material") == "stone" else "w") if b not in ("fence", "hedge") else b[0], g, h])
+        elif t.get("power") in ("line", "minor_line"):   # v1.62: [tipo, pontos (um por poste), kV]
+            if len(g) > 1 and t.get("location") not in ("underground", "underwater"):
+                try: kv = max([int(float(v)) for v in str(t.get("voltage", "0")).split(";")]) // 1000
+                except Exception: kv = 0
+                O.append(["L" if t["power"] == "line" else "l", g, kv])
+        elif t.get("building") == "greenhouse" or t.get("landuse") == "greenhouse_horticulture": len(g) > 3 and O.append(["G" if t.get("building") == "greenhouse" else "g", g, 0])
         elif t.get("leisure") == "swimming_pool": len(g) > 3 and t.get("location") != "indoor" and O.append(["P", g, 0])
         elif t.get("highway") == "bus_stop": O.append(["B", p[0], p[1]])
         elif t.get("amenity") in ("cafe", "bar", "restaurant", "pub", "ice_cream"): O.append(["E" if t.get("outdoor_seating") != "no" else "", p[0], p[1]])
@@ -2500,7 +2506,7 @@ def _porm_lista(j):
 def porm(h, q):
     c = q.get("c", "")
     if not EST_T.match(c): return _json_out(h, 400, {"ok": False})
-    a, o = [int(v) for v in c.split(",")]; d = mapa_dir(); fp = d and os.path.join(d, "h", "m%d_%d.json" % (a, o)); velho = None
+    a, o = [int(v) for v in c.split(",")]; d = mapa_dir(); fp = d and os.path.join(d, "h", "n%d_%d.json" % (a, o)); velho = None
     try:
         with open(fp, encoding="utf-8") as f: velho = json.load(f)
     except Exception: pass
@@ -2508,11 +2514,11 @@ def porm(h, q):
     if not velho or time.time() - velho["t"] > 45 * 86400:
         with EST_LK:
             bb = "%.3f,%.3f,%.3f,%.3f" % (a * .02, o * .02, a * .02 + .02, o * .02 + .02)
-            j, _ = _osm_fetch('[out:json][timeout:50][bbox:%s];(way[barrier~"^(wall|fence|hedge|retaining_wall|city_wall)$"];way[leisure=swimming_pool];node[amenity~"^(cafe|bar|restaurant|pub|ice_cream|recycling|waste_disposal|fountain|drinking_water)$"];way[amenity~"^(cafe|bar|restaurant|pub)$"];node[highway=bus_stop];);out geom qt;' % bb, 60)
+            j, _ = _osm_fetch('[out:json][timeout:50][bbox:%s];(way[barrier~"^(wall|fence|hedge|retaining_wall|city_wall)$"];way[leisure=swimming_pool];way[power~"^(line|minor_line)$"];way[building=greenhouse];way[landuse=greenhouse_horticulture];node[amenity~"^(cafe|bar|restaurant|pub|ice_cream|recycling|waste_disposal|fountain|drinking_water)$"];way[amenity~"^(cafe|bar|restaurant|pub)$"];node[highway=bus_stop];);out geom qt;' % bb, 60)
         if j is not None and not j.get("remark"):
             L = _porm_lista(j)
             if d: _guarda(fp, json.dumps({"t": time.time(), "l": L}, separators=(",", ":")).encode())
-    return _json_out(h, 502 if L is None else 200, {"ok": L is not None, "l": L})
+    return _json_out(h, 502 if L is None else 200, {"ok": L is not None, "l": L, "v": 2})
 
 def _png(b):
     """PNG RGB de 8 bits -> pixels (só se não houver ffmpeg)"""
