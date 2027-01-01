@@ -3708,7 +3708,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v986";
+const APP_VERSION = "v987";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -3738,6 +3738,8 @@ function BOXPX(){
 }
 const needsBox = u => /^http:/i.test(String(u || "")) && !!BOXPX();
 /* v690: interruptor «Som pela box» (rádio e YouTube Music): ligado, o som vem pela box e pode ser lido (espectro, efeitos, BPM) */
+/* v987: o interruptor ficou em «som direto» no carro e a música nunca passava pela box; volta a ligar-se uma vez, depois vale o que escolheres */
+try{ if(!LS.get("somBox987", 0)){ LS.set("somBox987", 1); if(LS.get("somBox", "1") === "0"){ LS.set("somBox", "1"); setTimeout(() => { try{ LZ.log("som pela box: estava desligado, voltou a ligar"); }catch(e){} }, 9000); } } }catch(e){}
 const somBoxOn = () => LS.get("somBox", "1") !== "0";
 function somBox(){ return somBoxOn() ? BOXPX() : ""; }
 function somBoxBtns(){ document.querySelectorAll(".somBoxBtn").forEach(b => { const on = somBoxOn(); b.setAttribute("aria-pressed", String(on)); b.textContent = on ? "🏠 Som pela box" : "📡 Som direto"; b.title = on ? "O som vem pela box de casa (lê o som: espectro, efeitos, BPM). Toca para ligar direto." : "O som vem direto (sem box: o som não pode ser lido). Toca para passar pela box."; }); }
@@ -19661,12 +19663,13 @@ function wazeCast(){
 
   /* --- desentrelaçador WebGL --- */
   const VS = "attribute vec2 p;varying vec2 uv;void main(){uv=vec2(p.x*.5+.5,.5-p.y*.5);gl_Position=vec4(p,0.,1.);}";
-  const FS = "#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\n#else\nprecision mediump float;\n#endif\nvarying vec2 uv;uniform sampler2D t;uniform float H,par,mode;" +
+  const FS = "#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\n#else\nprecision mediump float;\n#endif\nvarying vec2 uv;uniform sampler2D t;uniform float H,par,mode,nit,W;" +
     "vec4 row(float r){return texture2D(t,vec2(uv.x,(clamp(r,0.,H-1.)+.5)/H));}" +
     "void main(){float y=uv.y*H-.5;" +
     "if(mode<.5){float f=(y-par)/2.;float f0=floor(f);float w=f-f0;float r0=2.*f0+par;gl_FragColor=mix(row(r0),row(r0+2.),w);}" +   /* bob: só as linhas do campo, interpolação linear */
     "else if(mode<1.5){float r=floor(y+.5);gl_FragColor=row(r)*.5+row(r-1.)*.25+row(r+1.)*.25;}" +                               /* linear: mistura das linhas vizinhas */
-    "else{gl_FragColor=row(floor(y+.5));}}";
+    "else{gl_FragColor=row(floor(y+.5));}" +
+    "if(nit>.01){float q=mode<.5?2.*floor((y-par)/2.+.5)+par:floor(y+.5),s=mode<.5?2.:1.;vec2 d=vec2(1.2/W,0.);float v=(clamp(q,0.,H-1.)+.5)/H;vec3 m=(texture2D(t,vec2(uv.x,v)-d).rgb+texture2D(t,vec2(uv.x,v)+d).rgb+row(q-s).rgb+row(q+s).rgb)*.25;vec3 e=texture2D(t,vec2(uv.x,v)).rgb-m;gl_FragColor.rgb+=clamp(e*nit,-.12,.12);}}";
   function mkGl(){
     try{
       const cv = document.createElement("canvas"), gl = cv.getContext("webgl", {premultipliedAlpha:false, preserveDrawingBuffer:true, antialias:false}); if(!gl) return null;
@@ -19677,13 +19680,13 @@ function wazeCast(){
       const tx = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tx);
       [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T].forEach(k => gl.texParameteri(gl.TEXTURE_2D, k, gl.CLAMP_TO_EDGE));
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-      const U = {H:gl.getUniformLocation(pr, "H"), par:gl.getUniformLocation(pr, "par"), mode:gl.getUniformLocation(pr, "mode")};
+      const U = {H:gl.getUniformLocation(pr, "H"), par:gl.getUniformLocation(pr, "par"), mode:gl.getUniformLocation(pr, "mode"), nit:gl.getUniformLocation(pr, "nit"), W:gl.getUniformLocation(pr, "W")};
       let lastF = null;
       return {cv, render(f, field, mode, ow, oh){
         if(cv.width !== ow || cv.height !== oh){ cv.width = ow; cv.height = oh; }
         gl.viewport(0, 0, ow, oh);
         if(lastF !== f){ gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, f); lastF = f; }
-        gl.uniform1f(U.H, f.displayHeight || f.height); gl.uniform1f(U.par, field); gl.uniform1f(U.mode, mode === "bob" ? 0 : mode === "linear" ? 1 : 2);
+        gl.uniform1f(U.H, f.displayHeight || f.height); gl.uniform1f(U.par, field); gl.uniform1f(U.mode, mode === "bob" ? 0 : mode === "linear" ? 1 : 2); gl.uniform1f(U.W, f.displayWidth || f.width || 1920); gl.uniform1f(U.nit, window.__nitidez || 0);
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); return cv;
       }, probe(){ const w = cv.width, h = cv.height, b = new Uint8Array(4); let t = 0; for(let i = 1; i <= 3; i++) for(let j = 1; j <= 3; j++){ gl.readPixels(Math.floor(w * i / 4), Math.floor(h * j / 4), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, b); t += (b[0] + b[1] + b[2]) / 3; } return t / 9; },
       drop(){ lastF = null; }};
@@ -20023,7 +20026,7 @@ try{ window.HW = HW; window.eac3Mode = eac3Mode; window.probeHardwareEac3 = prob
     _ensure(sr){ if(!this.ctx){ const AC = window.AudioContext || window.webkitAudioContext; this.ctx = new AC({sampleRate:sr}); this.g = this.ctx.createGain();
         /* a mistura Dolby para estéreo baixa o volume para não saturar: recupera ~4 dB com um limitador suave */
         this.agc = this.ctx.createGain(); this.agc.gain.value = 1; this.boost = this.ctx.createGain(); this.boost.gain.value = 1.5; this.env = 0; this.gA = 1; this.lastLog = 0; this.pk = 0;
-        try{ const cp = this.ctx.createDynamicsCompressor(); cp.threshold.value = -8; cp.knee.value = 6; cp.ratio.value = 6; cp.attack.value = 0.004; cp.release.value = 0.2; this.g.connect(this.agc); this.agc.connect(this.boost); this.boost.connect(cp); cp.connect(this.ctx.destination); }
+        try{ const cp = this.ctx.createDynamicsCompressor(); cp.threshold.value = -8; cp.knee.value = 6; cp.ratio.value = 6; cp.attack.value = 0.004; cp.release.value = 0.2; let fx = this.g; try{ if(window.__amp && __amp.fx) fx = __amp.fx(this.ctx, this.g, null); }catch(e){} fx.connect(this.agc); this.agc.connect(this.boost); this.boost.connect(cp); cp.connect(this.ctx.destination); }
         catch(e){ this.g.connect(this.ctx.destination); }
         /* v424: medição na saída real (depois do ganho e do compressor, em paralelo: não altera o som) */
         try{ const an = this.ctx.createAnalyser(); an.fftSize = 2048; this.cp = this.cp || null; (this.cp || this.boost).connect(an); this.an = an; const buf = new Float32Array(2048);
@@ -20545,6 +20548,19 @@ window.__sa = {
 (() => { try{
   const pct = () => { const p = +cfg.ampPct; return p >= 100 && p <= 500 ? p : 100; };
   const A = window.__amp = {pct, ctx:null, warned:0, used:0};
+  /* v987: graves, médios e agudos, modo noite e volume igual entre fontes. Uma cadeia por leitor, entre a fonte e o ganho; mexe-se em «Som e imagem» (somimg.js).
+     O volume igual mede o som que chega (média de uns 6 s, sem contar silêncios) e leva-o devagar para −20 dB, no máximo ±9 dB */
+  A.som = () => { const s = LS.get("somFx", null) || {}; return {b:+s.b || 0, m:+s.m || 0, t:+s.t || 0, noite:!!s.noite, igual:s.igual == null ? !!window.__TESLA : !!s.igual}; };
+  A.fxWant = () => { const s = A.som(); return !!(s.b || s.m || s.t || s.noite || s.igual); };
+  const FXS = new Set(); A.fxN = () => FXS.size;
+  A.fx = (c, entra, el) => { const bq = (ty, f, q) => { const x = c.createBiquadFilter(); x.type = ty; x.frequency.value = f; if(q) x.Q.value = q; return x; }, pre = c.createGain(), lo = bq("lowshelf", 110), mi = bq("peaking", 1700, .8), hi = bq("highshelf", 6000), nt = c.createDynamicsCompressor(), ng = c.createGain(), lv = c.createGain(), o = {c, el, db:0, E:0, n:0, src:""};
+    nt.knee.value = 12; nt.attack.value = .01; nt.release.value = .25; entra.connect(pre); pre.connect(lo); lo.connect(mi); mi.connect(hi); hi.connect(nt); nt.connect(ng); ng.connect(lv);
+    const poe = (p, v) => { try{ p.setTargetAtTime(v, c.currentTime, .08); }catch(e){ p.value = v; } };
+    o.poe = () => { const s = A.som(); poe(lo.gain, s.b - (s.noite ? 5 : 0)); poe(mi.gain, s.m + (s.noite ? 1.5 : 0)); poe(hi.gain, s.t); poe(pre.gain, Math.pow(10, -.5 * Math.max(0, s.b, s.m, s.t) / 20)); poe(nt.threshold, s.noite ? -34 : 0); poe(nt.ratio, s.noite ? 4 : 1); poe(ng.gain, s.noite ? .8 : 1); if(!s.igual || !el){ o.db = 0; poe(lv.gain, 1); } };
+    if(el){ const an = c.createAnalyser(), buf = new Float32Array(2048); an.fftSize = 2048; entra.connect(an); setInterval(() => { try{ if(!A.som().igual || el.paused || el.muted || c.state !== "running") return; if(o.src !== el.currentSrc){ o.src = el.currentSrc; o.E = 0; o.n = 0; } an.getFloatTimeDomainData(buf); let e = 0; for(let i = 0; i < 2048; i++) e += buf[i] * buf[i]; e /= 2048; if(e < 1e-5) return; o.n++; o.E += (e - o.E) * Math.max(1 / o.n, .045); if(o.n < 4) return;
+        const alvo = Math.max(-9, Math.min(9, -20 - 10 * Math.log10(o.E))), d = alvo - o.db; o.db += Math.max(o.n < 16 ? -2.5 : -.8, Math.min(o.n < 16 ? 1.5 : .3, d)); poe(lv.gain, Math.pow(10, o.db / 20)); }catch(x){} }, 260); }
+    o.poe(); FXS.add(o); return lv; };
+  A.fxPoe = () => { FXS.forEach(o => { if(o.c.state === "closed") FXS.delete(o); else o.poe(); }); A.refresh(); };
   const proxBase = () => [window.PHONE_PROXY && window.PHONE_PROXY.base, cfg.proxy2, cfg.proxy].filter(Boolean).map(x => String(x).replace(/\/+$/, ""));
   const proxied = v => { v = String(v || ""); return proxBase().some(b => v.indexOf(b) === 0); };
   const same = el => { const u = el.currentSrc || el.src || ""; if(!u) return false; if(/^(blob:|data:)/i.test(u)) return true; try{ return new URL(u, location.href).origin === location.origin; }catch(e){ return false; } };
@@ -20603,7 +20619,7 @@ window.__sa = {
     try{
       if(!(el instanceof HTMLMediaElement) || el._noAmp) return;
       if(el._amp){ level(el._amp.g, A.ctx); try{ if(A.ctx && A.ctx.state === "suspended") A.ctx.resume().catch(() => {}); }catch(e){} return; }
-      if((pct() <= 100 && !mixWant(el)) || el._ampBusy || !(el.currentSrc || el.src)) return;
+      if((pct() <= 100 && !mixWant(el) && !A.fxWant()) || el._ampBusy || !(el.currentSrc || el.src)) return;
       if(!safe(el)){
         /* ficheiro direto de outro site: o browser não deixa amplificar sem estragar o som; fica como está */
         if(!el._ampNote && !el.paused){ el._ampNote = 1; dbg(el, "amplificação: ficheiro direto, não aplicada", {}); }
@@ -20617,7 +20633,7 @@ window.__sa = {
       }
       el._ampBusy = true;
       c.resume().catch(() => {}).then(() => { el._ampBusy = false;
-        if(c.state !== "running" || el._amp || (pct() <= 100 && !mixWant(el)) || !safe(el)) return;
+        if(c.state !== "running" || el._amp || el._noAmp || (pct() <= 100 && !mixWant(el) && !A.fxWant()) || !safe(el)) return;
         if(wantSr && Math.abs(c.sampleRate - wantSr) > 50){ dbg(el, "amplificação ignorada: canal a " + wantSr + " Hz", {ctxHz:c.sampleRate}); return; }
         const src = c.createMediaElementSource(el), g = c.createGain(), cp = c.createDynamicsCompressor();
         /* v284: com 200 % o som do canal já passa de -11 dBFS; o compressor antigo (limiar -6 dB, 12:1, ataque 3 ms) comprimia cada pico de graves e dava um som grave «bombeado» e enlameado.
@@ -20625,7 +20641,7 @@ window.__sa = {
         cp.threshold.value = -1; cp.knee.value = 0; cp.ratio.value = 20; cp.attack.value = 0.002; cp.release.value = 0.12;
         let head = src; if(mixWant(el)){ try{ head = mix51(c, el, src); }catch(e){ head = src; dbg(el, "mistura 5.1: erro", {erro:String(e && e.message || e)}); } }
         try{ c.destination.channelCount = 2; c.destination.channelInterpretation = "speakers"; }catch(e){}
-        head.connect(g); g.connect(cp); cp.connect(c.destination); el._amp = {g}; A.used++; level(g, c);
+        try{ head = A.fx(c, head, el); }catch(e){} head.connect(g); g.connect(cp); cp.connect(c.destination); el._amp = {g}; A.used++; level(g, c);
         dbg(el, "amplificação ligada", {pct:pct(), el:el.id, fonte:/^blob:/.test(el.currentSrc) ? "blob" : "cors", taxaCtx:c.sampleRate, taxaCanal:wantSr || null, mistura51:head !== src, saidaMaxCanais:c.destination.maxChannelCount}); });
     }catch(e){ el._ampBusy = false; }
   };
@@ -21140,7 +21156,7 @@ html.half #visKar .k1{font-size:19px}
         /* v296: mesma cadeia do Amplificador (ganho + limitador de segurança); antes o ganho do Amp (até 200 %) ia direto à saída: som altíssimo e distorcido */
         cp.threshold.value = -1; cp.knee.value = 0; cp.ratio.value = 20; cp.attack.value = 0.002; cp.release.value = 0.12;
         try{ gn.gain.value = A && A.pct ? A.pct() / 100 : 1; }catch(e){}
-        src.connect(gn); gn.connect(cp); cp.connect(c.destination); el._amp = {g:gn}; if(A) A.used = (A.used || 0) + 1; el._visAn = mkAn(c); gn.connect(el._visAn);
+        let sx = src; try{ if(A && A.fx) sx = A.fx(c, src, el); }catch(e){} sx.connect(gn); gn.connect(cp); cp.connect(c.destination); el._amp = {g:gn}; if(A) A.used = (A.used || 0) + 1; el._visAn = mkAn(c); gn.connect(el._visAn);
         S.hint = ""; return el._visAn;
       }catch(e){ S.hint = "Não consegui ler o som desta rádio: uso o ritmo simulado."; return null; }
     };
@@ -21513,40 +21529,39 @@ html.half #visKar .k1{font-size:19px}
 </script>
 <style>
 /* ===== v255: «Winamp» — pesquisar e ouvir música (Audius: músicas completas; iTunes: amostras de 30 s) ===== */
-#wampPanel{background:linear-gradient(#3a3d4a,#23252e);border:2px solid #555a6b;border-radius:14px;padding:12px;color:#dfe3ea;box-shadow:inset 0 1px 0 #ffffff22}
-#wampPanel .wTitle{display:flex;align-items:center;gap:10px;font:800 13px/1 system-ui,sans-serif;letter-spacing:.25em;color:#c9cfdb;background:repeating-linear-gradient(90deg,#d8a93a 0 2px,#0000 2px 5px);background-clip:text;-webkit-background-clip:text}
-#wampPanel .wTitle b{color:#f0c35a;-webkit-text-fill-color:#f0c35a;letter-spacing:.25em}
-#wampPanel .somBoxBtn{font:700 13px/1 system-ui,sans-serif;letter-spacing:0;-webkit-text-fill-color:#e8edf5;color:#e8edf5;background:#2a3140;border:1px solid #4a5468;border-radius:10px;padding:8px 12px;min-height:38px}
-#wampPanel .somBoxBtn[aria-pressed="true"]{background:#1d4d33;border-color:#3cff5a}
-#wampPanel .wMain{display:grid;grid-template-columns:auto 1fr;gap:10px;margin-top:10px}
-#wampLcd{background:#000;border:2px inset #444;border-radius:6px;padding:8px 10px;min-width:150px;font-family:"Courier New",monospace;color:#3cff5a;text-shadow:0 0 6px #3cff5a88}
-#wampTime{font:700 34px/1 "Courier New",monospace;letter-spacing:2px}
-#wampKbps{font-size:12px;color:#6aff80;opacity:.8;margin-top:4px}
-#wampSpec{display:block;width:150px;height:38px;margin-top:6px}
-#wampInfo{background:#000;border:2px inset #444;border-radius:6px;padding:8px 10px;overflow:hidden;min-width:0;display:flex;flex-direction:column;justify-content:space-between}
-#wampMarq{white-space:nowrap;font:700 18px/1.2 "Courier New",monospace;color:#3cff5a;text-shadow:0 0 6px #3cff5a88;overflow:hidden}
-#wampMarq span{display:inline-block;padding-left:100%;animation:wMq 14s linear infinite}
-@keyframes wMq{to{transform:translateX(-100%)}}
-#wampSeek,#wampVol{width:100%;accent-color:#f0c35a;height:26px}
-#wampPanel .wCtl{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;align-items:center}
-#wampPanel .wCtl button{min-width:56px;min-height:52px;border-radius:8px;border:1px solid #6b7083;background:linear-gradient(#5a5f70,#3b3f4c);color:#fff;font:700 20px/1 system-ui,sans-serif;cursor:pointer;box-shadow:inset 0 1px 0 #ffffff33}
-#wampPanel .wCtl button:active,#wampPanel .wCtl button[aria-pressed="true"]{background:linear-gradient(#3b3f4c,#2b2e38);color:#f0c35a}
-#wampPanel .wCtl .wVolBox{display:flex;align-items:center;gap:6px;flex:1;min-width:150px}
-#wampPanel form{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
-#wampPanel form input{flex:1 1 100%;min-width:0;width:100%;min-height:52px;background:#000;color:#3cff5a;border:2px inset #444;border-radius:8px;padding:0 12px;font:600 17px/1 "Courier New",monospace}
-#wampPanel form select{flex:1 1 auto}
+#wampPanel{display:grid;grid-template-columns:minmax(150px,210px) minmax(0,1fr);gap:16px 20px;align-items:start}
+#wampArt{grid-row:1/4;width:100%;aspect-ratio:1;border-radius:18px;background:var(--panel-2) center/cover;display:grid;place-items:center;font-size:54px;overflow:hidden;position:relative;box-shadow:0 12px 30px #0007}
+#wampArt img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+#wampPanel .wTop{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+#wampMarq{min-width:0}#wampMarq b{display:block;font:700 25px/1.2 var(--f-display,system-ui);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#wampMarq span{display:block;margin-top:4px;font-size:17px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#wampPanel .wPos{display:flex;align-items:center;gap:12px;margin-top:10px;font-variant-numeric:tabular-nums;font-size:15px;color:var(--muted)}
+#wampSeek,#wampVol{flex:1;min-width:0;width:100%;accent-color:var(--accent);height:30px}
+#wampKbps{font-size:14px;color:var(--muted)}#wampSpec{display:block;width:110px;height:28px}
+#wampPanel .somBoxBtn,#wampPanel .wFx{min-height:48px;border-radius:999px;padding:0 16px;border:1px solid var(--line);background:var(--panel-2);color:var(--fg);font:600 15px/1 inherit;font-family:inherit;cursor:pointer}
+#wampPanel .somBoxBtn[aria-pressed="true"]{border-color:#3cd98a;color:#8ff0bd}
+#wampPanel .wCtl{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+#wampPanel .wCtl button{width:66px;height:66px;border-radius:50%;border:1px solid var(--line);background:var(--panel-2);color:var(--fg);display:grid;place-items:center;cursor:pointer}
+#wampPanel .wCtl button svg{width:28px;height:28px;fill:currentColor}
+#wampPanel .wCtl button[data-w="play"]{width:84px;height:84px;background:var(--accent);color:#04121f;border-color:transparent}#wampPanel .wCtl button[data-w="play"] svg{width:38px;height:38px}
+#wampPanel .wCtl button:active{transform:scale(.95)}#wampPanel .wCtl button[aria-pressed="true"]{color:var(--accent);border-color:var(--accent)}
+#wampPanel .iPa{display:none}#wampPanel.toca .iPa{display:block}#wampPanel.toca .iPl{display:none}
+#wampPanel .wVolBox{display:flex;align-items:center;gap:10px;flex:1;min-width:190px;color:var(--muted)}#wampPanel .wVolBox svg{width:24px;height:24px;fill:currentColor;flex:none}
+#wampPanel form{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:10px}
+#wampPanel form input{flex:1 1 260px;min-width:0;min-height:58px;font-size:18px}
+#wampPanel form select,#wampPanel form button{min-height:58px;font-size:16px;width:auto}
+#wampPl{grid-column:1/-1;max-height:420px;overflow-y:auto;border-radius:16px}
+#wampPl button{display:flex;gap:14px;align-items:center;width:100%;min-height:70px;padding:8px 12px;border:0;border-bottom:1px solid var(--line);background:transparent;color:var(--fg);text-align:left;font:inherit;cursor:pointer}
+#wampPl button.on{background:color-mix(in srgb,var(--accent) 20%,transparent);border-radius:14px}
+#wampPl button img{width:54px;height:54px;border-radius:10px;flex:none;object-fit:cover;background:var(--panel-2)}
+#wampPl button .n{flex:1;min-width:0}#wampPl button .n b,#wampPl button .n i{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#wampPl button .n b{font-weight:600;font-size:17px}#wampPl button .n i{font-style:normal;font-size:15px;color:var(--muted);margin-top:2px}
+#wampPl button .d{color:var(--muted);font-size:15px;font-variant-numeric:tabular-nums}
+#wampPl button .q{font-size:13px;color:#f0c35a;border:1px solid #f0c35a66;border-radius:6px;padding:2px 6px}
+#wampPl .e{padding:16px;color:var(--muted);font-size:16px}
+@media (max-width:620px){#wampPanel{grid-template-columns:96px minmax(0,1fr)}#wampArt{grid-row:1/2;font-size:34px;border-radius:14px}#wampPanel .wCtl,#wampPanel .wTop{grid-column:1/-1}#wampPanel .wCtl{justify-content:center}#wampMarq b{font-size:20px}#wampPanel .wCtl button{width:58px;height:58px}#wampPanel .wCtl button[data-w="play"]{width:74px;height:74px}}
 /* v293: as opções das listas (fonte da música, etc.) ficavam com letra branca sobre fundo claro: invisíveis */
 select option,select optgroup{background:#fff;color:#111}
-#wampPanel form select,#wampPanel form button{min-height:52px;border-radius:8px;border:1px solid #6b7083;background:linear-gradient(#5a5f70,#3b3f4c);color:#fff;font:700 15px/1 system-ui,sans-serif;padding:0 12px}
-#wampPl{margin-top:10px;background:#000;border:2px inset #444;border-radius:6px;max-height:340px;overflow-y:auto;font-family:"Courier New",monospace}
-#wampPl button{display:flex;gap:10px;align-items:center;width:100%;min-height:52px;padding:6px 10px;border:0;border-bottom:1px solid #0f2a14;background:transparent;color:#3cff5a;text-align:left;font:600 16px/1.2 "Courier New",monospace;cursor:pointer}
-#wampPl button.on{background:#0a3a12;color:#fff}
-#wampPl button img{width:40px;height:40px;border-radius:4px;flex:none;object-fit:cover;background:#111}
-#wampPl button .n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#wampPl button .d{color:#6aff80;opacity:.8}
-#wampPl button .q{font-size:12px;color:#f0c35a;border:1px solid #f0c35a66;border-radius:4px;padding:1px 4px}
-#wampPl .e{padding:14px;color:#6aff80}
-#wampYtBox{position:relative;width:150px;height:84px;margin-top:6px;border-radius:4px;overflow:hidden;background:#111}
+#wampYtBox{position:relative;width:150px;height:84px;border-radius:10px;overflow:hidden;background:#111}
 #wampYtCv{position:absolute;inset:0;width:100%;height:100%;z-index:2}
 #wampYtBox iframe{width:150px;height:84px;display:block;border:0}
 #wampPl button .q.yt{color:#ff5a5a;border-color:#ff5a5a66}
@@ -21558,14 +21573,15 @@ select option,select optgroup{background:#fff;color:#111}
   try{
     const rp = document.getElementById("radioPanel"); if(!rp) return;
     const P = document.createElement("div"); P.className = "panel"; P.id = "wampPanel";
-    P.innerHTML = '<div class="wTitle"><b>COCKPIT AMP</b><span style="flex:1;height:8px"></span><span id="wampSrcTag" class="small">Audius · iTunes · YouTube Music</span><button class="somBoxBtn" type="button" aria-pressed="true" style="margin-left:8px">🏠 Som pela box</button></div>' +
-      '<div class="wMain"><div id="wampLcd"><div id="wampTime">00:00</div><div id="wampKbps">— parado —</div><canvas id="wampSpec" width="150" height="38"></canvas><div id="wampYtBox" hidden><div id="wampYt"></div><canvas id="wampYtCv" hidden></canvas></div></div>' +
-      '<div id="wampInfo"><div id="wampMarq"><span>*** Procura um artista ou uma música em baixo ***</span></div><input type="range" id="wampSeek" min="0" max="1000" value="0" aria-label="Posição"></div></div>' +
-      '<div class="wCtl"><button data-w="prev" aria-label="Anterior">⏮</button><button data-w="play" aria-label="Tocar ou pausa">⏯</button><button data-w="stop" aria-label="Parar">⏹</button><button data-w="next" aria-label="Seguinte">⏭</button>' +
-      '<button data-w="shuf" aria-pressed="false" aria-label="Aleatório">🔀</button><button data-w="rep" aria-pressed="false" aria-label="Repetir">🔁</button>' +
-      '<span class="wVolBox"><span>🔈</span><input type="range" id="wampVol" min="0" max="100" value="80" aria-label="Volume"><span>🔊</span></span></div>' +
-      '<form id="wampForm"><input type="search" id="wampQ" placeholder="Artista ou música…" autocomplete="off"><select id="wampSrc" aria-label="Fonte"><option value="audius">Audius (completas)</option><option value="itunes">iTunes (30 s)</option><option value="youtube">YouTube Music</option></select><button>Procurar</button></form>' +
-      '<div id="wampPl"><div class="e">A playlist aparece aqui. Audius tem músicas completas de artistas independentes; o iTunes tem amostras de 30 s de quase tudo.</div></div>';
+    const ic = (d, c) => '<svg viewBox="0 0 24 24" aria-hidden="true"' + (c ? ' class="' + c + '"' : "") + '><path d="' + d + '"/></svg>';
+    P.innerHTML = '<div id="wampArt">🎵</div><div style="min-width:0"><div id="wampMarq"><b>Nada a tocar</b><span>Procura um artista ou uma música em baixo</span></div>' +
+      '<div class="wPos"><span id="wampTime">00:00</span><input type="range" id="wampSeek" min="0" max="1000" value="0" aria-label="Posição"><span id="wampDur">00:00</span></div></div>' +
+      '<div class="wTop"><span id="wampKbps">Parado</span><canvas id="wampSpec" width="150" height="38"></canvas><div id="wampYtBox" hidden><div id="wampYt"></div><canvas id="wampYtCv" hidden></canvas></div><span style="flex:1"></span><button class="somBoxBtn" type="button" aria-pressed="true">🏠 Som pela box</button><button class="wFx" type="button" data-som>🎚 Som</button></div>' +
+      '<div class="wCtl"><button data-w="prev" aria-label="Anterior">' + ic("M6 5h3v14H6zM20 5v14L10 12z") + '</button><button data-w="play" aria-label="Tocar ou pausa">' + ic("M7 4v16l13-8z", "iPl") + ic("M6 4h4v16H6zM14 4h4v16h-4z", "iPa") + '</button><button data-w="next" aria-label="Seguinte">' + ic("M15 5h3v14h-3zM4 5v14l10-7z") + '</button>' +
+      '<button data-w="shuf" aria-pressed="false" aria-label="Aleatório">' + ic("M17 3l4 4-4 4V8h-2.2l-8 9H3v-2h2.9l8-9H17zM3 7h3.8l2.3 2.6-1.4 1.5L5.9 9H3zM17 13l4 4-4 4v-3h-3.1l-2.5-2.8 1.3-1.5 2.1 2.3H17z") + '</button><button data-w="rep" aria-pressed="false" aria-label="Repetir">' + ic("M7 6h10v3l4-4-4-4v3H5v7h2zM17 18H7v-3l-4 4 4 4v-3h12v-7h-2z") + '</button>' +
+      '<span class="wVolBox">' + ic("M4 9v6h4l5 5V4L8 9zM16 8.5a4.5 4.5 0 0 1 0 7z") + '<input type="range" id="wampVol" min="0" max="100" value="80" aria-label="Volume"></span></div>' +
+      '<form id="wampForm"><input type="search" id="wampQ" placeholder="Artista ou música…" autocomplete="off"><select id="wampSrc" aria-label="Fonte"><option value="audius">Audius (completas)</option><option value="itunes">iTunes (30 s)</option><option value="youtube">YouTube Music</option></select><button class="btn primary">Procurar</button></form>' +
+      '<div id="wampPl"><div class="e">A lista aparece aqui. Audius tem músicas completas de artistas independentes; o iTunes tem amostras de 30 s de quase tudo.</div></div>';
     rp.before(P);
     const $w = id => document.getElementById(id), a = $w("wampAud");
     const W = window.__wamp = {list:[], i:-1, shuf:false, rep:false, an:null, ctx:null, lyr:null, cur:null};
@@ -21602,7 +21618,7 @@ select option,select optgroup{background:#fff;color:#111}
       const pl = $w("wampPl");
       if(!W.list.length){ pl.innerHTML = '<div class="e">Nada encontrado. Experimenta outro nome ou a outra fonte.</div>'; return; }
       pl.innerHTML = W.list.map((t, i) => '<button data-i="' + i + '" class="' + (i === W.i ? "on" : "") + '">' + (t.art ? '<img src="' + esc2(t.art) + '" alt="" loading="lazy" onerror="this.style.visibility=\'hidden\'">' : '<img alt="">') +
-        '<span class="n">' + (i + 1) + '. ' + esc2(t.artist) + ' — ' + esc2(t.title) + '</span>' + (t.yt ? '<span class="q yt">YT</span>' : t.full ? "" : '<span class="q">30 s</span>') + '<span class="d">' + fmt(t.dur) + '</span></button>').join("");
+        '<span class="n"><b>' + esc2(t.title) + '</b><i>' + esc2(t.artist) + '</i></span>' + (t.yt ? '<span class="q yt">YT</span>' : t.full ? "" : '<span class="q">30 s</span>') + '<span class="d">' + fmt(t.dur) + '</span></button>').join("");
     };
     $w("wampForm").addEventListener("submit", async e => {
       e.preventDefault(); const q = $w("wampQ").value.trim(); LS.set("lastWampQ", q); try{ LS.set("lastWampSrc", $w("wampSrc").value); }catch(x){} if(!q) return;
@@ -21629,8 +21645,8 @@ select option,select optgroup{background:#fff;color:#111}
        Sem box (ou se falhar) toca no leitor do YouTube como antes. */
     const ytBoxAudio = async id => {
       try{
-        if(typeof ytPhoneBase !== "function" || (typeof somBoxOn === "function" && !somBoxOn())) return null;
-        const b = await ytPhoneBase(); if(!b || !YTP.box) return null;
+        W.boxPq = ""; if(typeof ytPhoneBase !== "function") return null; if(typeof somBoxOn === "function" && !somBoxOn()){ W.boxPq = "escolheste som direto"; return null; }
+        const b = await ytPhoneBase(); if(!b || !YTP.box){ W.boxPq = b ? "só respondeu o telemóvel" : "a box não respondeu"; return null; }
         const K = ytPhoneKeys(); const r = await ytFetchT(b + "/t/" + K.tok + "/yt?id=" + encodeURIComponent(id) + "&h=144", 30000); const j = await r.json();
         const m = j && j.ok && !j.live ? /\/yh\/([a-z0-9]+)\//.exec(j.hls || j.mp4 || "") : null;
         if(!m){ try{ LZ.log("amp: a box não deu o som do YouTube", {http:r.status, motivo:String(j && (j.motivo || j.erro || j.error || j.err) || (j && j.live ? "em direto" : "sem endereço")).replace(/https?:\S+/g, "…").slice(0, 120)}); }catch(e){} return null; }
@@ -21649,30 +21665,35 @@ select option,select optgroup{background:#fff;color:#111}
     W.E = E;
     let tickT = 0; const tick = () => { clearInterval(tickT); tickT = setInterval(() => { if(!isYt()){ clearInterval(tickT); return; } $w("wampTime").textContent = fmt(E.t()); const d = E.d(); if(d && !W.drag) $w("wampSeek").value = Math.round(E.t() / d * 1000); }, 500); };
 
+    const info = (t, nota) => { $w("wampMarq").innerHTML = "<b>" + esc2(t.title) + "</b><span>" + esc2(t.artist) + (nota ? " · " + esc2(nota) : "") + "</span>"; $w("wampDur").textContent = fmt(t.src === "itunes" ? 30 : t.dur); const u = t.yt ? "https://i.ytimg.com/vi/" + t.yt + "/hqdefault.jpg" : String(t.art || "").replace("100x100", "600x600").replace("150x150", "480x480"); if($w("wampArt").dataset.u !== u){ $w("wampArt").dataset.u = u; $w("wampArt").innerHTML = "🎵" + (u ? '<img alt="" src="' + esc2(u) + '" onerror="this.remove()">' : ""); } };
+    setInterval(() => { try{ P.classList.toggle("toca", !!(W.cur && !E.paused())); }catch(e){} }, 400);
     /* --- tocar --- */
     const tapAn = () => {   /* espectro: só se o servidor deixar ler o som (CORS); senão toca na mesma, sem espectro */
-      if(W.an || !a.crossOrigin) return;
+      if(W.an || !a.crossOrigin) return; if(a._ampBusy){ setTimeout(tapAn, 400); return; }
       /* v690: o Amplificador geral liga primeiro os elementos com crossOrigin (som legível); criar outra fonte falhava e o espectro ficava
          «a música do Amp não deixa ler o som». Nesse caso o analisador pendura-se no ganho do Amplificador, como na rádio. */
       if(a._amp && a._amp.g){ try{ const c = a._amp.g.context; W.ctx = c; W.an = c.createAnalyser(); W.an.fftSize = 1024; W.an.smoothingTimeConstant = 0.78; a._amp.g.connect(W.an); }catch(e){} return; }
       a._noAmp = true;
-      try{ const AC = window.AudioContext || window.webkitAudioContext; W.ctx = W.ctx || new AC(); const s = W.ctx.createMediaElementSource(a); W.an = W.ctx.createAnalyser(); W.an.fftSize = 1024; W.an.smoothingTimeConstant = 0.78; s.connect(W.an); W.an.connect(W.ctx.destination); a._noAmp = true; }catch(e){}
+      try{ const AC = window.AudioContext || window.webkitAudioContext; W.ctx = W.ctx || new AC(); const s = W.ctx.createMediaElementSource(a); W.an = W.ctx.createAnalyser(); W.an.fftSize = 1024; W.an.smoothingTimeConstant = 0.78; let sx = s; try{ if(window.__amp && __amp.fx) sx = __amp.fx(W.ctx, s, a); }catch(e){} sx.connect(W.an); W.an.connect(W.ctx.destination); a._noAmp = true; }catch(e){}
     };
+    /* v987: a faixa seguinte é pedida à box 12 s depois de esta começar: ao mudar já não se espera por ela */
+    const adianta = t => { clearTimeout(W.adT); W.adT = setTimeout(() => { if(W.cur !== t || W.shuf) return; const n = W.list[W.i + 1]; if(n && n.yt && n.boxUrl === undefined) ytBoxAudio(n.yt).then(u => { if(u && n.boxUrl === undefined){ n.boxUrl = u; n.viaBox = true; n.boxEm = Date.now(); } }); }, 12000); };
     const play = i => {
-      const t = W.list[i]; if(!t) return; W.i = i; W.cur = t; renderPl();
+      const t = W.list[i]; if(!t) return; if(t.boxUrl && Date.now() - (t.boxEm || Date.now()) > 9e5){ t.boxUrl = undefined; t.viaBox = false; }   /* o endereço da box caduca */
+      adianta(t); W.i = i; W.cur = t; renderPl();
       try{ if(typeof radioStop === "function" && typeof radioCur !== "undefined" && radioCur) radioStop(); }catch(e){}
       $w("wampYtBox").hidden = !(t.yt && !t.viaBox); $w("wampSpec").hidden = !!(t.yt && !t.viaBox);
       if(t.yt && t.boxUrl === undefined){
         try{ a.pause(); ytP && ytP.stopVideo && ytP.stopVideo(); }catch(e){}
         $w("wampYtBox").hidden = true; $w("wampSpec").hidden = false;
-        $w("wampMarq").innerHTML = "<span>*** " + esc2(t.artist) + " — " + esc2(t.title) + " · a abrir pela box… ***</span>"; $w("wampKbps").textContent = "YOUTUBE · BOX";
-        ytBoxAudio(t.yt).then(u => { t.boxUrl = u || null; t.viaBox = !!u; if(W.cur === t) play(i); try{ LZ.log(u ? "amp: YouTube Music pela box (som legível)" : "amp: YouTube Music no leitor do YouTube (box indisponível)", {id:t.yt}); }catch(e){} });
+        info(t, "a abrir pela box…"); $w("wampKbps").textContent = "YouTube · box";
+        ytBoxAudio(t.yt).then(u => { t.boxUrl = u || null; t.viaBox = !!u; t.boxEm = Date.now(); if(W.cur === t) play(i); try{ LZ.log(u ? "amp: YouTube Music pela box (som legível)" : "amp: YouTube Music no leitor do YouTube", Object.assign({id:t.yt}, u ? {} : {porque:W.boxPq || "a box não deu o som"})); }catch(e){} });
         return;
       }
       if(t.yt && !t.viaBox){
         $w("wampYtBox").hidden = false; $w("wampSpec").hidden = true;
         try{ a.pause(); }catch(e){}
-        $w("wampMarq").innerHTML = "<span>*** " + esc2(t.artist) + " — " + esc2(t.title) + " ***</span>"; $w("wampKbps").textContent = "YOUTUBE · " + fmt(t.dur);
+        info(t); $w("wampKbps").textContent = "YouTube · leitor";
         ytLoad().then(ok => { if(!ok || W.cur !== t){ if(!ok) toast("Não consegui carregar o leitor do YouTube.", true); return; } try{ ytP.setVolume(Math.round(a.volume * 100)); ytP.loadVideoById(t.yt); }catch(e){} });
         W.lyr = null; loadLyrics(t); keepAwake && keepAwake(true); return;
       }
@@ -21684,8 +21705,8 @@ select option,select optgroup{background:#fff;color:#111}
       /* v697: som pela box que não arranca em 12 s → passa ao leitor do YouTube (antes ficava em silêncio) */
       if(t.viaBox){ clearTimeout(W.boxT); W.boxT = setTimeout(() => { if(W.cur === t && t.viaBox && (a.paused || a.currentTime < 0.2)){ try{ LZ.log("amp: som pela box não arrancou em 12 s: leitor do YouTube", {id:t.yt, pronto:a.readyState, rede:a.networkState}); }catch(e){} t.viaBox = false; toast("A box está lenta com esta música: passa ao leitor do YouTube."); play(i); } }, 12000); }
       if(W.ctx) W.ctx.resume().catch(() => {});
-      $w("wampMarq").innerHTML = "<span>*** " + esc2(t.artist) + " — " + esc2(t.title) + (t.full || t.viaBox ? "" : " (amostra de 30 s)") + " ***</span>";
-      $w("wampKbps").textContent = (t.viaBox ? "YOUTUBE · BOX" : t.src === "audius" ? "AUDIUS" : "iTUNES") + " · " + fmt(t.dur);
+      info(t, t.full || t.viaBox ? "" : "amostra de 30 s");
+      $w("wampKbps").textContent = t.viaBox ? "YouTube · box" : t.src === "audius" ? "Audius" : "iTunes";
       W.lyr = null; loadLyrics(t);
       try{ if(navigator.mediaSession){ navigator.mediaSession.metadata = new MediaMetadata({title:t.title, artist:t.artist, artwork:t.art ? [{src:t.art, sizes:"150x150"}] : []}); } }catch(e){}
       keepAwake && keepAwake(true);
@@ -21752,7 +21773,7 @@ select option,select optgroup{background:#fff;color:#111}
   if(window.ANDROID) return;
   try{
     const V = document.getElementById("v-media"); if(!V) return;
-    const h1 = V.querySelector("h1"); const NAMES = {wampPanel:"Cockpit Amp", radioPanel:"Rádio", visPanel:"Animações", mediaLinks:"YouTube e links", ytPanel:"YouTube na app", lockSndPanel:"Sons de trancar"};
+    const h1 = V.querySelector("h1"); const NAMES = {wampPanel:"Música", radioPanel:"Rádio", visPanel:"Animações", mediaLinks:"YouTube e links", ytPanel:"YouTube na app", lockSndPanel:"Sons de trancar"};
     const wins = () => [...V.children].filter(e => e.classList.contains("panel") || e.classList.contains("grid2"));
     wins().forEach(e => { if(!e.id){ e.id = e.classList.contains("grid2") ? "mediaLinks" : (/Lock|trancar/i.test(e.textContent.slice(0, 80)) ? "lockSndPanel" : "mWin" + Math.random().toString(36).slice(2, 7)); } e.classList.add("mWin");
       const bar = document.createElement("div"); bar.className = "mBar"; bar.innerHTML = '<span class="nm">' + (NAMES[e.id] || "Janela") + '</span><button data-m="up" aria-label="Subir">▲</button><button data-m="down" aria-label="Descer">▼</button><button data-m="hide" aria-label="Mostrar ou esconder">👁</button>'; e.appendChild(bar); });
@@ -24808,7 +24829,7 @@ dialog::backdrop{background:#00000080;-webkit-backdrop-filter:blur(4px);backdrop
     const paint = () => {
       const k = now(); mini.classList.toggle("on", !!k); if(!k) return;
       let t = "", a = "", img = "", playing = false;
-      if(k === "amp"){ const W = window.__wamp, c = W.cur || {}; t = c.title || ""; a = (c.artist || "") + " · Cockpit Amp"; img = c.art || ""; playing = W.E ? !W.E.paused() : true; if(document.activeElement !== vol){ const w = document.getElementById("wampVol"); if(w) vol.value = w.value; } }
+      if(k === "amp"){ const W = window.__wamp, c = W.cur || {}; t = c.title || ""; a = (c.artist || ""); img = c.art || ""; playing = W.E ? !W.E.paused() : true; if(document.activeElement !== vol){ const w = document.getElementById("wampVol"); if(w) vol.value = w.value; } }
       else { const ra = document.getElementById("radioAud"), tr = document.getElementById("rnTrack"); t = (tr && !tr.hidden && tr.textContent) || radioCur.name; a = tr && !tr.hidden && tr.textContent ? radioCur.name + " · Rádio" : "Rádio"; img = radioCur.logo || radioCur.favicon || ""; playing = ra && !ra.paused; if(document.activeElement !== vol) vol.value = Math.round((ra ? ra.volume : 1) * 100); }
       const key = t + "|" + a + "|" + img;
       if(key !== lastKey){ lastKey = key; mini.querySelector(".tt b").textContent = t; mini.querySelector(".tt span").textContent = a;
@@ -26717,6 +26738,23 @@ body.kikoCorner main{padding-bottom:110px}
       note("Toca outra vez para destrancar", "ask"); setTimeout(() => { if(armEl === h && Date.now() >= armT){ h.classList.remove("arm"); armEl = null; paintTop(); } }, 4100);
     });
 
+    /* v987: o carro em 3D (car3d.js) por cima deste desenho; os toques vão para as mesmas zonas do desenho. Abrir malas e a porta de carga pede um segundo toque,
+       porque ao rodar é fácil tocar sem querer. Se a placa gráfica não der, fica o desenho */
+    { let box = null, t2 = {k:"", t:0}, falhou = false, tL = 0;
+      const estado3 = () => { const vs = vsOf(), cs = csOf(), ab = k => !!vs[k] && vs[k] !== 0, P = {}; svg.querySelectorAll(".tp").forEach(t => { P[t.dataset.t] = {v:t.textContent, low:t.classList.contains("low")}; }); const cg = window.__ckCarga ? window.__ckCarga() : 0;
+        return {ft:ab("ft"), rt:ab("rt"), df:ab("df"), dr:ab("dr"), pf:ab("pf"), pr:ab("pr"), tampa:!!cs.charge_port_door_open, carga:cg, luzes:!vs.locked, pneus:P, cor:cfg.carColor || "branco", int:cfg.carInt || ""}; };
+      const pneus3 = e => { const p = e.pneus, c = (k, n) => '<span class="' + (p[k] && p[k].low ? "low" : "") + '">' + n + " <b>" + (p[k] && p[k].v || "–") + "</b></span>"; const q = box.querySelector(".c3dT"); q.hidden = !Object.values(p).some(x => x.v); q.innerHTML = c("tFL", "FE") + c("tFR", "FD") + c("tRL", "TE") + c("tRR", "TD"); };
+      const toque3 = (k, d) => { const vs = vsOf(), cs = csOf(); if(k !== "door" && !(k === "frunk" && vs.ft)){ const n = performance.now(), nm = k === "frunk" ? "abrir a mala da frente" : k === "trunk" ? (vs.rt ? "fechar a mala" : "abrir a mala") : cs.charge_port_door_open ? "fechar a porta de carga" : "abrir a porta de carga"; if(t2.k !== k || n - t2.t > 4000){ t2 = {k, t:n}; note("Toca outra vez para " + nm, "ask"); setTimeout(() => { if(t2.k === k && performance.now() - t2.t > 4000) paintTop(); }, 4200); return; } t2.k = ""; }
+        const h = [...svg.querySelectorAll(".hit")].find(x => x.dataset.k === k && (!d || x.dataset.d === d)); if(h) h.dispatchEvent(new MouseEvent("click", {bubbles:true})); };
+      const quer = () => cfg.carAno === "2023" && !falhou && (cfg.avCam || {}).car3d !== false && currentView === "car" && !document.hidden;
+      const ve = () => { if(!quer()){ if(!tL) tL = setTimeout(() => { tL = 0; if(!quer() && window.__car3d) __car3d.larga(); }, 20000); return; } clearTimeout(tL); tL = 0;
+        if(window.__car3d && __car3d.ativo()){ const e = estado3(); __car3d.mostra(e); pneus3(e); return; }
+        const go = () => { if(!box){ box = document.createElement("div"); box.className = "c3dBox"; box.innerHTML = '<div class="c3dT" hidden></div>'; } if(!box.isConnected){ art.prepend(box); art.classList.add("c3d"); }
+          __car3d.liga(box, {cor:cfg.carColor || "branco", int:cfg.carInt || "", quer, estado:estado3, toque:toque3}).then(ok => { if(ok) pneus3(estado3()); }, er => { falhou = true; box.remove(); art.classList.remove("c3d"); try{ LZ.log("página Carro: o 3D não deu, fica o desenho", {e:String(er && er.message || er).slice(0, 90)}); }catch(x){} }); };
+        if(window.__car3d) go(); else if(!ve.p){ ve.p = 1; const sc = document.createElement("script"); sc.src = "car3d.js?v=" + APP_VERSION; sc.onload = go; sc.onerror = () => { falhou = true; }; document.head.appendChild(sc); } };
+      const _p3 = paintTop; paintTop = function(){ const r = _p3.apply(this, arguments); try{ if(!(t2.k && performance.now() - t2.t < 4000)) ve(); }catch(e){} return r; }; window.__carPaintTop = paintTop;
+      try{ const _sh = window.show; window.show = function(){ const r = _sh.apply(this, arguments); setTimeout(ve, 60); return r; }; }catch(e){} document.addEventListener("visibilitychange", () => setTimeout(ve, 200)); setTimeout(ve, 1500); }
+
     /* ---------- 4) − / + para a temperatura e o limite ---------- */
     const clima = $("btnTemp").closest(".panel"), carga = $("btnLimit").closest(".panel");
     clima.classList.add("hasStep"); carga.classList.add("hasStep");
@@ -26787,6 +26825,11 @@ body.kikoCorner main{padding-bottom:110px}
 .carTop .hit.tap{fill:#ffffff22}
 .carTop .hit.arm{fill:#ff9f3e33;stroke:#ff9f3e;stroke-width:2;animation:ctPulse 1s ease-in-out infinite}
 .ctNote.ask{color:#ffb35c}
+.carTop.c3d{position:relative;grid-column:1/-1;width:100%}.carTop.c3d svg{display:none}.c3dBox{position:relative;width:100%;height:min(360px,46vh,74vw);overflow:hidden;border-radius:18px;background:radial-gradient(ellipse at 50% 62%,color-mix(in srgb,var(--accent) 16%,transparent),transparent 65%)}
+.c3dBox canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:pan-y;cursor:grab}.c3dP{position:absolute;left:0;top:0;pointer-events:none;padding:4px 10px;border-radius:999px;background:#0b1220d9;border:1px solid #3a475c;color:#e8f1ff;font:700 16px var(--f-digital,system-ui)}.c3dP.low{color:#ff8a95;border-color:#ff5d6e}
+.c3dT{position:absolute;left:12px;bottom:8px;display:grid;grid-template-columns:auto auto;gap:2px 14px;font:600 15px var(--f-digital,system-ui);color:var(--muted);pointer-events:none}.c3dT b{color:var(--fg);font-weight:600}.c3dT .low b{color:#ff8a95}
+#v-car .carSum:has(.c3d){grid-template-columns:minmax(220px,1fr) minmax(0,1.6fr)!important}.carSum:has(.c3d) .carTop{order:-1}.carTop.c3d .ctNote{font-size:17px}
+.carTop.c3d::after{content:"Roda o carro com o dedo. Toca numa porta, mala ou na porta de carga."!important;font-size:14px!important}
 .carTop::after{content:"Toca no carro: portas, malas ou porta de carga";font-size:11px;color:var(--muted);text-align:center}
 </style>
 <style>
@@ -31544,6 +31587,13 @@ html.ckFone body:not(.nvFull) #fsdZoomUi button{width:36px;height:36px}
 @media (max-height:340px){ body.nvFull #fsdZoomUi button[data-rl]{display:none !important} }
 @media (max-width:619px) and (max-height:660px){ html.ckFone body.nvFull #fsdZoomUi button:is([data-ph],[data-z="0"],[data-th]){display:none !important} html.ckFone body.nvFull #fsdZoomUi button{width:38px;height:38px} }
 </style>
+<style>
+/* v987: etiquetas maiores, para se lerem de relance; o robô não tapa botões */
+.stat span{font-size:15px}.small{font-size:15px}.hcard h2{font-size:15px}.carTop .ctLbl{font-size:11px}
+#avBox{transition:filter .3s,opacity .3s,transform .35s}#avBox.kCorner.desvia{transform:translateX(16%) scale(.4);opacity:.7}
+body.kikoCorner #main>.view:not(#v-nav):not(#v-tv):not(#v-dj):not(#v-games)::after{content:"";display:block;height:84px}
+</style>
+<script src="somimg.js?v=987"></script>
 <script>if(window.__FONE) document.documentElement.classList.add("ckFone");</script>
 </body>
 </html>

@@ -21,7 +21,7 @@ menos triângulos: 307 mil → 42 mil; na app, a cor da pintura é a escolhida n
 
 tex/*.webp: texturas geradas por código para o Cockpit (sem imagens de terceiros).
 
-# Model Y 2023 com jantes pretas (models/modely2023.glb)
+# Model Y 2023 com jantes pretas (models/modely2023.glb e, com portas e malas separadas, models/modely2023-portas.glb)
 
 - Autor do modelo: tonielpro520 (Sketchfab)
 - Original: «2021 Tesla Model Y» — https://sketchfab.com/3d-models/2021-tesla-model-y-59e2ead369984b1a85c800ff6cf6789d
