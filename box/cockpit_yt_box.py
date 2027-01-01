@@ -17,7 +17,7 @@ import urllib.error, urllib.parse, urllib.request
 try: import gzip
 except ImportError: gzip = None   # imagem sem python3-compression: o mapa fica só em memória
 
-VERSION = "1.60"
+VERSION = "1.61"
 CONF = os.environ.get("COCKPIT_YT_CONF", "/etc/cockpit-yt.conf")
 ALPH = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 MAXH = 480
@@ -2234,8 +2234,8 @@ def _tel_le(k):
     except Exception: return None
 
 def _tel_ok(k):
-    """feito e já com o chão e as árvores (v1.59)"""
-    v = _tel_le(k); return bool(v and "a" in v)
+    """feito e já com o chão, as árvores (v1.59) e os quintais (v1.61)"""
+    v = _tel_le(k); return bool(v and "j" in v)
 
 def _tel_pede(L, urgente=False):
     """manda quadrados para o processo que faz as contas (arranca-o se preciso)"""
@@ -2270,8 +2270,8 @@ def telhados(h, q):
             v = _tel_le(k)
             if v:
                 R[k] = v["r"]
-                if solo and "a" in v: S[k] = [v.get("g") or "", v["a"]]
-            if not v or "a" not in v or not v.get("z") and time.time() - v["t"] > 3600: F.append(k)
+                if solo and "a" in v: S[k] = [v.get("g") or "", v["a"], v.get("j") or ""]
+            if not v or "j" not in v or not v.get("z") and time.time() - v["t"] > 3600: F.append(k)
         if F: _tel_pede(F, True)
         return _json_out(h, 200, {"ok": True, "r": R, "f": [k for k in F if k not in R or solo and k not in S], "s": S})
     except Exception as e: h.close_connection = True; return _json_out(h, 500, {"ok": False, "motivo": type(e).__name__})
@@ -2478,6 +2478,42 @@ def estac(h, q):
     if not EST_T.match(c): return _json_out(h, 400, {"ok": False})
     L = _est(c); return _json_out(h, 502 if L is None else 200, {"ok": L is not None, "l": L})
 
+# ===== v1.61: muros, vedações, paragens, esplanadas, contentores, fontes e piscinas do OpenStreetMap, nos mesmos quadrados (guardados 45 dias) =====
+def _porm_lista(j):
+    """[tipo, lat, lon, nome do tipo] ou [tipo, [[lat, lon], ...], altura]"""
+    O = []
+    for e in j.get("elements") or []:
+        t = e.get("tags") or {}; g = [[round(p["lat"], 6), round(p["lon"], 6)] for p in e.get("geometry") or [] if p]; p = [round(e["lat"], 6), round(e["lon"], 6)] if "lat" in e else g[0] if g else None; b = t.get("barrier", "")
+        if not p: continue
+        if b in ("wall", "fence", "hedge", "retaining_wall", "city_wall"):
+            if len(g) > 1:
+                try: h = min(4, max(.3, float(str(t.get("height", "")).split()[0].replace(",", "."))))
+                except Exception: h = 0
+                O.append([("p" if b != "wall" or t.get("wall") in ("dry_stone", "stone") or t.get("material") == "stone" else "w") if b not in ("fence", "hedge") else b[0], g, h])
+        elif t.get("leisure") == "swimming_pool": len(g) > 3 and t.get("location") != "indoor" and O.append(["P", g, 0])
+        elif t.get("highway") == "bus_stop": O.append(["B", p[0], p[1]])
+        elif t.get("amenity") in ("cafe", "bar", "restaurant", "pub", "ice_cream"): O.append(["E" if t.get("outdoor_seating") != "no" else "", p[0], p[1]])
+        elif t.get("amenity") in ("recycling", "waste_disposal"): t.get("recycling_type") != "centre" and O.append(["C" if t["amenity"] == "waste_disposal" else "R", p[0], p[1]])
+        elif t.get("amenity") in ("fountain", "drinking_water"): O.append(["F", p[0], p[1]])
+    return [o for o in O if o[0]][:5000]
+
+def porm(h, q):
+    c = q.get("c", "")
+    if not EST_T.match(c): return _json_out(h, 400, {"ok": False})
+    a, o = [int(v) for v in c.split(",")]; d = mapa_dir(); fp = d and os.path.join(d, "h", "m%d_%d.json" % (a, o)); velho = None
+    try:
+        with open(fp, encoding="utf-8") as f: velho = json.load(f)
+    except Exception: pass
+    L = velho["l"] if velho else None
+    if not velho or time.time() - velho["t"] > 45 * 86400:
+        with EST_LK:
+            bb = "%.3f,%.3f,%.3f,%.3f" % (a * .02, o * .02, a * .02 + .02, o * .02 + .02)
+            j, _ = _osm_fetch('[out:json][timeout:50][bbox:%s];(way[barrier~"^(wall|fence|hedge|retaining_wall|city_wall)$"];way[leisure=swimming_pool];node[amenity~"^(cafe|bar|restaurant|pub|ice_cream|recycling|waste_disposal|fountain|drinking_water)$"];way[amenity~"^(cafe|bar|restaurant|pub)$"];node[highway=bus_stop];);out geom qt;' % bb, 60)
+        if j is not None and not j.get("remark"):
+            L = _porm_lista(j)
+            if d: _guarda(fp, json.dumps({"t": time.time(), "l": L}, separators=(",", ":")).encode())
+    return _json_out(h, 502 if L is None else 200, {"ok": L is not None, "l": L})
+
 def _png(b):
     """PNG RGB de 8 bits -> pixels (só se não houver ffmpeg)"""
     import zlib
@@ -2659,6 +2695,70 @@ def _chao_arvores(d, x, y, casas):
         r, g, w = (s0 / c / 2, s1 / c / 2, s2 / c / 2) if c else [v * .8 for v in md]
         v = (min(31, int(r) >> 3) << 11) | (min(63, int(g) >> 2) << 5) | min(31, int(w) >> 3); T += bytes((v >> 8, v & 255))
     return base64.b64encode(bytes(T)).decode(), base64.b64encode(bytes(A)).decode()
+
+def _quintais(d, x, y, casas):
+    """v1.61: piscinas (0), pátios (1) e hortas ou relvados (2) junto às casas, lidos na fotografia aérea. 8 números por cada um: x e y (1/65536 do quadrado), comprimento e largura
+    (0,25 m), ângulo (graus) e tipo. Só conta uma mancha de uma cor só, com forma de retângulo, com tamanho de quintal e perto de uma casa"""
+    if not casas: return ""
+    M = TEL_N // 2; mpp = 40075016.7 / 65536 / M * math.cos(math.atan(math.sinh(math.pi * (1 - 2 * (y + .5) / 65536)))); lin = TEL_N * 3; R = []; G = []; W = []
+    for j in range(M):
+        a = j * 2 * lin; b = a + lin + 3; u, v = d[a:a + lin], d[b:a + 2 * lin] + d[a + 2 * lin - 3:a + 2 * lin]
+        R.append([p + q for p, q in zip(u[0::6], v[0::6])]); G.append([p + q for p, q in zip(u[1::6], v[1::6])]); W.append([p + q for p, q in zip(u[2::6], v[2::6])])
+    casa = [bytearray(M) for _ in range(M)]; junto = [bytearray(M) for _ in range(M)]   # dentro da casa; a menos de 26 m de uma
+    for P in casas:
+        X = [(_tx(p[1]) - x) * M for p in P]; Y = [(_ty(p[0]) - y) * M for p in P]; x0, x1, y0, y1 = min(X), max(X), min(Y), max(Y)
+        if (x1 - x0) * (y1 - y0) * mpp * mpp > 900: continue   # pavilhões e prédios grandes não têm quintal
+        f = 26 / mpp; a, b = max(0, int(x0 - f)), min(M, int(x1 + f) + 1)
+        if b > a:
+            for j in range(max(0, int(y0 - f)), min(M, int(y1 + f) + 1)): junto[j][a:b] = b"\1" * (b - a)
+        for j in range(max(0, int(y0)), min(M, int(y1) + 1)):   # contorno verdadeiro, com meio ponto de folga
+            C = []
+            for k in range(len(X) - 1):
+                if (Y[k] > j + .5) != (Y[k + 1] > j + .5): C.append((X[k + 1] - X[k]) * (j + .5 - Y[k]) / (Y[k + 1] - Y[k]) + X[k])
+            C.sort()
+            for k in range(0, len(C) - 1, 2):
+                a, b = max(0, int(C[k] - .5)), min(M, int(C[k + 1] + 1.5))
+                if b > a: casa[j][a:b] = b"\1" * (b - a)
+    T = [bytearray(M) for _ in range(M)]
+    for j in range(M):
+        r, g, w, c, n, t = R[j], G[j], W[j], casa[j], junto[j], T[j]
+        for i in range(M):
+            if not n[i] or c[i]: continue
+            a, b, e = r[i], g[i], w[i]; l = a + b + e
+            if e > a * 1.28 and b > a * 1.14 and l > 480 and e < a * 4 + 60: t[i] = 1
+            elif l > 690 and max(a, b, e) - min(a, b, e) < l * .034: t[i] = 2
+            elif 2 * b - a - e > l * .14 and l > 390 and b > a * 1.12: t[i] = 3
+    T0 = [bytes(t) for t in T]; O = bytearray(); nt = [0, 0, 0]; LM = ((7, 150, .5), (34, 260, .62), (28, 300, .66))
+    for j0 in range(M):
+        for i0 in range(M):
+            k = T[j0][i0]
+            if not k: continue
+            Q = [(i0, j0)]; T[j0][i0] = 0; n = 0
+            while n < len(Q):
+                i, j = Q[n]; n += 1
+                for a, b in ((i + 1, j), (i - 1, j), (i, j + 1), (i, j - 1)):
+                    if 0 <= a < M and 0 <= b < M and T[b][a] == k: T[b][a] = 0; Q.append((a, b))
+            A = n * mpp * mpp; a0, a1, mn = LM[k - 1]
+            if A < a0 or A > a1 or nt[k - 1] >= 80: continue
+            mx, my = sum(q[0] for q in Q) / n, sum(q[1] for q in Q) / n; xx = sum((q[0] - mx) ** 2 for q in Q) / n + .083; yy = sum((q[1] - my) ** 2 for q in Q) / n + .083; xy = sum((q[0] - mx) * (q[1] - my) for q in Q) / n
+            best = None
+            for g in range(0, 90, 6):   # o retângulo mais justo à mancha
+                c, s1 = math.cos(math.radians(g)), math.sin(math.radians(g)); U = sorted((q[0] - mx) * c + (q[1] - my) * s1 for q in Q); V = sorted((q[1] - my) * c - (q[0] - mx) * s1 for q in Q); e = n // 40; u0, u1, v0, v1 = U[e], U[-1 - e], V[e], V[-1 - e]; L, H = u1 - u0 + 1, v1 - v0 + 1
+                if not best or L * H < best[0]: best = (L * H, L, H, g, (u0 + u1) / 2, (v0 + v1) / 2)
+            ar, L, H, g, um, vm = best
+            if n / ar < mn or min(L, H) * mpp < (2 if k == 1 else 3) or max(L, H) > min(L, H) * (4 if k == 1 else 3.5): continue
+            c, s1 = math.cos(math.radians(g)), math.sin(math.radians(g)); cx, cy = mx + um * c - vm * s1 + .5, my + um * s1 + vm * c + .5
+            if k > 1:   # à volta tem de ser outra coisa: um bocado de um campo ou de uma estrada não é um quintal
+                v = w = 0
+                for a in range(-4, 5):
+                    for u, e in ((a / 4 * (L / 2 + 2.5), H / 2 + 2.5), (a / 4 * (L / 2 + 2.5), -H / 2 - 2.5), (L / 2 + 2.5, a / 4 * H / 2), (-L / 2 - 2.5, a / 4 * H / 2)):
+                        i, j = int(cx + u * c - e * s1), int(cy + u * s1 + e * c)
+                        if 0 <= i < M and 0 <= j < M: w += 1; v += T0[j][i] == k
+                if v > w * .3: continue
+            if H > L: L, H, g = H, L, g + 90
+            X, Y = max(0, min(65535, int(cx / M * 65536))), max(0, min(65535, int(cy / M * 65536))); nt[k - 1] += 1
+            O += bytes((X >> 8, X & 255, Y >> 8, Y & 255, min(255, _jr(L * mpp * 4)), min(255, _jr(H * mpp * 4)), g % 180, k - 1))
+    return base64.b64encode(bytes(O)).decode()
 
 class Telhados:
     """as contas da fotografia aérea, iguais às do Cockpit"""
@@ -2857,8 +2957,9 @@ class Telhados:
                     v, c, me = b["v"]; s = v if v == "?" else v + "".join("%x" % max(0, min(15, _jr(n / 17))) for n in c) + str(me)
                     R[q] = s + ("h" + _b36(_jr(b["hs"] * 2)) if b.get("hs") else "")
         f = self.foto(x, y)   # também onde não há casas: é aí que o campo se vê mais
-        if f: g, a = _chao_arvores(f, x, y, [b["pts"] for b in O.values()])
-        _guarda(os.path.join(_tel_pasta(), "%d-%d.json" % (x, y)), json.dumps({"t": time.time(), "z": 1 if z else 0, "r": R, "g": g, "a": a}, separators=(",", ":")).encode()); return len(R)
+        j = ""
+        if f: P = [b["pts"] for b in O.values()]; g, a = _chao_arvores(f, x, y, P); j = _quintais(f, x, y, P)
+        _guarda(os.path.join(_tel_pasta(), "%d-%d.json" % (x, y)), json.dumps({"t": time.time(), "z": 1 if z else 0, "r": R, "g": g, "a": a, "j": j}, separators=(",", ":")).encode()); return len(R)
 
 def telhados_processo():
     """processo à parte: lê quadrados do stdin e faz as contas, com a prioridade mais baixa"""
@@ -3471,10 +3572,10 @@ def lan_server(c):
                 ch = c.get("chave", "").strip()
                 if not ch or not hmac.compare_digest(q.get("k", "").encode(), ch.encode()): return self._j({"ok": False, "motivo": "chave errada"}, 403)
                 return relatos(self, q)
-            if u.path in ("/telhados", "/lisboa", "/estac", "/carga", "/carro", "/casasms"):
+            if u.path in ("/telhados", "/lisboa", "/estac", "/carga", "/carro", "/casasms", "/porm"):
                 ch = c.get("chave", "").strip()
                 if not ch or not hmac.compare_digest(q.get("k", "").encode(), ch.encode()): self.close_connection = True; return self._j({"ok": False, "motivo": "chave errada"}, 403)
-                return estac(self, q) if u.path == "/estac" else carga(self, q) if u.path == "/carga" else carro_sitio(self, q) if u.path == "/carro" else telhados(self, q) if u.path == "/telhados" else casasms(self, q) if u.path == "/casasms" else lisboa(self, q)
+                return estac(self, q) if u.path == "/estac" else porm(self, q) if u.path == "/porm" else carga(self, q) if u.path == "/carga" else carro_sitio(self, q) if u.path == "/carro" else telhados(self, q) if u.path == "/telhados" else casasms(self, q) if u.path == "/casasms" else lisboa(self, q)
             if u.path == "/locais":
                 return locais(self, q, head)
             if u.path == "/osm3d":
