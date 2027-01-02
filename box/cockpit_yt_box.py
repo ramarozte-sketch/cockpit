@@ -17,7 +17,7 @@ import urllib.error, urllib.parse, urllib.request
 try: import gzip
 except ImportError: gzip = None   # imagem sem python3-compression: o mapa fica só em memória
 
-VERSION = "1.63"
+VERSION = "1.64"
 CONF = os.environ.get("COCKPIT_YT_CONF", "/etc/cockpit-yt.conf")
 ALPH = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 MAXH = 480
@@ -2160,21 +2160,31 @@ def _passos(P, m):
     return O
 
 def _prepara(P, vez):
-    E = MAPA["est"] = {"km": 0, "blocos": 0, "troços": 0, "falhas": 0, "fim": False}
+    E = MAPA["est"] = {"km": 0, "blocos": 0, "troços": 0, "pormenores": 0, "falhas": 0, "fim": False}
     try:
         Q = _passos(P, 150.0); E["km"] = round(len(Q) * .15, 1); N = 27; T = [Q[i:i + N + 1] for i in range(0, len(Q), N)]
         for t in T:   # primeiro o que é rápido: mosaicos e relevo da viagem toda
             if MAPA["rota"] != vez: return
             E["blocos"] += sum(1 for v in _blocos(_blocos_rota(t[::5] + [t[-1]]), 4).values() if v is not None)
         QE = list(collections.OrderedDict(("%d,%d" % (math.floor(a / .02), math.floor(b / .02)), 1) for a, b in Q))
+        # v1.64: os quadrados do percurso ficam prontos pela ordem da viagem, sempre à frente do carro: 3 por cada troço de 4 km (antes era 1, e os que sobravam nunca se faziam)
+        def quadrados(n):
+            while QE and n:
+                if MAPA["rota"] != vez: return
+                c = QE.pop(0)
+                try:
+                    novo = not _porm_tem(c); L = _porm(c); E["pormenores"] += L is not None; _est(c)
+                    if novo: n -= 1; time.sleep(1.5 if L is not None else 8)   # sem pressa: o OpenStreetMap é um serviço gratuito
+                except Exception: n -= 1
         for t in T:
             if MAPA["rota"] != vez: return
             if len(t) < 2: continue
-            if QE: _est(QE.pop(0))   # v1.47
+            quadrados(3)
             res, errs, tinha = _osm_corredor([[round(a, 5), round(b, 5)] for a, b in t], False); E["troços"] += 1
             _tel_pede([k for k in _tel_rota(t) if not _tel_ok(k)])   # v1.46: telhados e alturas pela fotografia aérea, já com as casas deste troço
             if res is None: E["falhas"] += 1; time.sleep(20)
             elif not tinha: time.sleep(4)   # sem pressa: o OpenStreetMap é um serviço gratuito
+        quadrados(9999)
         mapa_limpa()
     except Exception as e: E["erro"] = type(e).__name__
     E["fim"] = True
@@ -2532,9 +2542,8 @@ def _porm_lista(j):
         elif t.get("amenity") in ("fountain", "drinking_water"): O.append(["F", p[0], p[1]])
     return [o for o in O if o[0]][:5000]
 
-def porm(h, q):
-    c = q.get("c", "")
-    if not EST_T.match(c): return _json_out(h, 400, {"ok": False})
+def _porm(c):
+    """pormenores de um quadrado, ou None se o OpenStreetMap não responder"""
     a, o = [int(v) for v in c.split(",")]; d = mapa_dir(); fp = d and os.path.join(d, "h", "n%d_%d.json" % (a, o)); velho = None
     try:
         with open(fp, encoding="utf-8") as f: velho = json.load(f)
@@ -2547,6 +2556,17 @@ def porm(h, q):
         if j is not None and not j.get("remark"):
             L = _porm_lista(j)
             if d: _guarda(fp, json.dumps({"t": time.time(), "l": L}, separators=(",", ":")).encode())
+    return L
+
+def _porm_tem(c):
+    d = mapa_dir()
+    try: return bool(d) and time.time() - os.path.getmtime(os.path.join(d, "h", "n%s.json" % c.replace(",", "_"))) < 45 * 86400
+    except OSError: return False
+
+def porm(h, q):
+    c = q.get("c", "")
+    if not EST_T.match(c): return _json_out(h, 400, {"ok": False})
+    L = _porm(c)
     return _json_out(h, 502 if L is None else 200, {"ok": L is not None, "l": L, "v": 2})
 
 def _png(b):
