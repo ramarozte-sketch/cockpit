@@ -3268,12 +3268,14 @@ function speak(t){ if(!cfg.speak) return;
 function renderCmdList(){ $("cmdList").innerHTML = VOICE.map(c=>`<div class="cmd"><b>“${esc(c.d[L()])}”</b></div>`).join(""); }
 
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-let rec=null, listening=false;
+let rec=null, listening=false, vozAlvo=null;   /* v991: vozAlvo recebe o texto ouvido em vez do assistente (pesquisa de música no mapa) */
+const vozDiz = t => { const f = vozAlvo; vozAlvo = null; return f ? f(t) : handleCommand(t); };
 /* Dois motores: o do browser (envia o áudio para a Google; no Tesla falha com "network")
    e o da Cloudflare (Whisper no teu proxy). "auto" muda sozinho para a Cloudflare se o do browser falhar. */
 function sttEngine(){ if(cfg.stt==="browser") return "browser"; if(cfg.stt==="cloud") return "cloud"; return (!SR || cfg.srBroken) ? "cloud" : "browser"; }
 function setListeningUi(on, label){ listening=on; $("micBtn").classList.toggle("live", on); $("tbMic").classList.toggle("live", on); $("micBtn2").textContent = on ? (label||"A ouvir… toca para parar") : "Começar a ouvir"; }
-function startListening(){
+function startListening(alvo){
+  vozAlvo = typeof alvo === "function" ? alvo : null;
   if(sttEngine()==="cloud") return cloudListen();
   if(listening){ rec && rec.stop(); return; }
   rec = new SR(); rec.lang = cfg.lang; rec.interimResults = true; rec.maxAlternatives = 1;
@@ -3286,7 +3288,7 @@ function startListening(){
     } else if(e.error==="not-allowed") toast("Microfone bloqueado. Autoriza o microfone para este site.", true);
     else if(e.error!=="no-speech" && e.error!=="aborted") toast("Erro de voz: "+e.error, true);
   };
-  rec.onresult = e=>{ let fin="", tmp=""; for(const r of e.results){ if(r.isFinal) fin+=r[0].transcript; else tmp+=r[0].transcript; } $("heard").textContent = fin||tmp; if(fin) handleCommand(fin); };
+  rec.onresult = e=>{ let fin="", tmp=""; for(const r of e.results){ if(r.isFinal) fin+=r[0].transcript; else tmp+=r[0].transcript; } $("heard").textContent = fin||tmp; if(fin) vozDiz(fin); };
   try{ rec.start(); }catch(e){ toast("Não foi possível ativar o microfone.", true); }
 }
 
@@ -3316,7 +3318,7 @@ async function cloudListen(){
       if(r.status===403) throw new Error("chave do proxy errada");
       if(!r.ok) throw new Error((await r.text()).slice(0,120) || "HTTP "+r.status);
       const j = await r.json();
-      if(j.text) handleCommand(j.text); else { $("heard").textContent=""; toast("Não percebi. Tenta outra vez.", true); }
+      if(j.text) vozDiz(j.text); else { $("heard").textContent=""; toast("Não percebi. Tenta outra vez.", true); }
     }catch(e){ $("heard").textContent=""; toast("Voz: "+e.message, true); }
   };
   proc.onaudioprocess = ev => {
@@ -3523,7 +3525,7 @@ $("orgReset").onclick = () => {
   orgSave(); orgRender(); orgRefreshMain();
 };
 /* Exportar / importar as definições feitas à mão na IPTV */
-const LS_SKIP = /^ck_(tok_|oauth|mailAcct|cfg$|last$|navRecent|notes|parPin|dbgTok|dbgLog|dbgSent|mat$)/;   /* o token do GitHub e o registo de canais nunca vão nas cópias/transferências */
+const LS_SKIP = /^ck_(tok_|wampCache|oauth|mailAcct|cfg$|last$|navRecent|notes|parPin|dbgTok|dbgLog|dbgSent|mat$)/;   /* o token do GitHub e o registo de canais nunca vão nas cópias/transferências */
 function lsGrab(){ const o = {}; for(let i = 0; i < localStorage.length; i++){ const k = localStorage.key(i); if(k && k.indexOf("ck_") === 0 && !LS_SKIP.test(k)) o[k] = localStorage.getItem(k); } return o; }
 function orgExport(withAcc){
   const o = {app:"cockpit-iptv", v:2, ls:lsGrab(), saved:new Date().toISOString(), org:TVORG, favs:[...favs], opts:{subAuto:cfg.subAuto, osAuto:!!cfg.osAuto}};
@@ -3708,7 +3710,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v990";
+const APP_VERSION = "v991";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -3805,7 +3807,7 @@ async function xApi(action, extra=""){
 /* v857: guarda as tarefas compridas (mais de 0,3 s) e quem as fez, para se saber a causa de uma paragem do mapa */
 const LAF = []; try{ new PerformanceObserver(l => { for(const e of l.getEntries()){ if(e.duration < 300) continue;
     LAF.push({a:e.startTime, b:e.startTime + e.duration, ms:Math.round(e.duration), des:Math.round(e.renderStart ? e.startTime + e.duration - e.renderStart : 0), q:[...(e.scripts || [])].sort((x, y) => y.duration - x.duration).slice(0, 3).map(s => Math.round(s.duration) + " ms " + (s.sourceFunctionName || s.invoker || "?").slice(0, 40) + " " + String(s.sourceURL || "").split("/").pop().split("?")[0].slice(0, 24) + ":" + s.sourceCharPosition)}); if(LAF.length > 30) LAF.shift(); } }).observe({type:"long-animation-frame", buffered:true}); }catch(e){}
-window.__laf = (a, b) => { const L = LAF.filter(x => x.b > a && x.a < b).sort((x, y) => y.ms - x.ms)[0]; let m = 0; try{ m = Math.round(performance.memory.usedJSHeapSize / 1048576); }catch(e){} return Object.assign({mem_mb:m}, L ? {tarefa_ms:L.ms, desenho_ms:L.des, quem:L.q} : {tarefa:"nenhuma: o browser ou a placa gráfica é que pararam"}); };
+window.__laf = (a, b) => { const L = LAF.filter(x => x.b > a && x.a < b).sort((x, y) => y.ms - x.ms)[0]; let m = 0; try{ m = Math.round(performance.memory.usedJSHeapSize / 1048576); }catch(e){} return Object.assign({mem_mb:m}, L ? Object.assign({tarefa_ms:L.ms, desenho_ms:L.des, quem:L.q}, (r => r.length ? {aposResposta:r.map(x => Math.round(x.b - x.a) + " ms " + x.q)} : {})((window.__redeLenta || []).filter(x => x.b > a && x.a < b).slice(-2))) : {tarefa:"nenhuma: o browser ou a placa gráfica é que pararam"}); };
 const LZ = {
   KEY: "chz1",
   pack: null,          /* cópia compacta em memória enquanto a lista não muda (para refazer ao mudar os países) */
@@ -9006,7 +9008,7 @@ async function rbGet(path){
 }
 let podCur = null; // episódio de podcast a tocar
 let radioList = [], radioFavs = LS.get("radioFavs", []), radioCur = null, radioHls = null, radioTab = "pop", radioLoaded = false;
-const rSlim = s => ({id:s.stationuuid, name:String(s.name||"").trim(), url:s.url_resolved || s.url, logo:/^https:/.test(s.favicon||"") ? s.favicon : "", fav0:/^http:/.test(s.favicon||"") ? s.favicon : "", home:String(s.homepage||""), tags:String(s.tags||"").split(",").filter(Boolean).slice(0,3).join(", "), hls:+s.hls===1 || /\.m3u8/i.test(s.url_resolved||s.url||"")});
+const rSlim = s => ({id:s.stationuuid, name:String(s.name||"").trim(), url:s.url_resolved || s.url, logo:/^https:/.test(s.favicon||"") ? s.favicon : "", fav0:/^http:/.test(s.favicon||"") ? s.favicon : "", home:String(s.homepage||""), cc:String(s.countrycode||""), tags:String(s.tags||"").split(",").filter(Boolean).slice(0,3).join(", "), hls:+s.hls===1 || /\.m3u8/i.test(s.url_resolved||s.url||"")});
 async function loadRadios(q=""){
   radioLoaded = true; radioTab = q ? "search" : "pop";
   document.querySelectorAll("[data-rt]").forEach(x=>x.setAttribute("aria-selected", x.dataset.rt === (q ? "none" : "pop")));
@@ -10435,12 +10437,12 @@ function svMusHtml(){
     '<canvas class="svEq" width="300" height="46" style="width:100%;height:46px;margin-top:8px;display:block"></canvas>';
 }
 (function svEqLoop(){
-  const fd = {d:null}; let ph = 0;
+  const fd = {d:null}, svL = document.getElementsByClassName("svEq"); let ph = 0;
   const draw = () => { requestAnimationFrame(draw);
-    if(document.hidden || document.body.classList.contains("nvFull")) return; const cvs = document.querySelectorAll("canvas.svEq"); if(!cvs.length) return;
+    if(document.hidden || document.body.classList.contains("nvFull")) return; const cvs = svL; if(!cvs.length) return;   /* v991: lista viva; antes procurava a página inteira em cada imagem */
     const m = svMusNow(), an = m && m.an; ph += 0.06;
     if(an){ if(!fd.d || fd.d.length !== an.frequencyBinCount) fd.d = new Uint8Array(an.frequencyBinCount); an.getByteFrequencyData(fd.d); }
-    cvs.forEach(cv => { const g = cv.getContext("2d"), W = cv.width, H = cv.height, n = 24, bw = W / n; g.clearRect(0, 0, W, H); if(!m) return;
+    [...cvs].forEach(cv => { const g = cv.getContext("2d"), W = cv.width, H = cv.height, n = 24, bw = W / n; g.clearRect(0, 0, W, H); if(!m) return;
       for(let i = 0; i < n; i++){
         const v = an ? fd.d[Math.floor(Math.pow(i / n, 1.6) * fd.d.length * 0.6) + 1] / 255 : 0.25 + 0.2 * Math.sin(ph * (1 + i % 5 * 0.3) + i);
         const h = Math.max(2, v * H); g.fillStyle = `hsl(${200 - i * 7},90%,${an ? 60 : 45}%)`; g.globalAlpha = an ? 1 : 0.45; g.fillRect(i * bw + 1, H - h, bw - 3, h); }
@@ -11329,7 +11331,9 @@ let effLoading = null;
 function tripModel(){
   const eff = num(cfg.effWh, NaN) || LS.get("effWh", NaN) || 165;
   const cap = num(cfg.capKwh, NaN) || LS.get("capKwh", NaN) || 75;
-  return {eff, cap, effAuto:!num(cfg.effWh, NaN) && isFinite(LS.get("effWh", NaN)), capAuto:!num(cfg.capKwh, NaN) && isFinite(LS.get("capKwh", NaN))};
+  /* v991: acerto aprendido com as viagens (viagem.js); não mexe num consumo escrito à mão */
+  const k = !num(cfg.effWh, NaN) && window.__batK ? window.__batK() : {f:1, n:0};
+  return {eff:Math.round(eff * k.f), effB:eff, aj:Math.round((k.f - 1) * 100), cap, effAuto:!num(cfg.effWh, NaN) && isFinite(LS.get("effWh", NaN)), capAuto:!num(cfg.capKwh, NaN) && isFinite(LS.get("capKwh", NaN))};
 }
 function learnFromTessie(charges, drives){
   const km = drives.reduce((s,d)=>s+num(d.odometer_distance,0),0), used = drives.reduce((s,d)=>s+num(d.energy_used,0),0);
@@ -15009,7 +15013,7 @@ const VC = (() => {
 })();
 
 /* Fica de fora só o que é temporário ou próprio deste aparelho: sessões OAuth (expiram em 1 h), estado do ecrã, caches e o registo de canais. */
-const VAULT_SKIP = /^(cfg|oauthState|tok_.*|pvState|view|last\d*|solarFc|rotation|freeTv|dbgLog|dbgSent|ahCovers|chHealth|engPhotos|chT|semBarra|sbPar|sbOk|sbUlt|sbH|sbPed|mat|navRecentViva|dbgLogPulso|dbgLogCai)$/;
+const VAULT_SKIP = /^(cfg|wampCache|oauthState|tok_.*|pvState|view|last\d*|solarFc|rotation|freeTv|dbgLog|dbgSent|ahCovers|chHealth|engPhotos|chT|semBarra|sbPar|sbOk|sbUlt|sbH|sbPed|mat|navRecentViva|dbgLogPulso|dbgLogCai)$/;
 const VAULT_CFG_SKIP = ["passenger","layout","srBroken","pvState","pinHash","pinSalt","__proto__","constructor","prototype"];
 const vaultMsg = (t, bad) => { const e = $("vaultMsg"); e.textContent = t || ""; e.style.color = bad ? "var(--bad)" : ""; };
 const vaultBase = () => ($("vaultProxy").value.trim() || cfg.proxy || "").replace(/\/+$/,"");
@@ -21614,6 +21618,13 @@ select option,select optgroup{background:#fff;color:#111}
         const k = raw.indexOf(" - "); const artist = k > 0 ? raw.slice(0, k).trim() : ch, title = k > 0 ? raw.slice(k + 3).trim() : raw;
         return {src:"youtube", title, artist, art:(sn.thumbnails && (sn.thumbnails.default || sn.thumbnails.medium) || {}).url || "", dur:durs[x.id.videoId] || 0, yt:x.id.videoId, full:true}; });
     };
+    /* v991: pesquisa que não mexe na fila que está a tocar; os resultados ficam guardados um dia (o YouTube só dá cerca de 100 pesquisas por dia) */
+    W.procura = async (q, src) => {
+      const k = src + "|" + q.toLowerCase().trim(), C = LS.get("wampCache", {}) || {}, c = C[k]; if(c && Date.now() - c.t < (src === "audius" ? 6 : 24) * 36e5 && c.L.length) return c.L.map(t => Object.assign({}, t));
+      const L = src === "itunes" ? await itunes(q) : src === "youtube" ? await youtube(q) : await audius(q);
+      if(L.length){ C[k] = {t:Date.now(), L:L.slice(0, 40)}; Object.keys(C).sort((x, y) => C[y].t - C[x].t).slice(12).forEach(x => delete C[x]); try{ LS.set("wampCache", C); }catch(e){} }
+      return L; };
+    W.toca = (L, i) => { W.busca = (W.busca || 0) + 1; W.feita = W.busca; W.falhou = 0; W.list = L; W.i = -1; play(i); };
     const renderPl = () => {
       const pl = $w("wampPl");
       if(!W.list.length){ pl.innerHTML = '<div class="e">Nada encontrado. Experimenta outro nome ou a outra fonte.</div>'; return; }
@@ -21625,7 +21636,7 @@ select option,select optgroup{background:#fff;color:#111}
       const src = $w("wampSrc").value; LS.set("wampSrc", src); $w("wampPl").innerHTML = '<div class="e">A procurar «' + esc2(q) + '»…</div>';
       /* v982: cada pesquisa tem um número. Quem espera pelo resultado sabe se a lista já é a desta pesquisa ou ainda a da anterior */
       const nb = W.busca = (W.busca || 0) + 1; W.falhou = 0;
-      try{ const L = src === "itunes" ? await itunes(q) : src === "youtube" ? await youtube(q) : await audius(q); if(nb !== W.busca) return; W.list = L; W.i = -1; renderPl(); W.feita = nb; }
+      try{ const L = await W.procura(q, src); if(nb !== W.busca) return; W.list = L; W.i = -1; renderPl(); W.feita = nb; }
       catch(err){ if(nb !== W.busca) return; W.falhou = 1; W.feita = nb; $w("wampPl").innerHTML = '<div class="e">' + (String(err && err.message) === "nokey" ? "Para o YouTube Music falta a chave da API do YouTube (Definições › YouTube)." : 'Não consegui ligar a ' + (src === "itunes" ? "iTunes" : src === "youtube" ? "YouTube" : "Audius") + (src === "youtube" && err && err.message ? " (" + esc2(err.message) + ")" : "") + '. Experimenta outra fonte.') + '</div>'; }
     });
     try{ $w("wampSrc").value = LS.get("wampSrc", "audius"); }catch(e){}
@@ -21659,7 +21670,7 @@ select option,select optgroup{background:#fff;color:#111}
       t:() => isYt() ? (ytP && ytP.getCurrentTime ? ytP.getCurrentTime() : 0) : a.currentTime,
       d:() => isYt() ? (ytP && ytP.getDuration ? ytP.getDuration() : 0) : a.duration,
       paused:() => isYt() ? ytState !== 1 : a.paused,
-      play:() => { W.pausa = false; if(isYt()){ ytP && ytP.playVideo(); } else a.play().catch(() => {}); },
+      play:() => { W.pausa = false; W.cede = 0; if(W.porAbrir && W.list[W.i] === W.cur){ W.porAbrir = 0; return play(W.i); } if(isYt()){ ytP && ytP.playVideo(); } else a.play().catch(() => {}); },
       pause:() => { W.pausa = true; if(isYt()){ ytP && ytP.pauseVideo(); } else a.pause(); },
       seek:x => { if(isYt()){ ytP && ytP.seekTo(x, true); } else a.currentTime = x; },
       vol:v => { a.volume = v; try{ ytP && ytP.setVolume(Math.round(v * 100)); }catch(e){} }
@@ -21682,14 +21693,14 @@ select option,select optgroup{background:#fff;color:#111}
     const adianta = t => { clearTimeout(W.adT); W.adT = setTimeout(() => { if(W.cur !== t || W.shuf) return; const n = W.list[W.i + 1]; if(n && n.yt && n.boxUrl === undefined) ytBoxAudio(n.yt).then(u => { if(u && n.boxUrl === undefined){ n.boxUrl = u; n.viaBox = true; n.boxEm = Date.now(); } }); }, 12000); };
     const play = i => {
       const t = W.list[i]; if(!t) return; if(t.yt && t.boxUrl !== undefined && !t.boxFim && Date.now() - (t.boxEm || Date.now()) > (t.boxUrl ? 9e5 : 9e4)){ t.boxUrl = undefined; t.viaBox = false; }   /* o endereço da box caduca; se ela não respondeu, volta a tentar-se passado minuto e meio */
-      W.pausa = false; adianta(t); W.i = i; W.cur = t; renderPl();
+      W.pausa = false; W.cede = W.porAbrir = 0; adianta(t); W.i = i; W.cur = t; renderPl();
       try{ if(typeof radioStop === "function" && typeof radioCur !== "undefined" && radioCur) radioStop(); }catch(e){}
       $w("wampYtBox").hidden = !(t.yt && !t.viaBox); $w("wampSpec").hidden = !!(t.yt && !t.viaBox);
       if(t.yt && t.boxUrl === undefined){
         try{ a.pause(); ytP && ytP.stopVideo && ytP.stopVideo(); }catch(e){}
         $w("wampYtBox").hidden = true; $w("wampSpec").hidden = false;
         info(t, "a abrir pela box…"); $w("wampKbps").textContent = "YouTube · box";
-        ytBoxAudio(t.yt).then(u => { t.boxUrl = u || null; t.viaBox = !!u; t.boxEm = Date.now(); if(W.cur === t) play(i); try{ LZ.log(u ? "amp: YouTube Music pela box (som legível)" : "amp: YouTube Music no leitor do YouTube", Object.assign({id:t.yt}, u ? {} : {porque:W.boxPq || "a box não deu o som"})); }catch(e){} });
+        ytBoxAudio(t.yt).then(u => { t.boxUrl = u || null; t.viaBox = !!u; t.boxEm = Date.now(); if(W.cur === t){ if(W.cede) W.porAbrir = 1; /* v991: entretanto escolheu-se uma rádio: a música não a interrompe */ else play(i); } try{ LZ.log(u ? "amp: YouTube Music pela box (som legível)" : "amp: YouTube Music no leitor do YouTube", Object.assign({id:t.yt}, u ? {} : {porque:W.boxPq || "a box não deu o som"})); }catch(e){} });
         return;
       }
       if(t.yt && !t.viaBox){
@@ -21728,7 +21739,7 @@ select option,select optgroup{background:#fff;color:#111}
       else if(k === "shuf"){ W.shuf = !W.shuf; b.setAttribute("aria-pressed", String(W.shuf)); }
       else if(k === "rep"){ W.rep = !W.rep; b.setAttribute("aria-pressed", String(W.rep)); } });
     /* a rádio e o Winamp não tocam ao mesmo tempo */
-    try{ const _pr = window.playRadio; if(typeof _pr === "function") window.playRadio = function(){ try{ a.pause(); ytP && ytP.pauseVideo && ytP.pauseVideo(); }catch(e){} return _pr.apply(this, arguments); }; }catch(e){}
+    try{ const _pr = window.playRadio; if(typeof _pr === "function") window.playRadio = function(){ try{ W.cede = 1; W.pausa = true; clearTimeout(W.boxT); a.pause(); ytP && ytP.pauseVideo && ytP.pauseVideo(); }catch(e){} return _pr.apply(this, arguments); }; }catch(e){}
     W.playing = () => isYt() ? ytState === 1 : (!a.paused && !a.ended && a.currentTime > 0);
     W.audio = a;
     W.replayYt = () => { const t = W.cur; if(!t || !t.yt || W.i < 0) return; t.boxUrl = undefined; t.viaBox = false; play(W.i); };   /* v690: interruptor «Som pela box» */
@@ -21845,7 +21856,8 @@ select option,select optgroup{background:#fff;color:#111}
 
     /* --- passear pela app: anda na margem de baixo, para, acena; pode ser arrastado --- */
     const P = {x:+LS.get("avX", 140) || 140, vx:0, until:0, talk:0, drag:null, wave:0};
-    const bounds = () => { const w = box.offsetWidth; const rail = document.querySelector(".rail"); const l = rail ? rail.getBoundingClientRect().right + 6 : 6; return [l, innerWidth - w - 6]; };
+    /* v991: medir obrigava a página a refazer as contas do ecrã em cada imagem (o maior gasto ao abrir a app): mede-se uma vez por segundo */
+    let bdT = -1e9, bdV = [6, 300]; addEventListener("resize", () => { bdT = -1e9; }); const bounds = () => { const n = performance.now(); if(n - bdT > 1000){ bdT = n; const w = box.offsetWidth, rail = document.querySelector(".rail"), l = rail ? rail.getBoundingClientRect().right + 6 : 6; bdV = [l, innerWidth - w - 6]; } return bdV; };
     let last = performance.now();
     const loop = now => {
       requestAnimationFrame(loop);
@@ -22463,17 +22475,18 @@ html.nightUi #ambient{filter:brightness(.75)}
 
   /* ---------- 8. Botões do volante / teclas multimédia ---------- */
   try{
+    /* v991: o que está mesmo a tocar manda. Uma música em pausa deixava de dar lugar à rádio: a pausa comandava a música antiga */
+    window.__mdQuem = () => { try{ const W = window.__wamp, a = W && W.cur && ((W.playing && W.playing()) || (W.E && !W.E.paused())); if(a) return "amp"; if(typeof radioCur !== "undefined" && radioCur) return "radio";
+      if(lastPlayed && (lastPlayed[0] || lastPlayed[1]) && [0, 1].some(i => { const v = document.getElementById("vid" + i); return lastPlayed[i] && v && !v.paused; })) return "tv"; if(W && W.cur) return "amp"; if(lastPlayed && (lastPlayed[0] || lastPlayed[1])) return "tv"; }catch(e){} return ""; };
     const act = a => {
       try{ if(window.__ambient && document.getElementById("ambient").classList.contains("on")) window.__ambient.close(); }catch(e){}
-      const W = window.__wamp, ampOn = W && W.cur && W.playing && (W.playing() || (W.E && !W.E.paused()));
-      const ra = document.getElementById("radioAud"), radioOn = typeof radioCur !== "undefined" && radioCur;
-      const tvOn = lastPlayed && (lastPlayed[0] || lastPlayed[1]);
+      const W = window.__wamp, qm = window.__mdQuem(), ampOn = qm === "amp", ra = document.getElementById("radioAud"), radioOn = qm === "radio", tvOn = qm === "tv";
       if(a === "next" || a === "prev"){ const d = a === "next" ? 1 : -1;
         if(ampOn){ const b = document.querySelector('#wampPanel [data-w="' + (d > 0 ? "next" : "prev") + '"]'); if(b) b.click(); }
         else if(tvOn){ try{ if(zap(d)){ const c = lastPlayed[tvTarget]; if(c) toast((d > 0 ? "▶ " : "◀ ") + c.name); } }catch(e){} }
         else if(radioOn){ try{ const L = (typeof radioTab !== "undefined" && radioTab === "fav") ? radioFavs : radioList; const i = L.findIndex(x => x.id === radioCur.id); const n = L[(i + d + L.length) % L.length]; if(n) playRadio(n); }catch(e){} }
       } else if(a === "play" || a === "pause" || a === "toggle"){
-        if(ampOn || (W && W.cur)){ if(W.E){ W.E.paused() ? W.E.play() : W.E.pause(); } }
+        if(ampOn){ if(W.E){ W.E.paused() ? W.E.play() : W.E.pause(); } }
         else if(radioOn){ ra.paused ? ra.play().catch(() => {}) : ra.pause(); }
         else if(tvOn){ const v = document.getElementById("vid" + (typeof tvTarget === "number" ? tvTarget : 0)); if(v) v.paused ? v.play().catch(() => {}) : v.pause(); }
       }
@@ -24394,6 +24407,8 @@ html.nightUi #ambient{filter:brightness(.75)}
     window.fetch = async function(input, init){
       const url = typeof input === "string" ? input : (input && input.url) || "";
       const r = await _f.apply(this, arguments);
+      /* v991: o que se faz logo a seguir a uma resposta pode parar o mapa (3,3 s em vários registos). Fica guardado de que pedido foi, só servidor e caminho */
+      try{ if(window.__T3){ const n0 = performance.now(); setTimeout(() => { const d = performance.now() - n0; if(d > 400 && d < 60000){ let q = ""; try{ const U = new URL(url, location.href); q = U.hostname.split(".").slice(-3).join(".") + U.pathname.replace(/[A-Za-z0-9_-]{12,}/g, "…").slice(0, 40); }catch(e){} (window.__redeLenta = window.__redeLenta || []).push({a:n0, b:n0 + d, q}); if(window.__redeLenta.length > 12) window.__redeLenta.shift(); } }, 0); } }catch(e){}
       try{
         if(!r || !r.body || r.type === "opaque") return r;
         const cat = catOf(url);
@@ -25344,7 +25359,7 @@ dialog[open],.epgdlg:not([hidden]),.trkdlg:not([hidden]){animation:ckIn .18s eas
     for(const t of tries){ try{ const c = new AbortController(), tm = setTimeout(() => c.abort(), opt.to || 9000); const r = await fetch(t, {signal:c.signal}); clearTimeout(tm); if(r.ok) return await r.json(); }catch(e){} }
     return null; };
 
-  /* ============ 1) Trânsito e incidentes à frente (Waze) ============ */
+  /* ============ 1) Trânsito e incidentes à frente (TomTom e relatos da box) ============ */
   try{
     const TR = window.__TR = {alerts:[], jams:[], at:null, t:0, warned:{}, busy:false};
     const trOn = () => cfg.trafficOn !== false;
@@ -25356,12 +25371,7 @@ dialog[open],.epgdlg:not([hidden]),.trkdlg:not([hidden]){animation:ckIn .18s eas
       try{ const d = span || .14; let r = null;
         /* v738: com chave do TomTom, os incidentes vêm do TomTom (o Waze fechou este serviço) */
         if(window.__ttInc && (cfg.ttKey || "").trim()) r = await window.__ttInc({s:p.lat - d, n:p.lat + d, w:p.lon - d * 1.3, e:p.lon + d * 1.3});
-        if(!r && (cfg.ttKey || "").trim()){ TR.busy = false; return; }
-        if(!r){ const u = `https://www.waze.com/live-map/api/georss?top=${(p.lat + d).toFixed(4)}&bottom=${(p.lat - d).toFixed(4)}&left=${(p.lon - d * 1.3).toFixed(4)}&right=${(p.lon + d * 1.3).toFixed(4)}&env=row&types=alerts,traffic`;
-          const j = await getJ(u, {direct:false, ref:"https://www.waze.com/live-map/"});
-          if(j){ const A = (j.alerts || []).filter(a => a.location && TYP[a.type] && (a.type !== "POLICE" || cfg.trPolice !== false)).map(a => { const s = SUB[a.subtype] || TYP[a.type]; return {id:a.uuid || a.id, lat:a.location.y, lon:a.location.x, ico:s[0], txt:s[1], street:a.street || "", bad:a.type === "ACCIDENT" || a.type === "ROAD_CLOSED"}; });
-            (j.jams || []).filter(x => x.level >= 3 && x.line && x.line.length).forEach(x => { const s = x.line[0]; A.push({id:"j" + (x.uuid || x.id), lat:s.y, lon:s.x, ico:"🚗", txt:x.level >= 4 ? "Trânsito parado" : "Trânsito lento", street:(x.street || "") + (x.delay > 60 ? " · +" + Math.round(x.delay / 60) + " min" : ""), bad:false, jam:1}); });
-            r = {A, J:(j.jams || []).filter(x => x.line && x.line.length > 1).map(x => ({id:x.uuid || x.id, level:x.level || 0, pts:x.line.map(q => [q.y, q.x]), street:x.street || "", delay:x.delay || 0, speed:x.speedKMH || 0})), src:"Waze"}; } }
+        if(!r){ TR.busy = false; return; }   /* v991: sem a fonte não oficial do Waze, que já não respondia */
         if(r){ TR.at = {lat:p.lat, lon:p.lon}; TR.t = Date.now(); TR.src = r.src;
           const seen = new Set(), keep = x => { if(seen.has(x.id)) return false; seen.add(x.id); return true; };
           TR.alerts = r.A.concat(TR.rA || []).filter(keep); seen.clear(); TR.jams = r.J.concat(TR.rJ || []).filter(keep);
@@ -25387,7 +25397,7 @@ dialog[open],.epgdlg:not([hidden]),.trkdlg:not([hidden]){animation:ckIn .18s eas
     /* interruptor junto dos radares */
     const ctl = () => { const t = document.getElementById("setToll"); if(!t || document.getElementById("setTraffic")) return; const l = document.createElement("label"); l.className = "row small"; l.innerHTML = '<input type="checkbox" id="setTraffic"> Trânsito e incidentes à frente (acidentes, obras, estradas cortadas, filas) — dados do TomTom';
       t.closest("label").after(l); const cb = l.querySelector("input"); cb.checked = cfg.trafficOn !== false; cb.onchange = () => { cfg.trafficOn = cb.checked; saveCfg(); };
-      [["trVoice", "Avisar por voz os alertas Waze à frente no percurso"]].forEach(([k, t]) => { const x = document.createElement("label"); x.className = "row small"; x.innerHTML = `<input type="checkbox" id="set_${k}" data-testid="set-${k}"> ${t}`; l.after(x); const c = x.querySelector("input"); c.checked = cfg[k] !== false; c.onchange = () => { cfg[k] = c.checked; saveCfg(); if(k === "trPolice"){ TR.at = null; } }; }); };
+      [["trVoice", "Avisar por voz os alertas à frente no percurso"]].forEach(([k, t]) => { const x = document.createElement("label"); x.className = "row small"; x.innerHTML = `<input type="checkbox" id="set_${k}" data-testid="set-${k}"> ${t}`; l.after(x); const c = x.querySelector("input"); c.checked = cfg[k] !== false; c.onchange = () => { cfg[k] = c.checked; saveCfg(); if(k === "trPolice"){ TR.at = null; } }; }); };
     setInterval(ctl, 2000);
   }catch(e){ console.log("trânsito", e); }
 
@@ -25402,7 +25412,7 @@ dialog[open],.epgdlg:not([hidden]),.trkdlg:not([hidden]){animation:ckIn .18s eas
         <div class="small muted">${String(t.starting_location || "").replace(/</g, "&lt;").slice(0, 40)} → ${String(t.ending_location || "").replace(/</g, "&lt;").slice(0, 40)}</div>
         <div class="tripG"><div><small>Distância</small><b>${(+t.odometer_distance || 0).toFixed(1)} km</b></div><div><small>Tempo</small><b>${fmtD(secs)}</b></div><div><small>Média</small><b>${secs > 0 ? Math.round(t.odometer_distance / (secs / 3600)) : "--"} km/h</b></div>
         <div><small>Consumo</small><b>${isFinite(wh) ? Math.round(wh) : "--"} Wh/km</b></div><div><small>Energia</small><b>${(+t.energy_used || 0).toFixed(1)} kWh</b></div><div><small>Custo</small><b>${cost.toLocaleString("pt-PT", {style:"currency", currency:"EUR"})}</b></div></div>
-        ${cmp != null ? `<div class="tripCmp ${cmp <= 0 ? "good" : "bad"}">${cmp <= 0 ? "▼ " + Math.abs(cmp) + "% abaixo" : "▲ " + cmp + "% acima"} da tua média dos últimos 30 dias (${Math.round(avg)} Wh/km)</div>` : ""}`; };
+        ${cmp != null ? `<div class="tripCmp ${cmp <= 0 ? "good" : "bad"}">${cmp <= 0 ? "▼ " + Math.abs(cmp) + "% abaixo" : "▲ " + cmp + "% acima"} da tua média dos últimos 30 dias (${Math.round(avg)} Wh/km)</div>` : ""}${window.__batLinha ? window.__batLinha(t) : ""}`; };
     const avgWh = async () => { const c = LS.get("tripAvg", null); if(c && Date.now() - c.t < 864e5) return c.v;
       try{ const to = Math.floor(Date.now() / 1000), from = to - 30 * 86400; const r = await tessie(cfg.vin + "/drives", {params:{distance_format:"km", from, to}}); const d = (r.results || []).filter(x => x.odometer_distance > 2 && x.energy_used > 0);
         const km = d.reduce((s, x) => s + x.odometer_distance, 0), e = d.reduce((s, x) => s + x.energy_used, 0); const v = km ? e * 1000 / km : null; LS.set("tripAvg", {t:Date.now(), v}); return v; }catch(e){ return null; } };
@@ -25511,7 +25521,7 @@ dialog[open],.epgdlg:not([hidden]),.trkdlg:not([hidden]){animation:ckIn .18s eas
   /* ============ 12) Perfis por condutor ============ */
   try{
     const CFGK = ["scheme", "dashGauge", "engProf", "dgTach", "dgPhoto", "ttsVoice", "fx", "radarVoice", "trafficOn", "fbFollow", "fbGoals"];
-    const LSK = ["radioFavs", "ytfavs", "tvfavs", "wampVol", "lastRadioQ", "lastYtQ", "lastWampQ", "somBox", "autoNight", "mediaSec", "railOrder", "railHidden", "radioVolMini", "abLang", "fbAll", "capasCat"];
+    const LSK = ["radioFavs", "mdFavs", "ytfavs", "tvfavs", "wampVol", "lastRadioQ", "lastYtQ", "lastWampQ", "somBox", "autoNight", "mediaSec", "railOrder", "railHidden", "radioVolMini", "abLang", "fbAll", "capasCat"];
     const getP = () => LS.get("profiles", {}), cur = () => LS.get("profCur", "");
     const snap = () => { const o = {cfg:{}, ls:{}}; CFGK.forEach(k => { if(cfg[k] !== undefined) o.cfg[k] = cfg[k]; }); LSK.forEach(k => { const v = LS.get(k, undefined); if(v !== undefined) o.ls[k] = v; }); return o; };
     const saveCur = () => { const c = cur(); if(!c) return; const P = getP(); P[c] = Object.assign(P[c] || {}, snap(), {ico:(P[c] || {}).ico || "👤"}); LS.set("profiles", P); };
@@ -29858,7 +29868,7 @@ body:has(#v-nav:not([hidden]) .navside.plano) :is(#kikoBox,#avBox,#avSay){displa
     renderTrip = async function(){ const box = $("nvTrip"); if(!nv.r || !isFinite(soc())){ box.hidden = true; plan.hidden = true; dBat.st("sem dados do carro"); return; }
       await ensureEff(); const v = simula(); if(!v) return; box.hidden = false; plan.hidden = false; const {m, k} = v, vol = v.fim - nv.r.total / 1000 * k - (window.__exBat && window.__exBat.volta ? window.__exBat.volta(nv.r) / (m.cap * 10) : 0);
       $("nvSocNow").textContent = Math.round(v.b0) + "%"; $("nvSocArr").textContent = v.fim < 0 ? "Não chega" : Math.round(v.fim) + "%"; $("nvSocArr").className = v.cl; $("nvSocRound").textContent = vol < 0 ? "Não dá" : Math.round(vol) + "%"; $("nvSocRound").className = vol < res() ? "warn" : "";
-      $("nvTripNote").textContent = `Com ${m.eff} Wh/km${m.effTrip ? " (nesta viagem estás a gastar " + m.effTrip + ")" : m.effAuto ? " (o teu consumo dos últimos 30 dias)" : ""} e ${m.cap} kWh úteis.${window.__exBat ? window.__exBat.nota(nv.r, m) : ""} Frio, chuva e autoestrada gastam mais.`; $("nvStop").hidden = true;
+      $("nvTripNote").textContent = `Com ${m.eff} Wh/km${m.effTrip ? " (nesta viagem estás a gastar " + m.effTrip + ")" : m.effAuto ? " (o teu consumo dos últimos 30 dias" + (m.aj ? ", acertado em " + (m.aj > 0 ? "+" : "−") + Math.abs(m.aj) + "% pelas tuas viagens" : "") + ")" : ""} e ${m.cap} kWh úteis.${window.__exBat ? window.__exBat.nota(nv.r, m) : ""} Frio, chuva e autoestrada gastam mais.`; $("nvStop").hidden = true;
       dBat.st(v.fim < 0 ? "não chega" : Math.round(v.fim) + "% à chegada", v.cl || "ok"); pbt.hidden = v.mi >= res() && !plano; if(v.mi < res() && !nv.active && !nv.stops.some(s => s.carga)) planeia(false); };
     /* minutos a carregar: potência do posto, limitada pela curva típica do carro (estimativa) */
     const curva = p => { const C = [[0, 150], [15, 170], [30, 145], [45, 110], [60, 80], [75, 55], [85, 38], [95, 18], [100, 6]]; for(let i = 1; i < C.length; i++) if(p <= C[i][0]) return C[i - 1][1] + (C[i][1] - C[i - 1][1]) * (p - C[i - 1][0]) / (C[i][0] - C[i - 1][0]); return 6; };
@@ -30140,12 +30150,13 @@ body.ckPick #ckCol,body.ckPick #nvBanner,body.ckPick #nfAlerts,body.ckPick #wzAs
 
     /* ---------- avisos de condutores: TomTom SRTI ----------
        Relatos feitos na app da TomTom (perigos e carros avariados), abertos pelo Regulamento (UE) 886/2013. Precisa que a TomTom ligue esse acesso à chave. */
-    const SR = window.__SR = {L:[], st:cfg.srtiSt || "", t:0, n:0};
+    const marca = k => [...k].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 9973, 7);
+    const SR = window.__SR = {L:[], st:cfg.srtiSt || "", t:0, n:0}; try{ const q = LS.get("srtiAte", null); if(q && q.t > Date.now() && q.k === marca((cfg.ttKey || "").trim())) SR.t = q.t; }catch(e){}
     const texto = async (u, ms) => { let st = 0; for(const x of [u, (typeof HASPX === "function" && HASPX()) ? px(u) : null].filter(Boolean)){ const c = new AbortController(), tm = setTimeout(() => c.abort(), ms); try{ const r = await fetch(x, {signal:c.signal}); st = r.status; if(r.ok) return {st, t:await r.text()}; if(st === 401 || st === 403) return {st}; }catch(e){}finally{ clearTimeout(tm); } } return {st}; };
     const parte = t => { const O = []; t.split(/(?:^|\n)data_message\s*\{/).slice(1).forEach(b => { const la = [...b.matchAll(/latitude\s*\{\s*value:\s*(-?\d+)/g)].pop(), lo = [...b.matchAll(/longitude\s*\{\s*value:\s*(-?\d+)/g)].pop(), hz = b.indexOf("hazard"), tm = /posix_time\s*\{\s*value:\s*(\d+)/.exec(hz >= 0 ? b.slice(hz) : b) || /posix_time\s*\{\s*value:\s*(\d+)/.exec(b); if(!la || !lo || hz < 0) return; const ty = (/type:\s*([A-Z_]+)/.exec(b.slice(hz)) || [])[1] || ""; let ms = tm ? +tm[1] : 0; if(ms && ms < 1e11) ms *= 1000; O.push({la:la[1] / 1e8, lo:lo[1] / 1e8, t:ms, ty}); }); return O; }; window.__srParte = parte;
     const NM = {BROKEN_DOWN_VEHICLE:["🚗", "Carro avariado"], ACCIDENT:["💥", "Acidente"], ANIMAL:["⚠️", "Animal na estrada"], OBJECT:["⚠️", "Objeto na estrada"], ROADWORKS:["🚧", "Obras"]};
-    const pede = async teste => { const k = (cfg.ttKey || "").trim(); if(!k) return {st:0, sem:1}; const q = await texto("https://api.tomtom.com/srti/1?key=" + encodeURIComponent(k) + "&age=PT1H", 20000); if(q.t == null){ const s = q.st === 401 || q.st === 403 ? "sem acesso" : "sem resposta"; if(SR.st !== s){ SR.st = s; log("avisos de condutores: " + s, {http:q.st}); } SR.t = Date.now() + (s === "sem acesso" ? 6 * 36e5 : 3e5); return q; }
-      const A = parte(q.t); SR.n = A.length; if(SR.st !== "ligado") log("avisos de condutores: ligado", {naEuropa:A.length}); SR.st = "ligado"; SR.t = Date.now() + 120000; const p = rdPos() || nv.pos, O = []; A.sort((a, b) => b.t - a.t).forEach(x => { if(x.t && Date.now() - x.t > 2700000) return; if(p && hav([p.lat, p.lon], [x.la, x.lo]) > 60000) return; if(O.some(y => hav([y.lat, y.lon], [x.la, x.lo]) < 150)) return; const N = NM[x.ty] || ["⚠️", "Perigo na estrada"]; O.push({id:"sr" + x.la.toFixed(4) + x.lo.toFixed(4), lat:x.la, lon:x.lo, ico:N[0], txt:N[1], street:"Avisado por um condutor" + (x.t ? " há " + Math.max(1, Math.round((Date.now() - x.t) / 60000)) + " min" : ""), bad:x.ty === "ACCIDENT", jam:0, delay:0, sr:1}); }); SR.L = O; q.n = A.length; q.perto = O.length; return q; };
+    const pede = async teste => { const k = (cfg.ttKey || "").trim(); if(!k) return {st:0, sem:1}; const q = await texto("https://api.tomtom.com/srti/1?key=" + encodeURIComponent(k) + "&age=PT1H", 20000); if(q.t == null){ const s = q.st === 401 || q.st === 403 ? "sem acesso" : "sem resposta"; if(SR.st !== s){ SR.st = s; log("avisos de condutores: " + s, {http:q.st}); } SR.t = Date.now() + (s === "sem acesso" ? 7 * 864e5 : 3e5); if(s === "sem acesso") LS.set("srtiAte", {t:SR.t, k:marca(k)}); return q; }   /* v991: a chave não tem este serviço: volta a tentar daqui a uma semana, ou ao mudar a chave, ou no botão «Testar» */
+      const A = parte(q.t); SR.n = A.length; LS.set("srtiAte", null); if(SR.st !== "ligado") log("avisos de condutores: ligado", {naEuropa:A.length}); SR.st = "ligado"; SR.t = Date.now() + 120000; const p = rdPos() || nv.pos, O = []; A.sort((a, b) => b.t - a.t).forEach(x => { if(x.t && Date.now() - x.t > 2700000) return; if(p && hav([p.lat, p.lon], [x.la, x.lo]) > 60000) return; if(O.some(y => hav([y.lat, y.lon], [x.la, x.lo]) < 150)) return; const N = NM[x.ty] || ["⚠️", "Perigo na estrada"]; O.push({id:"sr" + x.la.toFixed(4) + x.lo.toFixed(4), lat:x.la, lon:x.lo, ico:N[0], txt:N[1], street:"Avisado por um condutor" + (x.t ? " há " + Math.max(1, Math.round((Date.now() - x.t) / 60000)) + " min" : ""), bad:x.ty === "ACCIDENT", jam:0, delay:0, sr:1}); }); SR.L = O; q.n = A.length; q.perto = O.length; return q; };
     const junta = () => { const TR = window.__TR; if(!TR) return; const ids = new Set(SR.L.map(a => a.id)), tem = new Set(TR.alerts.map(a => a.id)); TR.rA = (TR.rA || []).filter(a => !a.sr).concat(SR.L); const add = SR.L.filter(a => !tem.has(a.id)), n = TR.alerts.length; TR.alerts = TR.alerts.filter(a => !a.sr || ids.has(a.id)).concat(add); if(TR.alerts.length !== n || add.length) try{ window.__trDraw && window.__trDraw(); }catch(e){} };
     setInterval(async () => { try{ if(cfg.srti !== false && cfg.trafficOn !== false && nv.active && Date.now() > SR.t && !SR.b){ SR.b = 1; try{ await pede(); }finally{ SR.b = 0; } } if(cfg.srti === false || cfg.trafficOn === false) SR.L = []; junta(); }catch(e){} }, 15000);
 
@@ -30443,47 +30454,6 @@ body.nvFull .nvbanner{cursor:pointer}
   document.addEventListener("keydown", e => { if(e.key === "Escape" && aberto()) fecha(); });
 }catch(e){ console.log("v938 etapas no banner", e); } })();
 </script>
-<style>/* v940: barra de média (rádio, música ou TV) com comandos básicos, sobre o mapa de navegação */
-#nvMedia{display:flex;position:absolute;left:16px;bottom:16px;z-index:900;align-items:center;gap:10px;padding:8px 14px 8px 10px;border-radius:999px;background:rgba(12,17,26,.88);color:#fff;box-shadow:0 10px 28px #0008;max-width:min(420px,70vw);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border:1px solid #ffffff1a}
-/* v945: a barra fica sempre visível (pelo menos a pesquisa); «off» esconde só os comandos de reprodução quando não há nada a tocar */
-#nvMedia.off>*:not(.srch):not(.tgl){display:none !important}
-#nvMedia .tt{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.92em;opacity:.92}
-#nvMedia button{flex:none;width:36px;height:36px;border-radius:50%;border:0;background:#ffffff14;color:#fff;font-size:15px;cursor:pointer;display:flex;align-items:center;justify-content:center}
-#nvMedia button.pp{width:40px;height:40px;background:var(--accent,#3d9bff);font-size:17px}
-body.nvFull #nvMedia{left:18px !important;bottom:108px !important;transform:none !important}   /* v947: canto inferior esquerdo, por cima do indicador de velocidade */
-</style>
-<script>/* v940: barra de média (rádio, música ou TV) com comandos básicos, sobre o mapa de navegação */
-(function(){ try{
-  const mb = document.querySelector(".navmapbox"); if(!mb) return;
-  const bar = document.createElement("div"); bar.id = "nvMedia";
-  const bPrev = document.createElement("button"); bPrev.type = "button"; bPrev.setAttribute("aria-label", "Anterior"); bPrev.textContent = "◀";
-  const bPp = document.createElement("button"); bPp.type = "button"; bPp.className = "pp"; bPp.setAttribute("aria-label", "Reproduzir ou pausar");
-  const tt = document.createElement("span"); tt.className = "tt";
-  const bNext = document.createElement("button"); bNext.type = "button"; bNext.setAttribute("aria-label", "Seguinte"); bNext.textContent = "▶";
-  bar.appendChild(bPrev); bar.appendChild(bPp); bar.appendChild(tt); bar.appendChild(bNext); mb.appendChild(bar);
-  const agora = () => {
-    try{
-      const W = window.__wamp, ampOn = W && W.cur && W.E && (typeof W.playing === "function" ? W.playing() : !W.E.paused());
-      const ra = document.getElementById("radioAud"), radioOn = typeof radioCur !== "undefined" && !!radioCur;
-      const tvOn = typeof lastPlayed !== "undefined" && lastPlayed && (lastPlayed[0] || lastPlayed[1]);
-      if(ampOn || (W && W.cur)) return {titulo:(W.cur && (W.cur.title || W.cur.name)) || "A tocar", pausado:!!(W.E && W.E.paused())};
-      if(radioOn) return {titulo:radioCur.name || "Rádio", pausado:!ra || ra.paused};
-      if(tvOn){ const slot = typeof tvTarget === "number" ? tvTarget : 0, c = lastPlayed[slot] || lastPlayed[0] || lastPlayed[1], v = document.getElementById("vid" + slot); return {titulo:c ? c.name : "", pausado:!v || v.paused}; }
-    }catch(e){}
-    return null;
-  };
-  const pinta = () => {
-    const m = agora();
-    bar.classList.toggle("off", !m);   /* v945: sem nada a tocar, esconde só os comandos — a barra (com a pesquisa) continua visível */
-    if(!m) return;
-    tt.textContent = m.titulo || "";
-    bPp.textContent = m.pausado ? "▶" : "⏸";
-  };
-  const act = a => { try{ window.__wheelAct && window.__wheelAct(a); }catch(e){} setTimeout(pinta, 150); };
-  bPp.onclick = () => act("toggle"); bPrev.onclick = () => act("prev"); bNext.onclick = () => act("next");
-  setInterval(pinta, 1500); pinta();
-}catch(e){ console.log("v940 média no mapa", e); } })();
-</script>
 <style>/* v941: kWh consumidos nesta viagem e potência instantânea, num só cartão compacto */
 #nvFullInfo .fi.reg b{color:#7fe0a2}
 #nvFullInfo .fi b small{display:block;font:600 .55em/1.2 system-ui, var(--f-digital, system-ui);opacity:.8;margin-top:1px}
@@ -30541,82 +30511,7 @@ body.nvFull #nvFullInfo .fi span{font-size:10px !important}
     };
   }catch(e){ console.log("v942 cores no rasto", e); } })();
 </script>
-<style>/* v943: pesquisar rádio/música a partir da janela compacta de média no mapa */
-#nvMediaSrch{display:none;position:absolute;left:16px;bottom:64px;z-index:901;width:min(320px,70vw);max-height:60vh;background:rgba(12,17,26,.94);color:#fff;border-radius:16px;padding:10px;box-shadow:0 10px 28px #0008;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border:1px solid #ffffff1a;flex-direction:column;gap:8px}
-#nvMediaSrch.on{display:flex}
-body.nvFull #nvMediaSrch{left:18px !important;bottom:178px !important;transform:none !important}   /* v947: por cima da barra de média, já reposicionada */
-#nvMediaSrch .tabs{display:flex;gap:6px}
-#nvMediaSrch .tabs button{flex:1;border:0;border-radius:999px;padding:7px 0;background:#ffffff14;color:#fff;font-size:.85em}
-#nvMediaSrch .tabs button[aria-selected="true"]{background:var(--accent,#3d9bff)}
-#nvMediaSrch form{display:flex;gap:6px}
-#nvMediaSrch input{flex:1;min-width:0;border-radius:999px;border:1px solid #ffffff2a;background:#ffffff0d;color:#fff;padding:7px 12px;font-size:.9em}
-#nvMediaSrch button.go{flex:none;border:0;border-radius:999px;padding:0 14px;background:var(--accent,#3d9bff);color:#fff}
-#nvMediaSrch .res{overflow-y:auto;max-height:36vh;display:flex;flex-direction:column;gap:2px}
-#nvMediaSrch .res button{display:flex;gap:8px;align-items:center;border:0;background:transparent;color:#fff;text-align:left;padding:7px 6px;border-radius:8px;font-size:.88em}
-#nvMediaSrch .res button:active{background:#ffffff14}
-#nvMediaSrch .res .muted{opacity:.65;font-size:.85em;padding:6px}
-#nvMedia button.srch{font-size:14px}
-</style>
-<script>/* v943: pesquisar rádio/música a partir da janela compacta de média no mapa */
-(function(){ try{
-  const bar = document.getElementById("nvMedia"); if(!bar) return;
-  const bS = document.createElement("button"); bS.type = "button"; bS.className = "srch"; bS.setAttribute("aria-label", "Pesquisar média"); bS.textContent = "🔎";
-  bar.appendChild(bS);
-  const temAmp = !window.ANDROID;
-  const box = document.createElement("div"); box.id = "nvMediaSrch";
-  box.innerHTML = '<div class="tabs">' + (temAmp ? '<button type="button" data-t="amp" aria-selected="true">Música</button>' : '') + '<button type="button" data-t="radio" aria-selected="' + (!temAmp) + '">Rádio</button></div>' +
-    '<form><input type="search" placeholder="' + (temAmp ? "Artista, música ou rádio…" : "Nome da rádio…") + '"><button type="submit" class="go">Ir</button></form>' +
-    '<div class="res"><div class="muted">Escreve e toca em Ir.</div></div>';
-  (document.querySelector(".navmapbox") || bar.parentNode).appendChild(box);
-  let tab = temAmp ? "amp" : "radio";
-  const inp = box.querySelector("input"), res = box.querySelector(".res"), form = box.querySelector("form");
-  box.querySelectorAll("[data-t]").forEach(b => b.onclick = () => { tab = b.dataset.t; box.querySelectorAll("[data-t]").forEach(x => x.setAttribute("aria-selected", String(x === b))); inp.placeholder = tab === "amp" ? "Artista, música ou rádio…" : "Nome da rádio…"; });
-  bS.onclick = () => { box.classList.toggle("on"); if(box.classList.contains("on")) setTimeout(() => { try{ inp.focus(); }catch(e){} }, 60); };
-  const fechar = () => box.classList.remove("on");
-  let pedido = 0;   /* v982: só conta a última pesquisa */
-  const procurarAmp = q => { const nv0 = ++pedido;
-    res.innerHTML = '<div class="muted">A procurar «' + esc(q) + '»…</div>';
-    const f = document.getElementById("wampForm"); if(!f){ res.innerHTML = '<div class="muted">Música indisponível.</div>'; return; }
-    document.getElementById("wampQ").value = q;
-    f.requestSubmit ? f.requestSubmit() : f.dispatchEvent(new Event("submit", {cancelable:true}));
-    let k = 0;
-    const espera = setInterval(() => {
-      const W = window.__wamp;
-      if(++k > 30){ clearInterval(espera); res.innerHTML = '<div class="muted">Sem resultados.</div>'; return; }
-      if(nv0 !== pedido){ clearInterval(espera); return; }
-      if(W && W.feita === W.busca){ clearInterval(espera); if(W.falhou || !W.list.length){ res.innerHTML = '<div class="muted">' + (W.falhou ? "A fonte não respondeu. Tenta outra vez." : "Sem resultados.") + '</div>'; return; }
-        res.innerHTML = W.list.slice(0, 6).map((t, i) => '<button type="button" data-wi="' + i + '">' + esc((t.artist ? t.artist + " — " : "") + t.title) + '</button>').join("") || '<div class="muted">Sem resultados.</div>';
-        res.querySelectorAll("[data-wi]").forEach(b => b.onclick = () => { const r = document.querySelector('#wampPl [data-i="' + b.dataset.wi + '"]'); if(r) r.click(); fechar(); });
-      }
-    }, 400);
-  };
-  const procurarRadio = async q => { const nv0 = ++pedido, antes = radioList;
-    res.innerHTML = '<div class="muted">A procurar «' + esc(q) + '»…</div>';
-    if(typeof loadRadios !== "function"){ res.innerHTML = '<div class="muted">Rádio indisponível.</div>'; return; }
-    await loadRadios(q); if(nv0 !== pedido) return; if(radioList === antes){ res.innerHTML = '<div class="muted">Não houve resposta. Tenta outra vez.</div>'; return; }
-    res.innerHTML = radioList.slice(0, 6).map((s, i) => '<button type="button" data-ri="' + i + '">' + esc(s.name) + '</button>').join("") || '<div class="muted">Nenhuma rádio encontrada.</div>';
-    res.querySelectorAll("[data-ri]").forEach(b => b.onclick = () => { playRadio(radioList[+b.dataset.ri]); fechar(); });
-  };
-  form.onsubmit = e => { e.preventDefault(); const q = inp.value.trim(); if(!q) return; try{ inp.blur(); }catch(x){} tab === "amp" ? procurarAmp(q) : procurarRadio(q); };
-}catch(e){ console.log("v943 pesquisa média", e); } })();
-</script>
-<style>/* v944: nome da música/rádio maior na barra de média, e opção de esconder/mostrar a barra */
-#nvMedia{max-width:min(460px,74vw)}
-#nvMedia .tt{font-size:1.18em !important}
-#nvMedia button.tgl{flex:none;width:30px;height:30px;font-size:13px;opacity:.75;background:transparent}
-#nvMedia.mini{padding:8px 10px;gap:0}
-#nvMedia.mini>*:not(.tgl){display:none !important}
-</style>
-<script>/* v944: nome da música/rádio maior na barra de média, e opção de esconder/mostrar a barra */
-(function(){ try{
-  const bar = document.getElementById("nvMedia"); if(!bar) return;
-  const bT = document.createElement("button"); bT.type = "button"; bT.className = "tgl";
-  const aplicaMini = on => { bar.classList.toggle("mini", on); bT.textContent = on ? "♪" : "▾"; bT.setAttribute("aria-label", on ? "Mostrar barra de média" : "Esconder barra de média"); };
-  bT.onclick = () => { const on = !bar.classList.contains("mini"); LS.set("nvMediaMini", on); aplicaMini(on); };
-  bar.appendChild(bT);
-  aplicaMini(!!LS.get("nvMediaMini", false));
-}catch(e){ console.log("v944 barra de média maior/esconder", e); } })();
-</script>
+<script src="mapamedia.js?v=991"></script>
 <script>/* v966: a barra de média (com a lupa) nunca fica em frente aos botões do mapa, e arrasta-se para onde se quiser. Um sítio para o mapa normal e outro para o ecrã total */
 (function(){ try{
   const bar = document.getElementById("nvMedia"), mb = document.querySelector(".navmapbox"), box = document.getElementById("nvMediaSrch"); if(!bar || !mb) return;
@@ -30633,6 +30528,7 @@ body.nvFull #nvMediaSrch{left:18px !important;bottom:178px !important;transform:
   bar.addEventListener("pointerdown", e => { if(e.button) return; const r = bar.getBoundingClientRect(); dg = {id:e.pointerId, dx:e.clientX - r.left, dy:e.clientY - r.top, x0:e.clientX, y0:e.clientY, on:false}; });
   addEventListener("pointermove", e => { if(!dg || e.pointerId !== dg.id) return; if(!dg.on){ if(Math.hypot(e.clientX - dg.x0, e.clientY - dg.y0) < 10) return; dg.on = true; try{ bar.setPointerCapture(e.pointerId); }catch(x){} } const z = zona(); dg.p = mete(e.clientX - z.m.left - dg.dx, e.clientY - z.m.top - dg.dy, z); });
   const larga = e => { if(!dg || e.pointerId !== dg.id) return; if(dg.on){ fim = Date.now(); const z = zona(); if(dg.p){ cfg.nvMediaXY = Object.assign({}, cfg.nvMediaXY, {[modo()]:[+(dg.p[0] / Math.max(1, z.W - bar.offsetWidth)).toFixed(4), +(dg.p[1] / Math.max(1, z.H - bar.offsetHeight)).toFixed(4)]}); saveCfg(); } } dg = null; };
+  window.__mdArruma = () => arruma();   /* v991 */
   addEventListener("pointerup", larga); addEventListener("pointercancel", larga);
   bar.addEventListener("click", e => { if(Date.now() - fim < 350){ e.stopPropagation(); e.preventDefault(); } else setTimeout(arruma, 0); }, true);   /* largar não conta como toque num botão */
   addEventListener("resize", () => setTimeout(arruma, 120)); new MutationObserver(() => setTimeout(arruma, 60)).observe(document.body, {attributes:true, attributeFilter:["class"]});
@@ -31597,7 +31493,8 @@ html.ckFone body:not(.nvFull) #fsdZoomUi button{width:36px;height:36px}
 #avBox{transition:filter .3s,opacity .3s,transform .35s}#avBox.kCorner.desvia{transform:translateX(16%) scale(.4);opacity:.7}
 body.kikoCorner #main>.view:not(#v-nav):not(#v-tv):not(#v-dj):not(#v-games)::after{content:"";display:block;height:84px}
 </style>
-<script src="somimg.js?v=990"></script>
+<script src="somimg.js?v=991"></script>
+<script src="viagem.js?v=991"></script>
 <script>
 /* v989: se o browser do carro cair a meio de uma viagem, a página nova retoma-a sozinha e o registo diz como estava o mapa no último instante.
    O destino fica só neste aparelho (a chave começa por «navRecent», que nunca vai nas cópias) */
