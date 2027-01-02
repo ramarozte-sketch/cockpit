@@ -213,10 +213,11 @@
   addEventListener("resize", () => { clearTimeout(S.rz); S.rz = setTimeout(() => { if(currentView !== "cinema") return; mede(); pinta(); }, 250); });
   const _show = window.show; window.show = function(v){ const r = _show.apply(this, arguments); document.body.classList.toggle("cnV", currentView === "cinema");
     if(v === "cinema" && currentView === "cinema"){ document.querySelectorAll('.nav[data-view="tv"]').forEach(b => b.setAttribute("aria-current", "page")); S.rt = S.mexeu = Date.now(); if(!$("cnEps").hidden && S.serie) episodios(S.serie); desenha(!S.sel); } return r; };
-  /* entradas: Início da TV e lista */
-  const bt = () => { const b = document.createElement("button"); b.className = "btn"; b.type = "button"; b.textContent = "🍿 Cinema"; b.onclick = () => { S.tocou = false; S.sel = null; S.gr = 0; S.col = ""; $("cnEps").hidden = true; show("cinema"); }; return b; };
-  const t = document.querySelector("#v-tvinicio .ahTop"); if(t) t.insertBefore(bt(), t.querySelector('[data-go="explore"]')); const bc = $("btnCinema"); if(bc){ bc.parentNode.insertBefore(bt(), bc); }
-  window.__cine = {S, desenha, toca, sorte, vaiPara, colecoes};
+  /* entradas: Início da TV e Explorar */
+  const entra = () => { S.tocou = false; S.sel = null; S.gr = 0; S.col = ""; $("cnEps").hidden = true; show("cinema"); };
+  const bt = () => { const b = document.createElement("button"); b.className = "btn"; b.type = "button"; b.textContent = "🍿 Cinema"; b.onclick = entra; return b; };
+  const t = document.querySelector("#v-tvinicio .ahTop"); if(t) t.insertBefore(bt(), t.querySelector('[data-go="explore"]'));
+  window.__cine = {S, entra, desenha, toca, sorte, vaiPara, colecoes};
   if(currentView === "cinema") show("cinema");
   }catch(e){ console.log("cinema", e); }
 })();
