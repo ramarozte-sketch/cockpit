@@ -3710,7 +3710,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v995";
+const APP_VERSION = "v996";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -28748,7 +28748,7 @@ body:not(.nvFull) #fsdZoomUi{top:calc(50% - 33px)}
     if(cfg.fsdEngine === "three"){ window.__fsdLoadOld(); return; }
     const css = document.createElement("link"); css.rel = "stylesheet"; css.href = "maplibre-gl.css?v=5.24.2"; document.head.appendChild(css);
     const gl = () => add("fsdgl.js?v=" + APP_VERSION, () => {});
-    /* v838: maplibre-gl.js tem uma alteração nossa: a largura das ruas por categoria deixou de ficar presa ao zoom de cada mosaico (com a câmara inclinada mudava de mosaico para mosaico) */ add("maplibre-gl.js?v=5.24.2-c15", () => { if(window.THREE) gl(); else add("three.min.js?v=r149", gl); });
+    /* v838: maplibre-gl.js tem uma alteração nossa: a largura das ruas por categoria deixou de ficar presa ao zoom de cada mosaico (com a câmara inclinada mudava de mosaico para mosaico) */ add("maplibre-gl.js?v=996-c15", () => { if(window.THREE) gl(); else add("three.min.js?v=r149", gl); });
     setTimeout(() => { if(!window.maplibregl) window.__fsdLoadOld(); }, 25000); };
   setInterval(() => { if(want()) load(); }, 1500);
 })();
@@ -30086,7 +30086,7 @@ body.fsdSimp .fsdMk2 .card{background:var(--c);border:3px solid #fff;border-radi
     const guardar = async auto => { const r = nv.r, d = nv.dest; if(guarda || !r || !d) return; if(!podeSW()){ if(!auto) toast("Este browser não deixa guardar o mapa (abre o Cockpit pelo endereço https).", true); return; } if(r.total > 150000){ if(!auto) toast("Percurso demasiado comprido para guardar (máximo 150 km).", true); return; }
       guarda = true; const novo = IDX().some(q => q.id === d.lat.toFixed(3) + "," + d.lon.toFixed(3)); const M = mosaicos(r.pts), c = await caches.open(CN); let ok = 0, ma = 0, mb2 = 0; const diz = t => { if(!auto) cO.querySelector("p").textContent = t; };
       try{ const tj = await fetch(OT + "planet"); const J = await tj.clone().json(); await c.put(OT + "planet", tj); const U = J.tiles[0], F = [];
-        M.forEach(k => { const [z, x, y] = k.split("/"); F.push([U.replace("{z}", z).replace("{x}", x).replace("{y}", y), "https://mapa.guardado/" + k]); if(z === "14") F.push([`https://s3.amazonaws.com/elevation-tiles-prod/terrarium/${k}.png`, null]); });
+        M.forEach(k => { const [z, x, y] = k.split("/"); F.push([U.replace("{z}", z).replace("{x}", x).replace("{y}", y), "https://mapa.guardado/" + k]); if(z === "14") { F.push([`https://s3.amazonaws.com/elevation-tiles-prod/terrarium/${k}.png`, null]); const m = `https://tiles.mapterhorn.com/13/${x >> 1}/${y >> 1}.webp`; if(!F.some(q => q[0] === m)) F.push([m, null]); } });
         const um = async () => { while(F.length){ const [u, g] = F.pop(), k = g || u; try{ if(!novo && await c.match(k)){ ok++; continue; } const q = await fetch(u); if(q.ok){ const b = await q.blob(); mb2 += b.size; await c.put(k, new Response(b, {headers:{"Content-Type":q.headers.get("Content-Type") || "application/octet-stream"}})); ok++; } else if(q.status === 404 || q.status === 204) ok++; else ma++; }catch(e){ ma++; } if((ok + ma) % 20 === 0) diz(`A guardar… ${ok} de ${ok + ma + F.length}`); } }; await Promise.all([um(), um(), um(), um()]);
         const T = window.__TT && __TT.routes[__TT.sel], P = T && T.pts.length === r.pts.length ? T : null, id = d.lat.toFixed(3) + "," + d.lon.toFixed(3), rot = {id, nome:d.name, t:Date.now(), km:Math.round(r.total / 1000), pts:r.pts.map(p => [+p[0].toFixed(6), +p[1].toFixed(6)]), steps:(P ? P.steps : r.steps).map(s => ({maneuver:s.maneuver, distance:s.distance, name:s.name, _mv:s._mv, _tt:s._tt, _arrow:s._arrow})), dur:r.dur};
         await c.put("https://mapa.guardado/rota/" + id + "/" + r.pts[0].map(v => v.toFixed(3)).join(), new Response(JSON.stringify(rot))); LSs("ck_off", IDX().filter(x => x.k !== id + "/" + r.pts[0].map(v => v.toFixed(3)).join()).concat([{id, k:id + "/" + r.pts[0].map(v => v.toFixed(3)).join(), nome:d.name, km:rot.km, t:Date.now()}]).slice(-20));
@@ -30523,7 +30523,7 @@ body.nvFull #nvFullInfo .fi span{font-size:10px !important}
     };
   }catch(e){ console.log("v942 cores no rasto", e); } })();
 </script>
-<script src="mapamedia.js?v=995"></script>
+<script src="mapamedia.js?v=996"></script>
 <script>/* v966: a barra de média (com a lupa) nunca fica em frente aos botões do mapa, e arrasta-se para onde se quiser. Um sítio para o mapa normal e outro para o ecrã total */
 (function(){ try{
   const bar = document.getElementById("nvMedia"), mb = document.querySelector(".navmapbox"), box = document.getElementById("nvMediaSrch"); if(!bar || !mb) return;
@@ -30996,8 +30996,14 @@ window.__ckMud = () => { try{ const d = (car && car.drive_state) || {}, g = RD.g
     pocas:["Poças na berma", "Quando chove.", A("pocas", true)],
     bruma:["Bruma da manhã nos vales", "Das 5 às 10 h, mais forte de outubro a março.", A("bruma", true)],
     luzLonge:["Luzes ao longe à noite", "As das povoações e casas até 11 km.", A("luzLonge", true)],
+    relF:["Relevo fino", "Alturas do levantamento a laser da DGT (por Mapterhorn), muito mais certas do que as antigas. Se não responder, usa o relevo antigo. Mudar aqui só conta depois de recarregar a página.", A("relF", true)],
+    mar:["Praias e rebentação", "Areia, faixa molhada, água rasa e espuma a mexer junto ao mar.", A("mar", true)],
+    barcos:["Barcos", "Nas marinas, rios e albufeiras e junto à costa. São inventados.", A("barcos", true)],
+    trem:["Comboios", "De vez em quando passa um, nas linhas do mapa. São inventados, não são os horários verdadeiros.", A("trem", true)],
+    vento:["Vento verdadeiro", "As árvores mexem com a força e o rumo do vento que está a fazer.", A("vento", true)],
+    borrifo:["Água levantada pelos pneus", "Com a estrada molhada, atrás do teu carro e dos que andam perto.", A("borrifo", true)],
     po:["Pó nos caminhos de terra", "Atrás do carro, com o tempo seco.", A("po", true)],
-    sombV:["Sombras verdadeiras", "No Tesla, em versão leve. Saem sozinhas se a imagem ficar lenta. Mudar aqui só conta depois de recarregar a página.", A("sombV", true)],
+    sombV:["Sombras verdadeiras", "No Tesla, em versão leve. Se a imagem ficar lenta descansam uns minutos e voltam sozinhas. Mudar aqui só conta depois de recarregar a página.", A("sombV", true)],
     ar:["Distância a azular", "De dia, os montes e as casas ao longe perdem contraste e ficam azulados.", A("ar", true)],
     barras:["Cores das casas da região", "Cunhais e barras ocre, azuis ou cinzentos no sul e de pedra no norte. São estimados.", A("barras", true)],
     rede:["Linhas elétricas", "Torres e postes com os cabos, onde o OpenStreetMap os regista.", A("rede", true)],
@@ -31030,7 +31036,7 @@ window.__ckMud = () => { try{ const d = (car && car.drive_state) || {}, g = RD.g
   const cartao = (id, t, s, h) => { const c = document.createElement("div"); c.className = "panel setcard"; c.id = id; c.innerHTML = `<h2>${t}</h2><p class="small muted setsub" style="margin:0">${s}</p>${h}`; box.appendChild(c); return c; };
   cartao("m3Asp", "Aspeto do mapa", "Dia e noite, estilo, relevo e chão.", es("tema") + op("simples") + op("relevo") + op("orto"));
   cartao("m3Cam", "Câmara e arranque", "Ângulo, zoom e o que se vê ao iniciar a viagem.", es("vista") + op("perseg") + op("zoom") + op("intro") + op("livre"));
-  const obj = cartao("m3Obj", "O que aparece no mapa", "Desligar um destes alivia o mapa.", gr("Paisagem e edifícios") + op("rasto") + op("mon") + op("eol") + op("imagem") + op("perto") + op("flora") + op("chao") + op("arvFoto") + op("longe") + op("sombV") + op("ar") + op("barras") + op("rede") + op("estufas") + op("gado") + op("muros") + op("taludes") + op("quintais") + op("vida") + op("pocas") + op("bruma") + op("luzLonge") + op("po") + op("encandeia") + op("telh") + op("casasext") + op("baixa") + gr("Carros e estacionamento") + op("carVivo") + op("traf") + op("parq") + op("estac") + '<p class="small muted" style="margin:6px 0">Falta um? Toca sem largar no chão do mapa, nesse sítio. Ou, se estiveres lá:</p><button type="button" class="btn" id="m3Es">Criar onde está o carro</button> <button type="button" class="btn" id="m3Eo">Mostrar os escondidos</button>' + gr("Postos em 3D") + op("posto") + op("carga") + gr("Marcas com nome e distância") + op("carr") + op("supe") + op("rest") + gr("Casas à medida") + '<p class="small muted" style="margin:6px 0">As tuas casas, desenhadas a partir de fotografias. Abre o mapa 3D no sítio certo e toca aqui.</p><button type="button" class="btn" id="m3Ca">Pôr ou acertar uma casa</button>' + '<div id="m3Ed">' + gr("Edifícios corrigidos por ti") + '<p class="small muted" style="margin:6px 0"></p><button type="button" class="btn">Apagar correções</button></div>');
+  const obj = cartao("m3Obj", "O que aparece no mapa", "Desligar um destes alivia o mapa.", gr("Paisagem e edifícios") + op("rasto") + op("mon") + op("eol") + op("imagem") + op("perto") + op("flora") + op("chao") + op("arvFoto") + op("longe") + op("sombV") + op("ar") + op("barras") + op("rede") + op("estufas") + op("gado") + op("muros") + op("taludes") + op("quintais") + op("vida") + op("pocas") + op("borrifo") + op("vento") + op("mar") + op("barcos") + op("trem") + op("relF") + op("bruma") + op("luzLonge") + op("po") + op("encandeia") + op("telh") + op("casasext") + op("baixa") + gr("Carros e estacionamento") + op("carVivo") + op("traf") + op("parq") + op("estac") + '<p class="small muted" style="margin:6px 0">Falta um? Toca sem largar no chão do mapa, nesse sítio. Ou, se estiveres lá:</p><button type="button" class="btn" id="m3Es">Criar onde está o carro</button> <button type="button" class="btn" id="m3Eo">Mostrar os escondidos</button>' + gr("Postos em 3D") + op("posto") + op("carga") + gr("Marcas com nome e distância") + op("carr") + op("supe") + op("rest") + gr("Casas à medida") + '<p class="small muted" style="margin:6px 0">As tuas casas, desenhadas a partir de fotografias. Abre o mapa 3D no sítio certo e toca aqui.</p><button type="button" class="btn" id="m3Ca">Pôr ou acertar uma casa</button>' + '<div id="m3Ed">' + gr("Edifícios corrigidos por ti") + '<p class="small muted" style="margin:6px 0"></p><button type="button" class="btn">Apagar correções</button></div>');
   const aj = cartao("m3Aj", "Ajudas à condução", "Velocidade, cruzamentos, estacionamento e trajetos habituais.", es("vel") + op("velv") + op("cruz") + op("onde") + op("cans") + op("hab") + op("rel") + '<div class="row"><button type="button" class="btn">Apagar trajetos aprendidos</button></div>');
   const fl = cartao("m3Fl", "Qualidade e fluidez", "Ajuste automático e teste de velocidade.", op("qual") + '<p class="small muted" style="margin:8px 0">Com o carro parado, o teste mede quanto custa cada parte do mapa 3D. Demora cerca de um minuto e o resultado fica no log.</p><div class="row"><button type="button" class="btn">Fazer o teste de fluidez</button></div>');
   aj.querySelector("button").onclick = () => { window.__hab && window.__hab.apaga(); toast("Trajetos apagados deste aparelho."); }; fl.querySelector("button").onclick = () => window.__ckTesteFluidez && window.__ckTesteFluidez();
@@ -31301,7 +31307,7 @@ body.cnV #avBox,body.cnV #avSay{display:none!important}
   }catch(e){ console.log("sem barra", e); }
 })();
 </script>
-<script src="cinema.js?v=995"></script>
+<script src="cinema.js?v=996"></script>
 <style>
 /* v973: ecrã total no telemóvel ajustado ao ecrã. O 100vh dos telemóveis conta com as barras do browser escondidas e o mapa tinha uma altura mínima de 320 px: a fila de baixo ficava cortada.
    A moldura preta só existe onde o aparelho tem recorte da câmara ou cantos (env = 0 nos outros) */
@@ -31344,9 +31350,9 @@ html.ckFone body:not(.nvFull) #fsdZoomUi button{width:36px;height:36px}
 #avBox{transition:filter .3s,opacity .3s,transform .35s}#avBox.kCorner.desvia{transform:translateX(16%) scale(.4);opacity:.7}
 body.kikoCorner #main>.view:not(#v-nav):not(#v-tv):not(#v-dj):not(#v-games)::after{content:"";display:block;height:84px}
 </style>
-<script src="somimg.js?v=995"></script>
-<script src="explorar.js?v=995"></script>
-<script src="viagem.js?v=995"></script>
+<script src="somimg.js?v=996"></script>
+<script src="explorar.js?v=996"></script>
+<script src="viagem.js?v=996"></script>
 <script>
 /* v989: se o browser do carro cair a meio de uma viagem, a página nova retoma-a sozinha e o registo diz como estava o mapa no último instante.
    O destino fica só neste aparelho (a chave começa por «navRecent», que nunca vai nas cópias) */

@@ -9,7 +9,7 @@
    - Nunca guarda: outros sites (mapas, APIs, rádio, TV, YouTube), pedidos com Range, vídeo/áudio, jogos e emuladores.
    - Abrir a página com ?nosw desliga e apaga tudo. */
 "use strict";
-const VER = "v995";
+const VER = "v996";
 const PAGE = "cockpit-pagina", USO = "cockpit-uso", LIB = "cockpit-lib", ASSET = "cockpit-asset", MAPA = "cockpit-mapa", ROTA = "cockpit-rota";
 const SKIP = /\/(emu|games|musica|sons|decoder|voz|proxy|relay|box|tools)\//;
 const ASSET_EXT = /\.(png|svg|jpg|jpeg|webp|ico|woff2?|ttf|glb|webmanifest)$/i;
@@ -67,7 +67,7 @@ self.addEventListener("fetch", e => {
   if(r.method !== "GET" || r.headers.has("range")) return;
   const u = new URL(r.url);
   /* v859: mapa dos percursos guardados — servem-se daqui, com ou sem internet. v994: os mosaicos já usados também ficam guardados (os do mapa valem 10 dias sem perguntar; sem rede valem sempre) */
-  if(u.hostname === "tiles.openfreemap.org" && u.pathname.startsWith("/planet") || u.hostname === "s3.amazonaws.com" && u.pathname.includes("/terrarium/")){ e.respondWith(mosaico(e, r, u)); return; }
+  if(u.hostname === "tiles.openfreemap.org" && u.pathname.startsWith("/planet") || u.hostname === "s3.amazonaws.com" && u.pathname.includes("/terrarium/") || u.hostname === "tiles.mapterhorn.com"){ e.respondWith(mosaico(e, r, u)); return; }
   if(u.origin !== self.location.origin) return;
   if(SKIP.test(u.pathname)) return;
 
