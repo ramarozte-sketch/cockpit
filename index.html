@@ -3710,7 +3710,7 @@ function parseM3U(text){
 const PHONE = (typeof window !== "undefined" && window.PHONE_PROXY && window.PHONE_PROXY.base) ? window.PHONE_PROXY : null;
 const HASPX = () => !!(PHONE || cfg.proxy2 || cfg.proxy);
 // Modo "ligação direta": o vídeo vai do Tesla (IP do telemóvel/hotspot) ao fornecedor, sem passar por nenhum proxy.
-const APP_VERSION = "v993";
+const APP_VERSION = "v994";
 /* v340: o browser do Tesla ficava com uma cópia antiga em cache (registos em v330 depois de já ter corrido a v336).
    Ao abrir, pede a página ao servidor sem cache; se for mais recente, reabre com um endereço novo (uma vez por versão). */
 (function(){ try{
@@ -3807,7 +3807,7 @@ async function xApi(action, extra=""){
 /* v857: guarda as tarefas compridas (mais de 0,3 s) e quem as fez, para se saber a causa de uma paragem do mapa */
 const LAF = []; try{ new PerformanceObserver(l => { for(const e of l.getEntries()){ if(e.duration < 300) continue;
     LAF.push({a:e.startTime, b:e.startTime + e.duration, ms:Math.round(e.duration), des:Math.round(e.renderStart ? e.startTime + e.duration - e.renderStart : 0), q:[...(e.scripts || [])].sort((x, y) => y.duration - x.duration).slice(0, 3).map(s => Math.round(s.duration) + " ms " + (s.sourceFunctionName || s.invoker || "?").slice(0, 40) + " " + String(s.sourceURL || "").split("/").pop().split("?")[0].slice(0, 24) + ":" + s.sourceCharPosition)}); if(LAF.length > 30) LAF.shift(); } }).observe({type:"long-animation-frame", buffered:true}); }catch(e){}
-window.__laf = (a, b) => { const L = LAF.filter(x => x.b > a && x.a < b).sort((x, y) => y.ms - x.ms)[0]; let m = 0; try{ m = Math.round(performance.memory.usedJSHeapSize / 1048576); }catch(e){} return Object.assign({mem_mb:m}, L ? Object.assign({tarefa_ms:L.ms, desenho_ms:L.des, quem:L.q}, (r => r.length ? {aposResposta:r.map(x => Math.round(x.b - x.a) + " ms " + x.q)} : {})((window.__redeLenta || []).filter(x => x.b > a && x.a < b).slice(-2))) : {tarefa:"nenhuma: o browser ou a placa gráfica é que pararam"}); };
+window.__laf = (a, b) => { const L = LAF.filter(x => x.b > a && x.a < b).sort((x, y) => y.ms - x.ms)[0]; let m = 0; try{ m = Math.round(performance.memory.usedJSHeapSize / 1048576); }catch(e){} return Object.assign({mem_mb:m}, L ? Object.assign({tarefa_ms:L.ms, desenho_ms:L.des, quem:L.q}, (r => r.length ? {aposResposta:r.map(x => Math.round((x.b || performance.now()) - x.a) + " ms " + x.q)} : {})((window.__redeLenta || []).map(x => x).filter(x => (x.b || 1e15) > a && x.a < b && (x.b || performance.now()) - x.a > 400).slice(0, 4))) : {tarefa:"nenhuma: o browser ou a placa gráfica é que pararam"}); };
 const LZ = {
   KEY: "chz1",
   pack: null,          /* cópia compacta em memória enquanto a lista não muda (para refazer ao mudar os países) */
@@ -4106,6 +4106,9 @@ $("m3uFile").onchange = async e => { const f=e.target.files[0]; if(!f) return; c
    O XMLTV do fornecedor (~14 MB, ~3 500 canais) é lido em fluxo, sem árvore de documento; ficam só os programas dos canais
    que estão na lista visível (países escondidos de fora). Liga pelo id do guia e pelo nome (vários canais com o mesmo nome:
    escolhe o que tem programas). Guardado comprimido no browser; renova ao fim de 6 h ou quando faltarem menos de 6 h. */
+/* v994: rede fraca? O que o browser diz e o que se mediu nos últimos 90 s (pedidos que falharam ou demoraram) */
+window.__rede = (() => { const F = []; let era = null; const R = {falhou:() => { F.push(Date.now()); if(F.length > 12) F.shift(); }, fraca:() => { let f = false, n = null; try{ n = navigator.connection; f = !!n && (/^(slow-2g|2g|3g)$/.test(n.effectiveType || "") || (n.downlink > 0 && n.downlink < 1.2)); }catch(e){} const t = Date.now(); if(!f) f = F.filter(x => t - x < 90000).length >= 2; if(navigator.onLine === false) f = true;
+    if(f !== era){ const q = era; era = f; if(f || q != null) try{ LZ.log("rede: " + (f ? "fraca" : "boa outra vez"), n ? {mbps:n.downlink, ms:n.rtt, tipo:n.effectiveType, falhas:F.length} : {falhas:F.length}); }catch(e){} } return f; }}; setInterval(() => { if(!document.hidden) R.fraca(); }, 10000); return R; })();
 const EPGZ = {
   KEY: "epgZ",
   nameKey(n){
@@ -4142,10 +4145,14 @@ async function loadEpg(force){
   }catch(e){}
   /* v631: em andamento não descarrega o guia inteiro (competia com o vídeo pela rede): usa o que estiver guardado e tenta de minuto a minuto */
   let drv = false; try{ drv = typeof drivingEff === "function" && drivingEff(); }catch(e){}
+  /* v994: a viagem vem primeiro. Com o mapa em ecrã total, navegação ligada ou rede fraca, o guia (cerca de 7 MB) espera; entretanto serve o guardado */
+  const ocupa = () => { try{ return (typeof nv !== "undefined" && nv && nv.active) || document.body.classList.contains("nvFull") || window.__rede.fraca() || (typeof drivingEff === "function" && drivingEff()); }catch(e){ return false; } };
+  const cedo = window.__TESLA && performance.now() < 90000 && !/^tv/.test(typeof currentView === "string" ? currentView : "");
+  if(!force && !EPGZ.manual && !drv && (ocupa() || cedo)) drv = "espera";
   if(drv){
     try{ if(rec && rec.u === url && !EPGZ.shown){ EPGZ.apply(await LZ.ungz(rec), live); EPGZ.shown = true; } }catch(e){}
-    if(!EPGZ.wait){ LZ.log("guia: adiado (em andamento)", {guardado:!!rec, idade_min:rec ? Math.round((Date.now() - rec.t) / 60000) : null}); }
-    clearTimeout(EPGZ.wait); EPGZ.wait = setTimeout(() => { EPGZ.wait = 0; loadEpg(force); }, 60000);
+    if(!EPGZ.wait){ LZ.log(drv === "espera" ? "guia: adiado (primeiro o mapa)" : "guia: adiado (em andamento)", {guardado:!!rec, idade_min:rec ? Math.round((Date.now() - rec.t) / 60000) : null}); }
+    clearTimeout(EPGZ.wait); EPGZ.wait = setTimeout(() => { EPGZ.wait = 0; loadEpg(force); }, drv === "espera" && cedo ? 45000 : 60000);
     return;
   }
   EPGZ.busy = true;
@@ -4200,6 +4207,7 @@ async function loadEpg(force){
       const reader = r.body.getReader(), dec = new TextDecoder();
       for(;;){
         const {done, value} = await reader.read(); if(done) break;
+        if(!force && !EPGZ.manual && window.__TESLA && ocupa()){ try{ reader.cancel(); }catch(e){} throw new Error("largado: viagem ou rede fraca"); }
         got += value.length; const tp = performance.now(); buf += dec.decode(value, {stream:true}); eat(false); tParse += performance.now() - tp;
         const t = Date.now(); if(t - lastUi > 300){ lastUi = t; const txt = "Guia (EPG) · " + (got / 1048576).toFixed(1) + (total ? " / " + (total / 1048576).toFixed(1) : "") + " MB"; if(EPGZ.manual) updSet(total ? got * 100 / total : null, txt); ui(txt + " · " + Math.round((t - t0) / 1000) + " s"); }
       }
@@ -4216,6 +4224,8 @@ async function loadEpg(force){
       if(!out[key]){ const l = map.get(best).slice().sort((x, y) => x[0] - y[0]); out[key] = l; for(const p of l) if(p[1] > until) until = p[1]; }
       linked++; if(best !== k0) byName++;
     }
+    /* v994: uma descarga cortada a meio dava um guia vazio e apagava o bom */
+    if(!linked || total && got < total * .97 && !r.headers.get("content-encoding")) throw new Error("guia incompleto");
     const rec = await LZ.gz(JSON.stringify(out));
     rec.t = Date.now(); rec.u = url; rec.sig = sig; rec.until = until;
     await IDB.set(EPGZ.KEY, rec);
@@ -4223,7 +4233,7 @@ async function loadEpg(force){
     EPGZ.apply(out, live);
     LZ.log("guia: XMLTV lido em fluxo", {kb:Math.round(got / 1024), canais_xmltv:nCh, programas_xmltv:nPr, programas_guardados:nKeep, canais_visiveis:live.length, com_guia:linked, pelo_nome:byName, ms:Date.now() - t0, ms_leitura:Math.round(tParse), caminho:route, horas_de_guia:Math.round((until - Date.now()) / 3600e3)});
     /* canais visíveis sem guia: os nomes mais parecidos do XMLTV (para ver se há ligações a ganhar) */
-    try{
+    if(!window.__TESLA) try{   /* só para diagnóstico: no carro é trabalho a mais */
       const keys = [...allNames.keys()];
       const sim = k => { const r = []; for(const x of keys){ if(x.length >= 3 && k.length >= 3 && (x.indexOf(k) >= 0 || k.indexOf(x) >= 0)){ r.push(allNames.get(x) + (map.has(x) ? "" : "")); if(r.length >= 3) break; } } if(!r.length){ const p = k.slice(0, 5); for(const x of keys){ if(x.slice(0, 5) === p){ r.push(allNames.get(x)); if(r.length >= 3) break; } } } return r; };
       const ex = miss.map(m => ({canal:m.n, parecidos:sim(m.k)}));
@@ -4236,6 +4246,7 @@ async function loadEpg(force){
     const err = String(e && e.message || e).slice(0, 120);
     /* enquanto não há guia novo fica o que estava guardado */
     try{ if(rec && rec.u === url && !Object.keys(epg || {}).length) EPGZ.apply(await LZ.ungz(rec), live); }catch(x){}
+    if(/^largado/.test(err)){ EPGZ.busy = false; EPGZ.wait = EPGZ.wait || setTimeout(() => { EPGZ.wait = 0; loadEpg(); }, 60000); LZ.log("guia: largado a meio", {mb:+(got / 1048576).toFixed(1)}); return; }
     EPGZ.tries = tries + 1;
     const again = EPGZ.tries < 3;
     LZ.log("guia: falhou", {erro:err, caminho:route, tentativa:tries + 1, mb_recebidos:+(got / 1048576).toFixed(1), s:Math.round((Date.now() - t0) / 1000), volta_a_tentar:again});
@@ -5226,7 +5237,7 @@ const SVD_POOL = [];
 /* v873: versão própria dos descodificadores (muda só quando os ficheiros mudam). Com o número da app, cada atualização obrigava o carro a descarregar outra vez
    1,6 MB, e só ao abrir o filme; com rede fraca o filme nunca arrancava. Agora ficam guardados logo ao abrir a app. */
 const MOTOR_V = "m1";
-if(window.__TESLA || WC_NATIVE === false) addEventListener("load", () => setTimeout(async () => { try{ if(!("caches" in window) || !navigator.serviceWorker) return; await Promise.race([navigator.serviceWorker.ready, new Promise(r => setTimeout(r, 15000))]); const t0 = performance.now(), L = ["h264soft.js?v=" + MOTOR_V, "h264soft.wasm?v=" + MOTOR_V, "libav/libav-6.10.9.0-dolby.js", "libav/libav-6.10.9.0-dolby.wasm.js", "libav/libav-6.10.9.0-dolby.wasm.wasm", "dec_hevc.wasm?v=" + MOTOR_V]; let n = 0;
+if(window.__TESLA || WC_NATIVE === false) addEventListener("load", () => setTimeout(async () => { try{ if(!("caches" in window) || !navigator.serviceWorker) return; for(let i = 0; i < 60 && (window.__rede.fraca() || document.body.classList.contains("nvFull")); i++) await new Promise(r => setTimeout(r, 30000)); await Promise.race([navigator.serviceWorker.ready, new Promise(r => setTimeout(r, 15000))]); const t0 = performance.now(), L = ["h264soft.js?v=" + MOTOR_V, "h264soft.wasm?v=" + MOTOR_V, "libav/libav-6.10.9.0-dolby.js", "libav/libav-6.10.9.0-dolby.wasm.js", "libav/libav-6.10.9.0-dolby.wasm.wasm", "dec_hevc.wasm?v=" + MOTOR_V]; let n = 0;
     for(const u of L) for(let k = 0; k < 6; k++){ if(await caches.match(new URL(u, location.href).href)) break; try{ const r = await fetch(u); if(!r.ok) throw 0; const b = await r.blob(); await (await caches.open("cockpit-lib")).put(new URL(u, location.href).href, new Response(b, {headers:{"Content-Type":/wasm$|wasm\?/.test(u) ? "application/wasm" : "text/javascript"}})); n++; break; }catch(e){ await new Promise(r => setTimeout(r, 20000)); } }
     if(n) try{ LZ.log("filmes: descodificadores guardados no carro", {ficheiros:n, ms:Math.round(performance.now() - t0)}); }catch(e){} }catch(e){} }, 4000));
 try{ if(!WC_NATIVE) addEventListener("load", () => setTimeout(() => { try{ fetch("h264soft.js?v=" + MOTOR_V).then(r => r.arrayBuffer()).catch(() => {}); fetch("h264soft.wasm?v=" + MOTOR_V).then(r => r.arrayBuffer()).catch(() => {}); }catch(e){} }, 1200)); }catch(e){}
@@ -24406,9 +24417,9 @@ html.nightUi #ambient{filter:brightness(.75)}
     const _f = window.fetch;
     window.fetch = async function(input, init){
       const url = typeof input === "string" ? input : (input && input.url) || "";
-      const r = await _f.apply(this, arguments);
+      const tR = performance.now(); let r; try{ r = await _f.apply(this, arguments); }catch(e){ try{ if(window.__rede && (e && e.name === "TypeError" && navigator.onLine !== false && /openfreemap|tomtom|open-meteo|github\.io/.test(url) || e && e.name === "AbortError" && performance.now() - tR > 7000)) window.__rede.falhou(); }catch(x){} throw e; }
       /* v991: o que se faz logo a seguir a uma resposta pode parar o mapa (3,3 s em vários registos). Fica guardado de que pedido foi, só servidor e caminho */
-      try{ if(window.__T3){ const n0 = performance.now(); setTimeout(() => { const d = performance.now() - n0; if(d > 400 && d < 60000){ let q = ""; try{ const U = new URL(url, location.href); q = U.hostname.split(".").slice(-3).join(".") + U.pathname.replace(/[A-Za-z0-9_-]{12,}/g, "…").slice(0, 40); }catch(e){} (window.__redeLenta = window.__redeLenta || []).push({a:n0, b:n0 + d, q}); if(window.__redeLenta.length > 12) window.__redeLenta.shift(); } }, 0); } }catch(e){}
+      try{ if(window.__T3){ let q = ""; try{ const U = new URL(url, location.href); q = U.hostname.split(".").slice(-3).join(".") + U.pathname.replace(/[A-Za-z0-9_-]{12,}/g, "…").slice(0, 40); }catch(e){} const o = {a:performance.now(), b:0, q}, RL = window.__redeLenta = window.__redeLenta || []; RL.push(o); if(RL.length > 60) RL.shift(); setTimeout(() => { o.b = performance.now(); if(o.b - o.a < 400){ const k = RL.indexOf(o); if(k >= 0) RL.splice(k, 1); } }, 0); } }catch(e){}   /* v994: antes só ficava registado depois de o log já ter sido escrito */
       try{
         if(!r || !r.body || r.type === "opaque") return r;
         const cat = catOf(url);
@@ -28997,6 +29008,7 @@ body.nvFull:not(.nvOn) #nvFullInfo{display:none}
     document.addEventListener("click", e => { if(e.target && e.target.id === "tsSwClr"){ window.__swLimpar(); try{ toast("Cache da app limpa — a recarregar…"); }catch(x){} setTimeout(() => location.reload(), 900); } });
     window.__swLimpar = () => { try{ navigator.serviceWorker.controller && navigator.serviceWorker.controller.postMessage("limpar"); }catch(e){} try{ caches.keys().then(ks => ks.forEach(k => /^cockpit-/.test(k) && caches.delete(k))); }catch(e){} };
     window.addEventListener("load", () => setTimeout(() => {
+      navigator.serviceWorker.addEventListener("message", e => { const d = e.data || {}; if(d.ck === "versao"){ try{ LZ.log("app: versão nova guardada para a próxima abertura", {versao:d.v, ficheiros:d.n, s:d.s}); if(d.v !== APP_VERSION) toast("A " + d.v + " está pronta. Entra quando voltares a abrir a app."); }catch(x){} } });
       navigator.serviceWorker.register("sw.js", {scope:"./"}).then(r => { try{ LZ.log("app: service worker ativo", {estado:r.active ? "ativo" : "a instalar"}); }catch(e){} try{ r.update(); }catch(e){} })
         .catch(e => { try{ LZ.log("app: service worker falhou", {erro:String(e && e.message || e).slice(0, 120)}); }catch(x){} });
     }, 3000));
@@ -30511,7 +30523,7 @@ body.nvFull #nvFullInfo .fi span{font-size:10px !important}
     };
   }catch(e){ console.log("v942 cores no rasto", e); } })();
 </script>
-<script src="mapamedia.js?v=993"></script>
+<script src="mapamedia.js?v=994"></script>
 <script>/* v966: a barra de média (com a lupa) nunca fica em frente aos botões do mapa, e arrasta-se para onde se quiser. Um sítio para o mapa normal e outro para o ecrã total */
 (function(){ try{
   const bar = document.getElementById("nvMedia"), mb = document.querySelector(".navmapbox"), box = document.getElementById("nvMediaSrch"); if(!bar || !mb) return;
@@ -31289,7 +31301,7 @@ body.cnV #avBox,body.cnV #avSay{display:none!important}
   }catch(e){ console.log("sem barra", e); }
 })();
 </script>
-<script src="cinema.js?v=993"></script>
+<script src="cinema.js?v=994"></script>
 <style>
 /* v973: ecrã total no telemóvel ajustado ao ecrã. O 100vh dos telemóveis conta com as barras do browser escondidas e o mapa tinha uma altura mínima de 320 px: a fila de baixo ficava cortada.
    A moldura preta só existe onde o aparelho tem recorte da câmara ou cantos (env = 0 nos outros) */
@@ -31332,9 +31344,9 @@ html.ckFone body:not(.nvFull) #fsdZoomUi button{width:36px;height:36px}
 #avBox{transition:filter .3s,opacity .3s,transform .35s}#avBox.kCorner.desvia{transform:translateX(16%) scale(.4);opacity:.7}
 body.kikoCorner #main>.view:not(#v-nav):not(#v-tv):not(#v-dj):not(#v-games)::after{content:"";display:block;height:84px}
 </style>
-<script src="somimg.js?v=993"></script>
-<script src="explorar.js?v=993"></script>
-<script src="viagem.js?v=993"></script>
+<script src="somimg.js?v=994"></script>
+<script src="explorar.js?v=994"></script>
+<script src="viagem.js?v=994"></script>
 <script>
 /* v989: se o browser do carro cair a meio de uma viagem, a página nova retoma-a sozinha e o registo diz como estava o mapa no último instante.
    O destino fica só neste aparelho (a chave começa por «navRecent», que nunca vai nas cópias) */
