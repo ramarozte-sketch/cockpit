@@ -9,7 +9,7 @@
    - Nunca guarda: outros sites (mapas, APIs, rádio, TV, YouTube), pedidos com Range, vídeo/áudio, jogos e emuladores.
    - Abrir a página com ?nosw desliga e apaga tudo. */
 "use strict";
-const VER = "v994";
+const VER = "v995";
 const PAGE = "cockpit-pagina", USO = "cockpit-uso", LIB = "cockpit-lib", ASSET = "cockpit-asset", MAPA = "cockpit-mapa", ROTA = "cockpit-rota";
 const SKIP = /\/(emu|games|musica|sons|decoder|voz|proxy|relay|box|tools)\//;
 const ASSET_EXT = /\.(png|svg|jpg|jpeg|webp|ico|woff2?|ttf|glb|webmanifest)$/i;
